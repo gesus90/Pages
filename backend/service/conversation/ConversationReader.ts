@@ -174,6 +174,34 @@ function limitPage(newestFirst: readonly StoredConversationMessage[]): {
   };
 }
 
+/** What the summaries of a set of conversations are built from. */
+interface SummaryContext {
+  readonly members: ReadonlyMap<string, readonly string[]>;
+  readonly lastMessages: ReadonlyMap<string, ConversationMessage>;
+  readonly accounts: ConversationAccounts;
+}
+
+function toSummary(
+  person: User,
+  record: ConversationRecord,
+  context: SummaryContext,
+): ConversationSummary {
+  const { accounts } = context;
+  const memberIds = context.members.get(record.id) ?? [];
+  const other = memberIds.find((id) => id !== person.id) ?? person.id;
+  return {
+    id: record.id,
+    kind: record.kind,
+    name:
+      record.kind === "group" ? record.name : accounts.participant(other).name,
+    members: memberIds.map((id) => accounts.participant(id)),
+    lastMessage: context.lastMessages.get(record.id) ?? null,
+    lastActivityAt: record.lastActivityAt,
+    unreadCount: record.unreadCount,
+    isMuted: record.isMuted,
+  };
+}
+
 /**
  * Whether a history read of a member also carries the decisions about its
  * messages and, in a group, the confirmed delivery of each message of a
@@ -247,9 +275,7 @@ export class ConversationReader {
     conversationId: string,
   ): Promise<ConversationSummary> {
     const record = await this.requireMember(person, conversationId);
-    const [summary] = await this.summaries(person, [record]);
-    if (!summary) throw new ConversationError("not_found");
-    return summary;
+    return toSummary(person, record, await this.summaryContext([record]));
   }
 
   /**
@@ -622,6 +648,13 @@ export class ConversationReader {
     person: User,
     records: readonly ConversationRecord[],
   ): Promise<ConversationSummary[]> {
+    const context = await this.summaryContext(records);
+    return records.map((record) => toSummary(person, record, context));
+  }
+
+  private async summaryContext(
+    records: readonly ConversationRecord[],
+  ): Promise<SummaryContext> {
     const ids = records.map((record) => record.id);
     const [members, latest, accounts] = await Promise.all([
       this.dependencies.conversations.memberIds(ids),
@@ -634,22 +667,6 @@ export class ConversationReader {
         message,
       ]),
     );
-    return records.map((record) => {
-      const memberIds = members.get(record.id) ?? [];
-      const other = memberIds.find((id) => id !== person.id) ?? person.id;
-      return {
-        id: record.id,
-        kind: record.kind,
-        name:
-          record.kind === "group"
-            ? record.name
-            : accounts.participant(other).name,
-        members: memberIds.map((id) => accounts.participant(id)),
-        lastMessage: lastMessages.get(record.id) ?? null,
-        lastActivityAt: record.lastActivityAt,
-        unreadCount: record.unreadCount,
-        isMuted: record.isMuted,
-      };
-    });
+    return { members, lastMessages, accounts };
   }
 }

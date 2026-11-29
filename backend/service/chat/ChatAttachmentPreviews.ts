@@ -42,7 +42,7 @@ function delimiterOf(line: string): string {
 
 /** Splits CSV text into rows; quoted fields may hold delimiters, quotes and line breaks. */
 function readCsvRows(text: string): string[][] {
-  const delimiter = delimiterOf(text.split("\n", 1)[0] ?? "");
+  const delimiter = delimiterOf(text.split("\n", 1).join(""));
   const rows: string[][] = [[]];
   let field = "";
   let isQuoted = false;

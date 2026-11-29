@@ -75,7 +75,7 @@ function respond(
  */
 export class PicaMobileConversationFiles {
   private readonly options: PicaMobileConversationFilesOptions;
-  private readonly transfers = new Map<string, number>();
+  private readonly transfers = new Map<string, { count: number }>();
 
   /**
    * Creates the endpoint.
@@ -141,15 +141,16 @@ export class PicaMobileConversationFiles {
       return;
     }
 
-    const count = this.transfers.get(session.userId) ?? 0;
+    const slot = this.transfers.get(session.userId) ?? { count: 0 };
 
-    if (count >= MAXIMUM_TRANSFERS_PER_ACCOUNT) {
+    if (slot.count >= MAXIMUM_TRANSFERS_PER_ACCOUNT) {
       respond(response, 429, "tooManyTransfers");
 
       return;
     }
 
-    this.transfers.set(session.userId, count + 1);
+    slot.count += 1;
+    this.transfers.set(session.userId, slot);
 
     try {
       const outcome = await this.options.conversations.openVoice(
@@ -167,16 +168,14 @@ export class PicaMobileConversationFiles {
         await pipeline(outcome.stream, response);
       }
     } finally {
-      this.release(session.userId);
+      this.release(session.userId, slot);
     }
   }
 
-  private release(userId: string): void {
-    const left = (this.transfers.get(userId) ?? 1) - 1;
+  private release(userId: string, slot: { count: number }): void {
+    slot.count -= 1;
 
-    if (left > 0) {
-      this.transfers.set(userId, left);
-    } else {
+    if (slot.count === 0) {
       this.transfers.delete(userId);
     }
   }

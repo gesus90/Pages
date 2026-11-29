@@ -277,11 +277,9 @@ export class ChatCallService {
   private expireIdle(): void {
     const limit = this.now() - IDLE_MILLISECONDS;
     for (const call of [...this.calls.values()]) {
+      // An active call has been seen on both sides since it was accepted.
       const isIdle =
-        call.status === "active" &&
-        [call.callerId, call.recipientId].some(
-          (id) => (call.seenAt.get(id) ?? 0) < limit,
-        );
+        call.status === "active" && Math.min(...call.seenAt.values()) < limit;
       if (!isIdle) continue;
       this.end(call);
       this.announce(call);

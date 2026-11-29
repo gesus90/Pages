@@ -6,19 +6,13 @@ export const PLAYER_ENTRY_NAME = "index.html";
 /** The name of the start script Pages writes for the entry page. */
 export const PLAYER_BOOT_NAME = "pages-player.js";
 
-const HTML_ESCAPES: Readonly<Record<string, string>> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
 function escapeHtml(text: string): string {
-  return text.replace(
-    /[&<>"']/gu,
-    (character) => HTML_ESCAPES[character] ?? "",
-  );
+  return text
+    .replace(/&/gu, "&amp;")
+    .replace(/</gu, "&lt;")
+    .replace(/>/gu, "&gt;")
+    .replace(/"/gu, "&quot;")
+    .replace(/'/gu, "&#39;");
 }
 
 /**

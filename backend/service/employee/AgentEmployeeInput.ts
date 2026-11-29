@@ -90,18 +90,19 @@ const limitsInput = z.object({
     .default(AGENT_MEMORY_CHARACTERS.dreamDefault),
 });
 
-function readName(input: unknown, isOptional: boolean): string | null {
-  if (input === null || input === undefined || input === "") {
-    if (isOptional) return null;
-    throw new AgentEmployeeError("invalidInput");
-  }
+function readRequiredName(input: unknown): string {
   if (typeof input !== "string") throw new AgentEmployeeError("invalidInput");
   const text = input.trim();
-  if (
-    (text === "" && !isOptional) ||
-    text.length > MAXIMUM_NAME ||
-    holdsNulCharacter(text)
-  )
+  if (text === "" || text.length > MAXIMUM_NAME || holdsNulCharacter(text))
+    throw new AgentEmployeeError("invalidInput");
+  return text;
+}
+
+function readOptionalName(input: unknown): string | null {
+  if (input === null || input === undefined || input === "") return null;
+  if (typeof input !== "string") throw new AgentEmployeeError("invalidInput");
+  const text = input.trim();
+  if (text.length > MAXIMUM_NAME || holdsNulCharacter(text))
     throw new AgentEmployeeError("invalidInput");
   return text === "" ? null : text;
 }
@@ -208,7 +209,7 @@ export function readAgentEmployeeInput(input: unknown): AgentEmployeeInput {
   const fields: Readonly<Record<string, unknown>> = Object.fromEntries(
     Object.entries(input),
   );
-  const username = readName(fields.username, false) ?? "";
+  const username = readRequiredName(fields.username);
   if (!USERNAME_PATTERN.test(username))
     throw new AgentEmployeeError("invalidInput");
   if (
@@ -228,9 +229,9 @@ export function readAgentEmployeeInput(input: unknown): AgentEmployeeInput {
   )
     throw new AgentEmployeeError("invalidInput");
   return {
-    displayName: readName(fields.displayName, false) ?? "",
+    displayName: readRequiredName(fields.displayName),
     username,
-    position: readName(fields.position, true),
+    position: readOptionalName(fields.position),
     avatarColor: readPersonColor(fields.avatarColor),
     roleId,
     hasAdministratorRights,

@@ -96,6 +96,8 @@ async function runScript(
   let stderr = "";
   child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
   child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+  // A script that exits before reading its input closes the pipe early.
+  child.stdin.on("error", () => undefined);
   child.stdin.end("{}");
   const exitCode = await new Promise<number | null>((resolve) =>
     child.once("close", resolve),

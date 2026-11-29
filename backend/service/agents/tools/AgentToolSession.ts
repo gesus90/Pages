@@ -132,7 +132,7 @@ async function waitForAgentTools(input: {
   const provider = nativeAcpProvider(request.agent.connection.provider);
   if (provider === null)
     throw new AgentToolReadinessError("node", "unsupported", "not_installed");
-  let stop: () => void = () => undefined;
+  let stop!: () => void;
   const stopped = new Promise<null>((resolve) => {
     stop = () => resolve(null);
     signal.addEventListener("abort", stop, { once: true });

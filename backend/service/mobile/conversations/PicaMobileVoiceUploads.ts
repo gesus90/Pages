@@ -29,7 +29,7 @@ interface ActiveUpload {
   readonly sink: PicaMobileVoiceSink;
   nextIndex: number;
   bytes: number;
-  timer: NodeJS.Timeout | null;
+  timer: NodeJS.Timeout;
 }
 
 const COMPONENT = "PicaMobileVoiceUploads";
@@ -138,10 +138,9 @@ export class PicaMobileVoiceUploads {
       sink: outcome.sink,
       nextIndex: 0,
       bytes: 0,
-      timer: null,
+      timer: this.idleTimer(id),
     };
     this.active.set(id, upload);
-    this.arm(id, upload);
     this.host.acknowledge();
   }
 
@@ -232,8 +231,10 @@ export class PicaMobileVoiceUploads {
     }
     this.failed.set(id, code);
     if (this.failed.size > MAXIMUM_FAILED_UPLOADS) {
-      const [oldest] = this.failed.keys();
-      if (oldest !== undefined) this.failed.delete(oldest);
+      for (const oldest of this.failed.keys()) {
+        this.failed.delete(oldest);
+        break;
+      }
     }
     this.send(requestId, id, code);
   }
@@ -253,16 +254,20 @@ export class PicaMobileVoiceUploads {
   }
 
   private arm(id: string, upload: ActiveUpload): void {
-    if (upload.timer !== null) clearTimeout(upload.timer);
-    upload.timer = setTimeout(() => {
+    clearTimeout(upload.timer);
+    upload.timer = this.idleTimer(id);
+  }
+
+  private idleTimer(id: string): NodeJS.Timeout {
+    const timer = setTimeout(() => {
       this.refuse(null, id, "invalid");
     }, IDLE_MILLISECONDS);
-    upload.timer.unref();
+    timer.unref();
+    return timer;
   }
 
   private release(id: string, upload: ActiveUpload): void {
-    if (upload.timer !== null) clearTimeout(upload.timer);
-    upload.timer = null;
+    clearTimeout(upload.timer);
     this.active.delete(id);
   }
 }

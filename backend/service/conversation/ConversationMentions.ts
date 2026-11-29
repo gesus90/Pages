@@ -2,7 +2,7 @@ import { CONVERSATION_ALL_ALIASES } from "@/definition/ConversationMention";
 import type { ConversationMentionAlias } from "@/definition/ConversationMention";
 import type { ConversationAccounts } from "./ConversationDirectory";
 
-const MENTION = /(?<![\p{L}\p{N}_@])@([\p{L}\p{N}._-]{1,100})/gu;
+const MENTION = /(?<![\p{L}\p{N}_@])@[\p{L}\p{N}._-]{1,100}/gu;
 
 /** The sender and the accounts that name the members. */
 interface MentionContext {
@@ -12,8 +12,11 @@ interface MentionContext {
 
 /** The names that address a member besides the username: the display name without spaces and its first word. */
 function aliasesOf(displayName: string): string[] {
-  const words = displayName.trim().split(/\s+/u);
-  return [words.join(""), words[0] ?? ""].filter((alias) => alias !== "");
+  const trimmed = displayName.trim();
+  return [
+    trimmed.split(/\s+/u).join(""),
+    trimmed.split(/\s+/u, 1).join(""),
+  ].filter((alias) => alias !== "");
 }
 
 /** Every name of the members, lower case; an alias two members share addresses nobody. */
@@ -94,7 +97,7 @@ export function findConversationMentions(
   const mentioned = new Set<string>();
   const visibleAliases = context.accounts.aliasesFor(context.senderId);
   for (const match of text.matchAll(MENTION)) {
-    const written = (match[1] ?? "").toLowerCase();
+    const written = match[0].slice(1).toLowerCase();
     // A sentence may end right after the name, as in "Danke @Lena.".
     const trimmed = written.replace(/[._-]+$/u, "");
     const targets = collectiveTargets(written, memberIds, visibleAliases);

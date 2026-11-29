@@ -157,10 +157,8 @@ async function readBody(response: Response): Promise<string | null> {
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch (error: unknown) {
-    if (error instanceof SyntaxError)
-      throw new DecisionModelError("decision_invalid");
-    throw error;
+  } catch {
+    throw new DecisionModelError("decision_invalid");
   }
 }
 

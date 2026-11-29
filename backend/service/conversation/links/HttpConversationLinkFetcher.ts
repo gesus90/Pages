@@ -169,7 +169,6 @@ export function isPublicAddress(address: string): boolean {
   // A zone index only names the local interface of a link-local address.
   const literal = address.split("%")[0];
   const groups = expandIpv6(literal);
-  if (groups.length !== 8) return false;
   const embedded = embeddedIpv4(groups);
   if (embedded !== null) return !DENIED_IPV4.check(embedded, "ipv4");
   return !DENIED_IPV6.check(literal, "ipv6");

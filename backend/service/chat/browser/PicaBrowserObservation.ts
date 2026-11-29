@@ -184,12 +184,13 @@ function describeElements(
     session.elementNames.set(element.ref, `${element.role} "${element.name}"`);
 }
 
-function fitResult(report: Record<string, unknown>): string {
+function fitResult(
+  report: Record<string, unknown>,
+  listed: readonly unknown[],
+): string {
   let fitted = report;
   let text = JSON.stringify(fitted);
-  const elements: unknown[] = Array.isArray(report.elements)
-    ? Array.from<unknown>(report.elements)
-    : [];
+  const elements: unknown[] = Array.from<unknown>(listed);
   while (text.length > RESULT_CHARACTERS && elements.length > 20) {
     elements.length = Math.max(20, Math.floor(elements.length * 0.8));
     fitted = { ...fitted, elements, moreElements: true };
@@ -263,7 +264,7 @@ export async function observePage(
     trust: TRUST_NOTE,
   };
   return {
-    text: fitResult(report),
+    text: fitResult(report, facts.elements),
     images: [{ mimeType: "image/jpeg", data: picture.toString("base64") }],
   };
 }

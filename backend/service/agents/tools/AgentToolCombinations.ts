@@ -108,6 +108,7 @@ export async function resolvePublishedCombination(
   const clis = [...ids]
     .map((id) => agentToolDefinition(id))
     .filter((tool) => tool.adapter !== undefined && ids.has(tool.adapter));
+  let unstable: AgentToolId = "node";
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const locations = new Map<AgentToolId, AgentToolLocation>();
     for (const id of ids) locations.set(id, await ensure(id));
@@ -115,17 +116,15 @@ export async function resolvePublishedCombination(
     for (const cli of clis) {
       const pair = await files.currentPair?.(cli);
       if (!pair || !cli.adapter) continue;
-      isConsistent &&=
+      const isPair =
         isPublished(pair.cli, locations.get(cli.id)) &&
         isPublished(pair.adapter, locations.get(cli.adapter));
+      if (!isPair) unstable = cli.id;
+      isConsistent &&= isPair;
     }
     if (isConsistent) return locations;
   }
-  throw new AgentToolReadinessError(
-    clis[0]?.id ?? "node",
-    "updating",
-    "update_running",
-  );
+  throw new AgentToolReadinessError(unstable, "updating", "update_running");
 }
 
 /**

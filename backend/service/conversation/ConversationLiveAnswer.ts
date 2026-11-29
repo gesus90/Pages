@@ -3,7 +3,11 @@ import { redactCredentials } from "@/backend/security/AgentTextSafety";
 import { openRouterCatalogId } from "@/definition/AgentModelIdentity";
 
 import type { AgentAnswerModel } from "@/definition/AgentChatControl";
-import type { ChatJobEvent, ChatSteerStatus } from "@/definition/ChatJob";
+import type {
+  ChatJobEvent,
+  ChatJobState,
+  ChatSteerStatus,
+} from "@/definition/ChatJob";
 import type { ConversationAnswerJob } from "@/definition/ConversationAnswerJob";
 import type {
   LiveAnswerChatKind,
@@ -97,7 +101,9 @@ interface AnswerState {
   thoughtTimer: ReturnType<typeof setTimeout> | undefined;
 }
 
-const END_STATES: Readonly<Record<string, LiveAnswerEndState>> = {
+const END_STATES: Readonly<
+  Record<Exclude<ChatJobState, "running">, LiveAnswerEndState>
+> = {
   completed: "answered",
   stopped: "stopped",
   failed: "failed",
@@ -443,7 +449,7 @@ export class ConversationLiveAnswer implements LiveAnswerSink {
     if (!this.target.isTurnStored) return;
     this.finish({
       messageId: null,
-      state: END_STATES[event.state] ?? "failed",
+      state: END_STATES[event.state],
     });
   }
 
@@ -461,9 +467,7 @@ export class ConversationLiveAnswer implements LiveAnswerSink {
     state.thoughtTimer = undefined;
     const pending = state.pendingThought;
     if (!state.thought || pending === "") return;
-    const length = isFinal
-      ? pending.length
-      : (/\S*$/u.exec(pending)?.index ?? 0);
+    const length = isFinal ? pending.length : pending.search(/\S*$/u);
     if (length === 0) return;
     state.pendingThought = pending.slice(length);
     const delta = redactCredentials(pending.slice(0, length));

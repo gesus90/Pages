@@ -109,12 +109,7 @@ function readGlobals(
 ): Readonly<Record<string, string>> {
   const keys = attributes.suffixes(PLAN_NOTATION_GLOBAL_PREFIX);
   if (!attributes.has("globals"))
-    return Object.fromEntries(
-      keys.map((key) => [
-        key,
-        attributes.text(`${PLAN_NOTATION_GLOBAL_PREFIX}${key}`) ?? "",
-      ]),
-    );
+    return attributes.texts(PLAN_NOTATION_GLOBAL_PREFIX);
   if (keys.length > 0)
     attributes.report(attributes.at("globals"), "duplicate_field");
   const globals = textRecord(attributes.json("globals"));
@@ -250,18 +245,12 @@ export class PlanNotationReader {
 
   /** Keeps the stored order of the nodes a replaced plan already had; new ones follow in written order. */
   private ordered(nodes: readonly AgentPlanNode[]): AgentPlanNode[] {
-    const order = new Map(
-      (this.context.previous?.nodes ?? []).map((node, index) => [
-        node.id,
-        index,
-      ]),
+    const stored = this.context.previous?.nodes ?? [];
+    const storedIds = new Set(stored.map((node) => node.id));
+    const known = stored.flatMap((entry) =>
+      nodes.filter((node) => node.id === entry.id),
     );
-    const known = nodes.filter((node) => order.has(node.id));
-    const added = nodes.filter((node) => !order.has(node.id));
-    known.sort(
-      (first, second) =>
-        (order.get(first.id) ?? 0) - (order.get(second.id) ?? 0),
-    );
+    const added = nodes.filter((node) => !storedIds.has(node.id));
     return [...known, ...added];
   }
 
@@ -270,17 +259,18 @@ export class PlanNotationReader {
     statements: readonly PlanNotationEdgeStatement[],
   ): AgentPlanInput {
     for (const statement of statements) {
+      const [first, ...rest] = statement.endpoints;
       const attributes = new PlanNotationAttributes(
         statement.attributes,
-        { nodeId: statement.endpoints[0]?.id ?? null, location: statement },
+        { nodeId: first.id, location: statement },
         this.context.findings,
       );
       const spec = readPlanNotationEdgeSpec(attributes);
-      statement.endpoints.slice(1).forEach((target, index) => {
-        const source = statement.endpoints[index];
-        if (!source) return;
+      let source = first;
+      for (const target of rest) {
         plan = this.withLink(plan, { source, target, spec });
-      });
+        source = target;
+      }
     }
     return plan;
   }

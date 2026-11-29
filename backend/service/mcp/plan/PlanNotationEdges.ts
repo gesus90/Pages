@@ -251,11 +251,9 @@ function connectWire(
   kind: "condition" | "event",
 ): PlanNotationEdgeResult {
   const { source, target } = link;
-  const isCondition = kind === "condition";
-  if (isCondition) return connectDecisionInput(plan, link);
+  if (kind === "condition") return connectDecisionInput(plan, link);
   if (!isPlanResultNode(source)) return refused("unknown_port", source.id);
-  if (target.type !== (isCondition ? "decision" : "agent"))
-    return refused("unknown_port", target.id);
+  if (target.type !== "agent") return refused("unknown_port", target.id);
   return {
     plan: connectPlanBranching(plan, { kind, from: source.id, to: target.id }),
   };

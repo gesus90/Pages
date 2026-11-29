@@ -107,9 +107,7 @@ export class SwarmCoordinator {
   private saving: Promise<void> = Promise.resolve();
   private changes = 0;
   private memoryRevision: number;
-  private readonly finishing: { resolve: (finish: SwarmFinish) => void } = {
-    resolve: () => undefined,
-  };
+  private readonly finishers: Array<(finish: SwarmFinish) => void> = [];
 
   /** Creates the coordinator from the configuration or the stored board. */
   public constructor(
@@ -134,7 +132,7 @@ export class SwarmCoordinator {
     };
     this.memoryRevision = input.memory?.revision ?? 0;
     this.finished = new Promise((resolve) => {
-      this.finishing.resolve = resolve;
+      this.finishers.push(resolve);
     });
   }
 
@@ -248,7 +246,9 @@ export class SwarmCoordinator {
     this.outcome = finish.status;
     this.summary = finish.summary;
     this.changed();
-    this.finishing.resolve(finish);
+    for (const resolve of this.finishers) {
+      resolve(finish);
+    }
     return { status: "finished" };
   }
 

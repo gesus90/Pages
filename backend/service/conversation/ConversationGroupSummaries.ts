@@ -80,34 +80,20 @@ function isValidSummary(stored: StoredGroupContext | null): boolean {
 /** The sources after one more window: the newest windows with their message IDs, older ones as one range. */
 function nextSources(
   previous: readonly ConversationSummarySource[],
-  window: readonly StoredConversationMessage[],
+  latest: ConversationSummarySource,
 ): ConversationSummarySource[] {
-  const [first] = window;
-  const last = window.at(-1);
-  if (!first || !last) return [...previous];
-  const sources = [
-    ...previous,
+  const sources = [...previous, latest];
+  const excess = sources.length - CONVERSATION_SUMMARY_LIMITS.sourceRanges;
+  if (excess <= 0) return sources;
+  const merged = sources.slice(0, excess + 1);
+  return [
     {
-      fromSequence: first.sequence,
-      toSequence: last.sequence,
-      messageIds: window.map((message) => message.id),
+      fromSequence: Math.min(...merged.map((source) => source.fromSequence)),
+      toSequence: Math.max(...merged.map((source) => source.toSequence)),
+      messageIds: [],
     },
+    ...sources.slice(excess + 1),
   ];
-  while (sources.length > CONVERSATION_SUMMARY_LIMITS.sourceRanges) {
-    const [oldest, next, ...rest] = sources;
-    if (!oldest || !next) break;
-    sources.splice(
-      0,
-      sources.length,
-      {
-        fromSequence: oldest.fromSequence,
-        toSequence: next.toSequence,
-        messageIds: [],
-      },
-      ...rest,
-    );
-  }
-  return sources;
 }
 
 /**
@@ -201,6 +187,8 @@ export class ConversationGroupSummaries {
       previous,
       window,
       content,
+      fromSequence: first.sequence,
+      toSequence: last.sequence,
     });
   }
 
@@ -216,17 +204,23 @@ export class ConversationGroupSummaries {
       readonly previous: StoredGroupContext | null;
       readonly window: SummaryWindow;
       readonly content: SummaryContent;
+      readonly fromSequence: number;
+      readonly toSequence: number;
     },
   ): Promise<boolean> {
     const { contexts } = this.dependencies;
     const { previous, window } = built;
-    const through = window.messages.at(-1)?.sequence ?? 0;
+    const through = built.toSequence;
     const pending = await contexts.pendingCount(conversationId, through);
     const isSaved = await contexts.saveSummary(
       conversationId,
       {
         ...built.content,
-        sources: nextSources(previous?.sources ?? [], window.messages),
+        sources: nextSources(previous?.sources ?? [], {
+          fromSequence: built.fromSequence,
+          toSequence: through,
+          messageIds: window.messages.map((message) => message.id),
+        }),
         throughSequence: through,
         hasExcerpts: (previous?.hasExcerpts ?? false) || window.hasExcerpts,
         status: pending > 0 ? "behind" : "current",

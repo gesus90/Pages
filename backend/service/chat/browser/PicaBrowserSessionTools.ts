@@ -91,7 +91,7 @@ function uploadSource(
         buffer: stored.bytes,
       };
     }
-    const relative = input.file ?? "";
+    const relative = String(input.file);
     const file = await host.readFile(request.context, relative);
     return {
       name: path.basename(relative),

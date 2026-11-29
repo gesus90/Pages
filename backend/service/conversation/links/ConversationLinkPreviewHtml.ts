@@ -35,7 +35,7 @@ const META_FIELDS: ReadonlyMap<string, keyof PreviewFindings> = new Map([
   ["description", "description"],
 ]);
 
-const ENTITY = /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|amp|lt|gt|quot|apos|nbsp);/giu;
+const ENTITY = /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,4});/giu;
 
 const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],

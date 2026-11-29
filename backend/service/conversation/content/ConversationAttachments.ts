@@ -179,7 +179,7 @@ export function isConversationAttachmentExpired(
 
 /** Reads a declared MIME type; anything unusual counts as plain bytes. */
 export function readAttachmentMimeType(input: string): string {
-  const type = input.split(";")[0]?.trim().toLowerCase() ?? "";
+  const type = input.split(";", 1).join("").trim().toLowerCase();
   return MIME_TYPE.test(type) ? type : FALLBACK_MIME_TYPE;
 }
 

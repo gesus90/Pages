@@ -163,9 +163,11 @@ export class AgentEmployeeSessions {
       text: message.text,
       controller: new AbortController(),
     };
-    let markQueued = (): void => undefined;
+    const queuedSignal = new AbortController();
     const queued = new Promise<"queued">((resolve) => {
-      markQueued = () => resolve("queued");
+      queuedSignal.signal.addEventListener("abort", () => resolve("queued"), {
+        once: true,
+      });
     });
     // The answer outlives the request when it has to wait for a place.
     const work = withBackgroundDatabaseWork("agent_chat_message", () =>
@@ -181,7 +183,7 @@ export class AgentEmployeeSessions {
         signal: entry.controller.signal,
         onQueued: () => {
           this.waiting.set(key, [...(this.waiting.get(key) ?? []), entry]);
-          markQueued();
+          queuedSignal.abort();
         },
         onAdmitted: () => this.forgetWaiting(key, entry),
       }),
@@ -737,14 +739,6 @@ export class AgentEmployeeSessions {
       request,
       sessionId,
     );
-  }
-
-  /**
-   * Hands the finished answer of a direct chat to the memory:
-   * the person's messages since the previous answer and the answer itself.
-   */
-  private recordAnswer(request: AgentJobRequest, sessionId: string): void {
-    recordEmployeeAnswer(this.dependencies, request, sessionId);
   }
 
   /**

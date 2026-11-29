@@ -226,6 +226,7 @@ export class ConversationAttachmentLibrary {
     },
   ): Promise<AgentAttachmentRead> {
     const { attachment } = stored;
+    const { thumbnail } = attachment;
     const kind = agentAttachmentKind(attachment.name, attachment.mimeType);
     const known =
       stored.hasText && (kind === "audio" || kind === "video")
@@ -240,13 +241,10 @@ export class ConversationAttachmentLibrary {
         sizeBytes: attachment.sizeBytes,
         kind,
         open: () => this.dependencies.files.open(attachment.storageName),
-        preview: attachment.thumbnail
+        preview: thumbnail
           ? {
-              open: () =>
-                this.dependencies.files.open(
-                  attachment.thumbnail?.storageName ?? "",
-                ),
-              mimeType: attachment.thumbnail.mimeType,
+              open: () => this.dependencies.files.open(thumbnail.storageName),
+              mimeType: thumbnail.mimeType,
             }
           : null,
         durationSeconds: secondsOf(attachment.media?.durationMs ?? null),

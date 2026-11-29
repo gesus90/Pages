@@ -47,16 +47,17 @@ async function liveJump(
 ): Promise<AgentPlanJumpRun> {
   const record = await dependencies.invocations?.find(jump.invocationId);
   if (!record) return { ...jump, targetRunId: null };
-  const mayFollow =
+  const targetRunId =
     record.targetRunId !== null &&
-    (await canFollow(dependencies, userId, record.targetRunId));
-  const target = mayFollow
-    ? await dependencies.runs.find(record.targetRunId ?? "")
-    : null;
+    (await canFollow(dependencies, userId, record.targetRunId))
+      ? record.targetRunId
+      : null;
+  const target =
+    targetRunId === null ? null : await dependencies.runs.find(targetRunId);
   return {
     ...jump,
     state: record.state,
-    targetRunId: mayFollow ? record.targetRunId : null,
+    targetRunId,
     targetStatus:
       target?.status ??
       record.targetStatus ??

@@ -74,8 +74,8 @@ export function applyRunnerMessage(
     message.job.sessionId !== state.sessionId
   )
     throw new Error("Runner event out of sequence");
-  if (isStaleTerminalRunnerEvent(state, message))
-    return applyStaleEvent(state, message);
+  const stale = staleTerminalJob(state, message);
+  if (stale) return applyStaleEvent(state, message, stale);
   requireTransition(state, message);
   return {
     state: mergeEventIntoState(state, message),
@@ -150,13 +150,20 @@ export function isStaleTerminalRunnerEvent(
   state: RunnerState,
   message: RunnerMessage,
 ): boolean {
-  if (message.type !== "event") return false;
+  return staleTerminalJob(state, message) !== undefined;
+}
+
+function staleTerminalJob(
+  state: RunnerState,
+  message: RunnerMessage,
+): RunnerJob | undefined {
+  if (message.type !== "event") return undefined;
   const previous = state.jobs.find((job) => job.jobId === message.job.jobId);
-  return Boolean(
-    previous &&
+  return previous &&
     ["completed", "failed", "interrupted", "lost"].includes(previous.status) &&
-    !isTerminalHistory(previous, message),
-  );
+    !isTerminalHistory(previous, message)
+    ? previous
+    : undefined;
 }
 
 /** Reconciles the peer to immutable server facts after acknowledging custody of a late event. */
@@ -405,7 +412,7 @@ function hasLocalRevocation(
   return Boolean(
     message.job.cancellation?.receivedAt &&
     message.result?.reason === "cancelled" &&
-    ["confirmed", "failed"].includes(message.result.closeout ?? ""),
+    ["confirmed", "failed"].includes(message.result.closeout),
   );
 }
 
@@ -490,9 +497,8 @@ export function isTerminalHistory(
 function applyStaleEvent(
   state: RunnerState,
   message: Extract<RunnerMessage, { type: "event" }>,
+  previous: RunnerJob,
 ): { readonly state: RunnerState; readonly reply: RunnerReply } {
-  const previous = state.jobs.find((job) => job.jobId === message.job.jobId);
-  if (!previous) throw new Error("Unknown runner job");
   requireCommand(previous, message);
   if (planContentDigest(previous.plan) !== planContentDigest(message.job.plan))
     throw new Error("Runner context changed");

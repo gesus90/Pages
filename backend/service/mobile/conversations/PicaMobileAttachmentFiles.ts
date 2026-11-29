@@ -165,7 +165,7 @@ function isTooLarge(request: IncomingMessage, maximumBytes: number): boolean {
  */
 export class PicaMobileAttachmentFiles {
   private readonly options: PicaMobileAttachmentFilesOptions;
-  private readonly transfers = new Map<string, number>();
+  private readonly transfers = new Map<string, { count: number }>();
 
   /**
    * Creates the endpoints.
@@ -222,12 +222,13 @@ export class PicaMobileAttachmentFiles {
       respond(response, 401, { ok: false, error: "accessDenied" });
       return;
     }
-    const count = this.transfers.get(user.id) ?? 0;
-    if (count >= MAXIMUM_TRANSFERS_PER_ACCOUNT) {
+    const slot = this.transfers.get(user.id) ?? { count: 0 };
+    if (slot.count >= MAXIMUM_TRANSFERS_PER_ACCOUNT) {
       respond(response, 429, { ok: false, error: "tooManyTransfers" });
       return;
     }
-    this.transfers.set(user.id, count + 1);
+    slot.count += 1;
+    this.transfers.set(user.id, slot);
     try {
       await this.transfer(services, user, exchange);
     } catch (error: unknown) {
@@ -235,9 +236,8 @@ export class PicaMobileAttachmentFiles {
         throw error;
       respond(response, STATUS[error.code], { ok: false, error: error.code });
     } finally {
-      const left = (this.transfers.get(user.id) ?? 1) - 1;
-      if (left > 0) this.transfers.set(user.id, left);
-      else this.transfers.delete(user.id);
+      slot.count -= 1;
+      if (slot.count === 0) this.transfers.delete(user.id);
     }
   }
 

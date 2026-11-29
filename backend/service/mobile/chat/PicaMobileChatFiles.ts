@@ -321,12 +321,12 @@ export class PicaMobileChatFiles {
   }
 
   private release(userId: string): void {
-    const left = (this.transfers.get(userId) ?? 1) - 1;
+    const count = this.transfers.get(userId);
 
-    if (left > 0) {
-      this.transfers.set(userId, left);
-    } else {
+    if (count === undefined || count <= 1) {
       this.transfers.delete(userId);
+    } else {
+      this.transfers.set(userId, count - 1);
     }
   }
 }

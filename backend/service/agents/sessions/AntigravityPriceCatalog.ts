@@ -134,11 +134,9 @@ function amountOf(counts: readonly PricedCount[]): number | null {
 
 function estimate(
   usage: AgentSessionTurnUsage,
+  tokens: PriceTokens,
   model: ModelPrice,
 ): Pick<AgentSessionEstimate, "amountUsd" | "gap" | "isPartial"> {
-  const tokens = priceTokens(usage);
-  if (tokens === null)
-    return { amountUsd: null, gap: "tokens", isPartial: false };
   const input = uncachedInput(usage, tokens);
   if (input === undefined)
     return { amountUsd: null, gap: "cache_semantics", isPartial: false };
@@ -197,7 +195,8 @@ export class AntigravityPriceCatalog {
       priceAsOf: null,
     };
     if (!usage.model) return { ...unpriced, gap: "model" };
-    if (priceTokens(usage) === null) return { ...unpriced, gap: "tokens" };
+    const tokens = priceTokens(usage);
+    if (tokens === null) return { ...unpriced, gap: "tokens" };
     await this.refresh();
     const direct = usage.model.replace(/^openrouter\//u, "");
     const model =
@@ -207,7 +206,7 @@ export class AntigravityPriceCatalog {
         : null);
     return {
       ...(model
-        ? estimate(usage, model)
+        ? estimate(usage, tokens, model)
         : { amountUsd: null, gap: "model" as const, isPartial: false }),
       modelId: model?.id ?? null,
       priceAsOf: this.current?.fetchedAt ?? null,

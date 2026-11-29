@@ -119,14 +119,15 @@ export function sessionHistoryDownload(input: {
           const events = page.events.filter(
             (event) => event.sequence <= input.lastSequence,
           );
-          if (!events.length) throw new AgentError("plan_history_unavailable");
+          const last = events.at(-1);
+          if (!last) throw new AgentError("plan_history_unavailable");
           const text = events
             .map(
               (event) =>
                 `[${event.sequence} ${event.createdAt} ${event.channel ?? "event"} ${event.kind}] ${event.text}${event.isTruncated ? " [truncated]" : ""}\n`,
             )
             .join("");
-          cursor = events.at(-1)?.sequence ?? cursor;
+          cursor = last.sequence;
           controller.enqueue(encoder.encode(text));
         } catch (error: unknown) {
           logCaughtError("SessionHistoryStream", error);

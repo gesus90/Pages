@@ -161,14 +161,14 @@ export function conversationAgentMessages(
 ): readonly StoredConversationMessage[] {
   const answered = input.answeredMessage;
   const ordered = orderedMessages(input);
-  if (input.afterSequence == null && (input.deliveredThrough ?? 0) > 0)
-    return [...inboxMessages(input).messages];
-  if (input.afterSequence != null)
+  const delivered = input.deliveredThrough ?? 0;
+  const after = input.afterSequence;
+  if (after == null && delivered > 0)
+    return [...inboxMessages(input, delivered).messages];
+  if (after != null)
     return ordered
       .filter(
-        (message) =>
-          message.id === answered?.id ||
-          message.sequence > (input.afterSequence ?? 0),
+        (message) => message.id === answered?.id || message.sequence > after,
       )
       .sort((first, second) => second.sequence - first.sequence);
   const through = input.context?.throughSequence ?? 0;
@@ -337,11 +337,13 @@ function historyLines(input: ConversationAgentPromptInput): string[] {
  * session up to the answered message, the newest ones when more arrived than
  * a round carries.
  */
-function inboxMessages(input: ConversationAgentPromptInput): {
+function inboxMessages(
+  input: ConversationAgentPromptInput,
+  delivered: number,
+): {
   readonly messages: readonly StoredConversationMessage[];
   readonly isCut: boolean;
 } {
-  const delivered = input.deliveredThrough ?? 0;
   const candidates = orderedMessages(input).filter(
     (message) => message.notice === null && message.sequence > delivered,
   );
@@ -373,9 +375,11 @@ function inboxMessages(input: ConversationAgentPromptInput): {
  * The prompt of a round of a session that knows its chat up to a position:
  * why the agent answers and only what is new.
  */
-function createInboxPrompt(input: ConversationAgentPromptInput): string {
-  const delivered = input.deliveredThrough ?? 0;
-  const { messages, isCut } = inboxMessages(input);
+function createInboxPrompt(
+  input: ConversationAgentPromptInput,
+  delivered: number,
+): string {
+  const { messages, isCut } = inboxMessages(input, delivered);
   const lines = messages.map((message) => boundedLine(message, input));
   const hint = isCut
     ? [
@@ -418,8 +422,9 @@ function createInboxPrompt(input: ConversationAgentPromptInput): string {
 export function createConversationAgentPrompt(
   input: ConversationAgentPromptInput,
 ): string {
-  if (input.afterSequence == null && (input.deliveredThrough ?? 0) > 0)
-    return createInboxPrompt(input);
+  const delivered = input.deliveredThrough ?? 0;
+  if (input.afterSequence == null && delivered > 0)
+    return createInboxPrompt(input, delivered);
   return [
     ...triggerLines(input),
     ...agentSenderLines(input),

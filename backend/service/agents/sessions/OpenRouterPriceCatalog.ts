@@ -147,9 +147,10 @@ export class OpenRouterPriceCatalog {
     if (isFreeModel || isNamedFreeModel(message.model))
       return { amount: 0, state: "free", priceAsOf: null };
     await this.refresh();
+    const current = this.current;
     const model = this.match(message.model, mapping);
     const tokens = this.completeTokens(message);
-    if (model && tokens)
+    if (current && model && tokens)
       return {
         amount:
           tokens.input * model.prompt +
@@ -158,7 +159,7 @@ export class OpenRouterPriceCatalog {
           tokens.cacheRead * model.inputCacheRead +
           tokens.cacheWrite * model.inputCacheWrite,
         state: "catalog",
-        priceAsOf: this.current?.fetchedAt ?? null,
+        priceAsOf: current.fetchedAt,
       };
     if (message.costUsd !== null)
       return { amount: message.costUsd, state: "native", priceAsOf: null };
@@ -203,17 +204,7 @@ export class OpenRouterPriceCatalog {
     if (!model || !this.current) return null;
     const mapped = mapping?.[model];
     const direct = mapped ?? model.replace(/^openrouter\//u, "");
-    const exact = this.current.models.find((entry) => entry.id === direct);
-    if (exact || mapped || model.startsWith("openrouter/"))
-      return exact ?? null;
-    const [provider, ...parts] = model.split("/");
-    const name = parts.join("/");
-    const matches = this.current.models.filter(
-      (entry) =>
-        entry.id.startsWith(`${provider}/`) &&
-        entry.id.split("/").slice(1).join("/") === name,
-    );
-    return matches.length === 1 ? (matches[0] ?? null) : null;
+    return this.current.models.find((entry) => entry.id === direct) ?? null;
   }
 
   private async load(): Promise<void> {

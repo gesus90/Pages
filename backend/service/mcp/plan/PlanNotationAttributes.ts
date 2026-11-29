@@ -65,6 +65,17 @@ export class PlanNotationAttributes {
       .map((key) => key.slice(prefix.length));
   }
 
+  /** Reads every value under a prefix as text, keyed without the prefix. */
+  public texts(prefix: string): Readonly<Record<string, string>> {
+    const texts: Record<string, string> = {};
+    for (const [key, attribute] of this.entries)
+      if (key.startsWith(prefix) && key.length > prefix.length) {
+        this.used.add(key);
+        texts[key.slice(prefix.length)] = attribute.value.text;
+      }
+    return texts;
+  }
+
   /** Reads a value as written, or `undefined` when the key is absent. */
   public value(key: string): PlanNotationValue | undefined {
     const attribute = this.entries.get(key);
@@ -80,6 +91,11 @@ export class PlanNotationAttributes {
   /** Reads a value as text, whatever kind it was written as. */
   public text(key: string): string | undefined {
     return this.value(key)?.text;
+  }
+
+  /** Reads a value as text, or the fallback when the key is absent. */
+  public textOr(key: string, fallback: string): string {
+    return this.text(key) ?? fallback;
   }
 
   /** Reads a whole number, written as a number or as a text holding one. */

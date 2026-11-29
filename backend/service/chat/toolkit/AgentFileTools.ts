@@ -111,7 +111,7 @@ async function listFolder(
   const pending: { readonly folder: string; readonly level: number }[] = [
     { folder, level: 1 },
   ];
-  while (pending.length > 0 && entries.length < MAXIMUM_ENTRIES) {
+  while (entries.length < MAXIMUM_ENTRIES) {
     const next = pending.shift();
     if (!next) break;
     const children = await readdir(next.folder, { withFileTypes: true });
@@ -138,7 +138,7 @@ async function listFolder(
 async function filesBelow(folder: string): Promise<string[]> {
   const files: string[] = [];
   const pending = [folder];
-  while (pending.length > 0 && files.length < 10_000) {
+  while (files.length < 10_000) {
     const next = pending.shift();
     if (next === undefined) break;
     for (const child of await readdir(next, { withFileTypes: true })) {

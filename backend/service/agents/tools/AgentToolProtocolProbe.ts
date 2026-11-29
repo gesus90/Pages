@@ -108,7 +108,7 @@ export class AgentToolProtocolProbe {
       onLine: (line) => receive(line),
     });
     let version: string | null = null;
-    let finish: (result: string | null) => void = () => undefined;
+    let finish!: (result: string | null) => void;
     const answer = new Promise<string | null>((resolve) => {
       finish = resolve;
     });

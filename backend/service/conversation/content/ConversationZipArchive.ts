@@ -109,6 +109,18 @@ async function measure(
   return { crc, size };
 }
 
+/** The name numbered until no earlier name of the archive has it; notes the result as taken. */
+function uniqueName(name: string, taken: Set<string>): string {
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : "";
+  let candidate = name;
+  for (let number = 2; taken.has(candidate.toLowerCase()); number += 1)
+    candidate = `${stem} (${String(number)})${extension}`;
+  taken.add(candidate.toLowerCase());
+  return candidate;
+}
+
 /**
  * Numbers names that occur more than once, before the extension: `a.png`,
  * `a (2).png`, so no file of an archive replaces another when it is unpacked.
@@ -117,16 +129,7 @@ async function measure(
  */
 export function archiveNames(names: readonly string[]): string[] {
   const taken = new Set<string>();
-  return names.map((name) => {
-    const dot = name.lastIndexOf(".");
-    const stem = dot > 0 ? name.slice(0, dot) : name;
-    const extension = dot > 0 ? name.slice(dot) : "";
-    let candidate = name;
-    for (let number = 2; taken.has(candidate.toLowerCase()); number += 1)
-      candidate = `${stem} (${String(number)})${extension}`;
-    taken.add(candidate.toLowerCase());
-    return candidate;
-  });
+  return names.map((name) => uniqueName(name, taken));
 }
 
 /**
@@ -166,12 +169,12 @@ export async function* zipArchive(
   if (archiveSize(entries) > MAXIMUM_OFFSET)
     throw new ZipArchiveTooLargeError();
   const stamp = dosDateTime(modified);
-  const names = archiveNames(entries.map((entry) => entry.name));
+  const taken = new Set<string>();
   const written: WrittenEntry[] = [];
   let offset = 0;
-  for (const [index, entry] of entries.entries()) {
+  for (const entry of entries) {
     const { crc, size } = await measure(entry);
-    const name = Buffer.from(names[index] ?? entry.name, "utf8");
+    const name = Buffer.from(uniqueName(entry.name, taken), "utf8");
     const header = localHeader({ name, crc, size }, stamp);
     written.push({ name, crc, size, offset });
     yield header;

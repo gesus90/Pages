@@ -201,7 +201,8 @@ export class ConversationContextReader {
             errorCode: "source_changed",
           }
         : found;
-    const through = hasSummary(stored) ? (stored?.throughSequence ?? 0) : 0;
+    const through =
+      stored !== null && hasSummary(stored) ? stored.throughSequence : 0;
     const pending = await contexts.pendingCount(conversationId, through);
     return {
       context: hasSummary(stored) ? stored : null,

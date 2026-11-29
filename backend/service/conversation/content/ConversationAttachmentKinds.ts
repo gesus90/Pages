@@ -140,7 +140,7 @@ export function agentAttachmentKind(
   name: string,
   mimeType: string,
 ): AgentAttachmentKind {
-  const type = mimeType.toLowerCase().split(";")[0]?.trim() ?? "";
+  const type = mimeType.toLowerCase().split(";", 1).join("").trim();
   const extension = attachmentExtension(name);
   if (IMAGE_TYPES.has(type)) return "image";
   if (type === "application/pdf" || extension === ".pdf") return "pdf";
@@ -165,12 +165,12 @@ export function agentAttachmentKind(
  */
 export function readableSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
-  const units = ["KB", "MB", "GB"];
   let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  let unit = "KB";
+  for (const next of ["MB", "GB"]) {
+    if (value < 1024) break;
     value /= 1024;
-    unit += 1;
+    unit = next;
   }
-  return `${value.toFixed(1).replace(".", ",")} ${units[unit] ?? "GB"}`;
+  return `${value.toFixed(1).replace(".", ",")} ${unit}`;
 }

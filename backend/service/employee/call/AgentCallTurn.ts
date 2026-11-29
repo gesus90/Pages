@@ -95,7 +95,7 @@ export class AgentCallTurn implements AnswerTap {
   public constructor(options: AgentCallTurnOptions) {
     this.options = options;
     this.startedAt = options.startedAt;
-    let resolveEnded: () => void = () => undefined;
+    let resolveEnded!: () => void;
     this.endPromise = new Promise<void>((resolve) => {
       resolveEnded = resolve;
     });

@@ -32,7 +32,7 @@ it("distinguishes coverage statuses for sources in the configured scope", async 
       "export class AgentAuthorizationError extends Error {}",
     "backend/error/PicaAuthorizationError.ts":
       "export class PicaAuthorizationError extends Error {}",
-    "backend/service/chat/OutsideScope.ts": executableSource,
+    "app/OutsideScope.ts": executableSource,
   };
   const complete = { total: 1, covered: 1, pct: 100 };
   const empty = { total: 0, covered: 0, pct: 100 };
@@ -66,7 +66,7 @@ it("distinguishes coverage statuses for sources in the configured scope", async 
       [path.join(root, "backend/setup/SetupService.ts")]: emptyMetrics,
       [path.join(root, "backend/error/AgentAuthorizationError.ts")]:
         emptyMetrics,
-      [path.join(root, "backend/service/chat/OutsideScope.ts")]: coveredMetrics,
+      [path.join(root, "app/OutsideScope.ts")]: coveredMetrics,
     });
 
     expect(

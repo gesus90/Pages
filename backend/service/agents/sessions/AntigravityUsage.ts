@@ -18,10 +18,12 @@ function totalAmount(
   turns: readonly PricedTurn[],
   gaps: ReadonlySet<AgentPriceGap>,
 ): number | null {
-  const amounts = turns.map((turn) => turn.price.amountUsd);
-  return gaps.size || amounts.some((amount) => amount === null)
+  const amounts = turns.flatMap((turn) =>
+    turn.price.amountUsd === null ? [] : [turn.price.amountUsd],
+  );
+  return gaps.size || amounts.length < turns.length
     ? null
-    : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+    : amounts.reduce((sum, amount) => sum + amount, 0);
 }
 
 function tokenTotals(

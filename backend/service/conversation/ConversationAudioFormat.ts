@@ -21,7 +21,7 @@ const WAVE_BYTE_RATE_OFFSET = 8;
 export function readVoiceFormat(
   mimeType: string,
 ): ConversationVoiceFormat | null {
-  const essence = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
+  const essence = mimeType.replace(/;.*$/su, "").trim().toLowerCase();
   if (CONVERSATION_VOICE_MIME_TYPES.wav.some((type) => type === essence))
     return "wav";
   if (CONVERSATION_VOICE_MIME_TYPES.mp3.some((type) => type === essence))

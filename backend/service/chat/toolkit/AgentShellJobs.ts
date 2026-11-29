@@ -56,7 +56,7 @@ function startRun(launch: AgentShellLaunch, limitMs: number): Run {
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
   });
-  let resolveFinished: () => void = () => undefined;
+  const settlers: (() => void)[] = [];
   const run: Run = {
     process: child,
     startedAt: Date.now(),
@@ -64,9 +64,7 @@ function startRun(launch: AgentShellLaunch, limitMs: number): Run {
     exitCode: null,
     output: "",
     dropped: 0,
-    finished: new Promise<void>((resolve) => {
-      resolveFinished = resolve;
-    }),
+    finished: new Promise<void>((resolve) => settlers.push(resolve)),
     timer: null,
   };
   const append = (chunk: Buffer): void => {
@@ -88,7 +86,7 @@ function startRun(launch: AgentShellLaunch, limitMs: number): Run {
     run.timer = null;
     if (run.state === "running") run.state = "exited";
     run.exitCode = code;
-    resolveFinished();
+    for (const settle of settlers) settle();
   };
   child.on("error", (error) => {
     append(Buffer.from(`${error.message}\n`));

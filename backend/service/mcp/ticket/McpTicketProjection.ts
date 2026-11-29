@@ -28,15 +28,14 @@ interface RelatedRecords {
 }
 
 /** The text form every time column stores: UTC without a zone. */
-const STORED_TIMESTAMP_PATTERN = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/u;
+const STORED_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u;
 
 /**
  * Turns a stored time into ISO-8601.
  * @param text - A stored time, `YYYY-MM-DD HH:MM:SS` in UTC or already ISO.
  */
 export function toIsoTimestamp(text: string): string {
-  const stored = STORED_TIMESTAMP_PATTERN.exec(text);
-  if (stored) return `${stored[1] ?? ""}T${stored[2] ?? ""}Z`;
+  if (STORED_TIMESTAMP_PATTERN.test(text)) return `${text.replace(" ", "T")}Z`;
   const parsed = new Date(text);
   return Number.isNaN(parsed.getTime()) ? text : parsed.toISOString();
 }

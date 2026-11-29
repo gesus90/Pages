@@ -13,10 +13,7 @@ import { patchStep } from "../AgentPlanRunState";
 import { planReadiness } from "./AgentPlanBranchEdges";
 import { newPlanBranchingState } from "./AgentPlanBranchState";
 import { bindPlanBranchState } from "./AgentPlanBranchPersistence";
-import {
-  decidePlanBoolean,
-  invalidDecisionInput,
-} from "./AgentPlanDecisionValue";
+import { decidePlanBoolean } from "./AgentPlanDecisionValue";
 
 import type {
   AgentPlanActivationTrigger,
@@ -115,20 +112,15 @@ function skipDeadNode(active: ActivePlanRun): boolean {
 function decide(
   active: ActivePlanRun,
   state: PlanBranchingState,
+  decision: AgentPlanDecision,
   step: AgentPlanStepResult,
 ): Partial<AgentPlanStepResult> {
   const activation = (step.activation ?? 0) + 1;
-  const decision = active.snapshot.plan.nodes.find(
-    (node): node is AgentPlanDecision =>
-      node.id === step.id && node.type === "decision",
-  );
-  const changes = decision
-    ? decidePlanBoolean(decision, {
-        plan: active.snapshot.plan,
-        edges: active.snapshot.plan.edges,
-        results: resultsOf(active),
-      })
-    : invalidDecisionInput();
+  const changes = decidePlanBoolean(decision, {
+    plan: active.snapshot.plan,
+    edges: active.snapshot.plan.edges,
+    results: resultsOf(active),
+  });
   const condition = changes.condition;
   // Recorded per activation only: a new activation reads the current value again.
   if (condition)
@@ -151,30 +143,35 @@ function evaluateDecision(
   state: PlanBranchingState,
 ): boolean {
   const results = resultsOf(active);
-  const node = active.snapshot.plan.nodes.find((entry) => {
-    const step = results.get(entry.id);
-    return (
-      entry.type === "decision" &&
-      planDecisionMode(entry) === "boolean" &&
-      step?.status === "waiting" &&
-      !step.isBlocked &&
-      planReadiness(active.snapshot.plan, results, entry.id) === "ready"
-    );
-  });
-  const step = node ? results.get(node.id) : undefined;
-  if (!step) return false;
-  patchStep(active, step.id, decide(active, state, step));
+  const node = active.snapshot.plan.nodes.find(
+    (entry): entry is AgentPlanDecision => {
+      const step = results.get(entry.id);
+      return (
+        entry.type === "decision" &&
+        planDecisionMode(entry) === "boolean" &&
+        step?.status === "waiting" &&
+        !step.isBlocked &&
+        planReadiness(active.snapshot.plan, results, entry.id) === "ready"
+      );
+    },
+  );
+  const step = node === undefined ? undefined : results.get(node.id);
+  if (node === undefined || step === undefined) return false;
+  patchStep(active, step.id, decide(active, state, node, step));
   return true;
 }
 
+/** A result that belongs to a start of its node. */
+type StartedStep = AgentPlanStepResult & { readonly activation: number };
+
 /** The record of a start that ends because the node begins another one. */
-function archived(step: AgentPlanStepResult): AgentPlanStepActivation {
+function archived(step: StartedStep): AgentPlanStepActivation {
   const output =
     step.output !== null && step.output.length > HISTORY_OUTPUT_LIMIT
       ? `${step.output.slice(0, HISTORY_OUTPUT_LIMIT)}…`
       : step.output;
   return {
-    activation: step.activation ?? 1,
+    activation: step.activation,
     status: step.status,
     output,
     error: step.error,
@@ -189,7 +186,7 @@ function archived(step: AgentPlanStepResult): AgentPlanStepActivation {
 }
 
 /** Whether a node has run in this run, so that its start belongs in the history; a round it was skipped in is no start. */
-function hasStarted(step: AgentPlanStepResult): boolean {
+function hasStarted(step: AgentPlanStepResult): step is StartedStep {
   return (
     step.activation !== undefined &&
     step.status !== "waiting" &&
@@ -307,19 +304,22 @@ function hasBrokenNode(
   });
 }
 
+/** The node an event starts again, the results that arrived for it and the nodes behind it. */
+interface EventRound {
+  readonly target: AgentPlanStepResult;
+  readonly batch: readonly PendingPlanEvent[];
+  readonly region: ReadonlySet<string>;
+}
+
 function startAgain(
   active: ActivePlanRun,
   state: PlanBranchingState,
-  batch: readonly PendingPlanEvent[],
-  region: ReadonlySet<string>,
+  round: EventRound,
 ): void {
-  const [first] = batch;
-  if (!first) return;
+  const { target, batch, region } = round;
   const results = resultsOf(active);
   const prompt = eventSections(active, batch);
   const problem = promptProblem(batch, prompt);
-  const target = results.get(first.targetId);
-  if (!target) return;
   const trigger = triggerOf(batch, prompt);
   // Every node of the round starts again with it, so the busiest one sets the limit.
   const isTooOften = [target.id, ...region].some(
@@ -340,8 +340,7 @@ function startAgain(
   }
   for (const id of region) {
     const step = results.get(id);
-    if (!step || (step.status === "waiting" && step.activation === undefined))
-      continue;
+    if (!step) continue;
     const isRetained = active.snapshot.plan.edges.some(
       (edge) => edge.to === id && planEdgeKind(edge) === "event",
     );
@@ -361,9 +360,10 @@ function dropStaleEvents(
   state: PlanBranchingState,
   forgottenIds: ReadonlySet<string>,
 ): void {
-  for (let index = state.pending.length - 1; index >= 0; index -= 1)
-    if (forgottenIds.has(state.pending[index]?.sourceId ?? ""))
-      state.pending.splice(index, 1);
+  const kept = state.pending.filter(
+    (event) => !forgottenIds.has(event.sourceId),
+  );
+  state.pending.splice(0, state.pending.length, ...kept);
 }
 
 /** Starts the node behind an event edge again, or settles why it cannot; returns whether anything changed. */
@@ -401,7 +401,7 @@ function applyEvent(active: ActivePlanRun, state: PlanBranchingState): boolean {
       });
     for (const entry of batch)
       state.pending.splice(state.pending.indexOf(entry), 1);
-    startAgain(active, state, batch, region);
+    startAgain(active, state, { target, batch, region });
     return true;
   }
   return false;

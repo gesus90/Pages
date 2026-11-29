@@ -104,10 +104,9 @@ function textResult(
   const shown: string[] = [];
   let characters = 0;
   let next: number | null = null;
-  for (let number = from; number <= to; number += 1) {
-    const line = lines[number - 1] ?? "";
+  for (const [offset, line] of lines.slice(from - 1, to).entries()) {
     if (shown.length > 0 && characters + line.length > AGENT_READ_CHARACTERS) {
-      next = number;
+      next = from + offset;
       break;
     }
     characters += line.length + 1;

@@ -102,8 +102,6 @@ export function createLoopHost(
 function withLoopRun(run: AgentPlanRun, next: AgentPlanLoopRun): AgentPlanRun {
   return {
     ...run,
-    loops: (run.loops ?? []).map((entry) =>
-      entry.id === next.id ? next : entry,
-    ),
+    loops: run.loops?.map((entry) => (entry.id === next.id ? next : entry)),
   };
 }

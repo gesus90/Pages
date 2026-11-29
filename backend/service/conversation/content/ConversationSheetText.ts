@@ -94,7 +94,8 @@ export function readDelimitedSheet(
   isTabSeparated: boolean,
 ): { readonly sheet: ChatDocumentSheet; readonly isTruncated: boolean } {
   const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
-  const firstLine = source.split("\n", 1)[0] ?? "";
+  const lineEnd = source.indexOf("\n");
+  const firstLine = lineEnd === -1 ? source : source.slice(0, lineEnd);
   const delimiter = delimitedSeparator(firstLine, isTabSeparated);
   const rows: string[][] = [];
   let row: string[] = [];
@@ -159,8 +160,8 @@ export function sheetWindow(
   const start = Math.max(1, request.fromRow ?? 1);
   const rows: { number: number; cells: readonly string[] }[] = [];
   let characters = header.join("\t").length;
-  for (let number = start; number <= dataRows.length; number += 1) {
-    const cells = dataRows[number - 1] ?? [];
+  for (const [offset, cells] of dataRows.slice(start - 1).entries()) {
+    const number = start + offset;
     characters += cells.join("\t").length + 1;
     if (
       rows.length >= SHEET_WINDOW_ROWS ||

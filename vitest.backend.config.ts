@@ -17,6 +17,35 @@ export const THIRD_SECTION_COVERAGE_GLOB = `backend/{storage,google,config,remot
 export const FOURTH_SECTION_COVERAGE_GLOB = `backend/{auth,logging}/**/${SOURCE_FILE_PATTERN}`;
 export const FIFTH_SECTION_COVERAGE_GLOB = `backend/runtime/**/${SOURCE_FILE_PATTERN}`;
 
+// Service subdirectories that belong to another package: the agents area and
+// the packages with their own directory.
+const SERVICE_DIRECTORIES_WITH_OTHER_PACKAGES = [
+  "agents",
+  "automation",
+  "calendar",
+  "chat",
+  "conversation",
+  "design",
+  "discord",
+  "employee",
+  "events",
+  "github",
+  "google",
+  "integrations",
+  "interpreters",
+  "management",
+  "mcp",
+  "mobile",
+  "project",
+  "remote",
+  "runner",
+  "search",
+  "speech",
+  "system",
+  "task",
+  "wiki",
+] as const;
+
 // These are required minimums, not claims about measured coverage.
 export const BACKEND_COVERAGE_SECTIONS = [
   {
@@ -179,114 +208,99 @@ export const BACKEND_COVERAGE_SECTIONS = [
     include: `backend/service/{management,system,interpreters,search}/**/${SOURCE_FILE_PATTERN}`,
     minimum: 100,
   },
-] as const;
-
-// Service subdirectories that belong to another package: the agents area and
-// the packages with their own directory.
-const SERVICE_DIRECTORIES_WITH_OTHER_PACKAGES = [
-  "agents",
-  "automation",
-  "calendar",
-  "chat",
-  "conversation",
-  "design",
-  "discord",
-  "employee",
-  "events",
-  "github",
-  "google",
-  "integrations",
-  "interpreters",
-  "management",
-  "mcp",
-  "mobile",
-  "project",
-  "remote",
-  "runner",
-  "search",
-  "speech",
-  "system",
-  "task",
-  "wiki",
-] as const;
-
-// Registered packages select their tests and are counted in the section
-// report. Their sources are not measured and carry no threshold until the
-// package moves into BACKEND_COVERAGE_SECTIONS.
-export const BACKEND_REGISTERED_PACKAGES = [
   {
     name: "service-chat",
     include: `backend/service/chat/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-conversation",
     include: `backend/service/conversation/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-employee",
     include: `backend/service/employee/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-mcp",
     include: `backend/service/mcp/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-mobile",
     include: `backend/service/mobile/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-runner",
     include: `backend/service/runner/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-design",
     include: `backend/service/design/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-speech",
     include: `backend/service/speech/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-root-before-m",
     include: `backend/service/[0-9A-L]${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-root-from-m-and-remaining-directories",
-    include: `backend/service/{[!0-9A-L],!(${SERVICE_DIRECTORIES_WITH_OTHER_PACKAGES.join("|")})/**/}${SOURCE_FILE_PATTERN}`,
+    include: `backend/service/{[^0-9A-L],!(${SERVICE_DIRECTORIES_WITH_OTHER_PACKAGES.join("|")})/**/}${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-assets-branching-bridge",
     include: `backend/service/agents/{assets,branching,bridge}/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-diagnosis-invocation",
     include: `backend/service/agents/{diagnosis,invocation}/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-loop-recovery",
     include: `backend/service/agents/{loop,recovery}/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-resources",
     include: `backend/service/agents/resources/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-runs",
     include: `backend/service/agents/runs/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-sessions",
     include: `backend/service/agents/sessions/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-stack-swarm",
     include: `backend/service/agents/{stack,swarm}/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
   {
     name: "service-agent-tools-usage",
     include: `backend/service/agents/{tools,usage}/**/${SOURCE_FILE_PATTERN}`,
+    minimum: 100,
   },
 ] as const;
+
+export const BACKEND_REGISTERED_PACKAGES = [] as const;
 
 function testGlob(include: string): string {
   return include.replace(SOURCE_FILE_PATTERN, TEST_FILE_PATTERN);

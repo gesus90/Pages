@@ -222,7 +222,7 @@ export class AgentToolFiles implements AgentToolStorage {
   ): Promise<AgentToolLocation> {
     const name = `${version ?? tool.version ?? "bundled"}-${randomUUID()}`;
     const location = this.location(tool, name);
-    if (location.release) await this.directory(location.release);
+    await this.directory(location.release);
     return location;
   }
 
@@ -415,7 +415,10 @@ export class AgentToolFiles implements AgentToolStorage {
     ]);
   }
 
-  private location(tool: AgentToolDefinition, name: string): AgentToolLocation {
+  private location(
+    tool: AgentToolDefinition,
+    name: string,
+  ): AgentToolLocation & { readonly release: string } {
     if (name === "." || name === ".." || !/^[\w.-]+$/u.test(name))
       throw new Error("Invalid release name");
     const release = path.join(this.root, tool.id, "releases", name);

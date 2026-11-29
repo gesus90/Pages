@@ -38,7 +38,11 @@ export interface PlanNotationEndpoint extends PlanNotationLocation {
 /** A chain `a -> b -> c [a=b]`; every link of it carries the attributes. */
 export interface PlanNotationEdgeStatement extends PlanNotationLocation {
   readonly kind: "edge";
-  readonly endpoints: readonly PlanNotationEndpoint[];
+  /** At least the two ends of one link. */
+  readonly endpoints: readonly [
+    PlanNotationEndpoint,
+    ...PlanNotationEndpoint[],
+  ];
   readonly attributes: readonly PlanNotationAttribute[];
 }
 
@@ -107,7 +111,8 @@ class PlanNotationReader {
 
   private advance(): PlanNotationToken {
     const token = this.peek();
-    if (token.kind !== "end") this.index += 1;
+    // `peek` stops at the last token, so stepping past the end is harmless.
+    this.index += 1;
     return token;
   }
 
@@ -203,22 +208,25 @@ class PlanNotationReader {
   }
 
   private edge(first: PlanNotationValue): PlanNotationEdgeStatement {
-    const endpoints: PlanNotationEndpoint[] = [
-      { id: first.text, line: first.line, column: first.column },
-    ];
+    const head: PlanNotationEndpoint = {
+      id: first.text,
+      line: first.line,
+      column: first.column,
+    };
+    const rest: PlanNotationEndpoint[] = [];
     while (this.isPunctuation("->")) {
       this.advance();
       if (isKeyword(this.peek(), "subgraph") || this.isPunctuation("{"))
         this.fail(this.peek(), "unsupported_element");
       const next = this.identifier();
-      endpoints.push({ id: next.text, line: next.line, column: next.column });
+      rest.push({ id: next.text, line: next.line, column: next.column });
     }
     this.refuseForeignSyntax();
     return {
       kind: "edge",
       line: first.line,
       column: first.column,
-      endpoints,
+      endpoints: [head, ...rest],
       attributes: this.attributeLists(),
     };
   }

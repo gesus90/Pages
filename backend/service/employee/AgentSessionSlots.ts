@@ -132,7 +132,7 @@ export class AgentSessionSlots {
 
   private take(agentId: string, hasWaited: boolean): AgentSessionSlot {
     this.total += 1;
-    this.perAgent.set(agentId, (this.perAgent.get(agentId) ?? 0) + 1);
+    this.countFor(agentId, 1);
     let isReleased = false;
     return {
       hasWaited,
@@ -140,27 +140,28 @@ export class AgentSessionSlots {
         if (isReleased) return;
         isReleased = true;
         this.total -= 1;
-        const count = (this.perAgent.get(agentId) ?? 1) - 1;
-        if (count === 0) this.perAgent.delete(agentId);
-        else this.perAgent.set(agentId, count);
+        this.countFor(agentId, -1);
         this.drain();
       },
     };
   }
 
+  /** Changes the number of places an agent holds; an agent without places leaves the map. */
+  private countFor(agentId: string, change: number): void {
+    const count = (this.perAgent.get(agentId) ?? 0) + change;
+    if (count <= 0) this.perAgent.delete(agentId);
+    else this.perAgent.set(agentId, count);
+  }
+
   /** Gives free places to the oldest waiting sessions whose agents are below their limit. */
   private drain(): void {
-    let index = 0;
-    while (index < this.waiters.length && this.total < this.limits.total) {
-      const waiter = this.waiters[index];
-      const isBlockedByEarlier = this.waiters
-        .slice(0, index)
-        .some((earlier) => earlier.agentId === waiter?.agentId);
-      if (!waiter || isBlockedByEarlier || !this.hasRoom(waiter.agentId)) {
-        index += 1;
-        continue;
-      }
-      this.waiters.splice(index, 1);
+    for (const waiter of [...this.waiters]) {
+      if (this.total >= this.limits.total) return;
+      const isFirstOfAgent =
+        this.waiters.find((entry) => entry.agentId === waiter.agentId) ===
+        waiter;
+      if (!isFirstOfAgent || !this.hasRoom(waiter.agentId)) continue;
+      this.waiters.splice(this.waiters.indexOf(waiter), 1);
       waiter.grant(this.take(waiter.agentId, true));
     }
   }

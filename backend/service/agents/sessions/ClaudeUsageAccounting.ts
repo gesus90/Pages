@@ -68,7 +68,7 @@ function pricedUsage(
   const costUsd =
     amounts.length === 0 || amounts.some((amount) => amount === null)
       ? null
-      : amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0);
+      : amounts.reduce<number>((sum, amount) => sum + Number(amount), 0);
   const tokens = priced.reduce<ClaudeTokens>(addClaudeTokens, {
     inputTokens: null,
     outputTokens: null,

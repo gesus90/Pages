@@ -138,12 +138,6 @@ export function resumeOption(
 function resumeRunBlock(facts: RecoveryFacts): AgentPlanRecoveryOption | null {
   const { run } = facts;
   if (
-    facts.latest &&
-    facts.latest.id !== run.id &&
-    isActivePlanRun(facts.latest.status)
-  )
-    return blocked("plan_run_active");
-  if (
     isActivePlanRun(run.status) ||
     (isCodexPlanRun(run) && facts.isEngineActive !== false)
   )
@@ -161,8 +155,6 @@ function resumeHistoryBlock(
   facts: RecoveryFacts,
   plan: ResumePlan,
 ): AgentPlanRecoveryOption | null {
-  if (facts.latest && facts.latest.id !== facts.run.id)
-    return blocked("superseded");
   if (plan.unverifiedStepIds.length > 0) return blocked("checkpoint_mismatch");
   return null;
 }

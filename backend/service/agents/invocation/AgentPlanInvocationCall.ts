@@ -141,13 +141,8 @@ async function requireNoCallCycle(
   if (plans.has(targetPlanId)) throw new AgentError("plan_jump_cycle");
 }
 
-function invocationActivationKey(
-  activation: number,
-  iteration?: number | null,
-): string {
-  return iteration === undefined || iteration === null
-    ? `${activation}`
-    : `${activation}:${iteration}`;
+function invocationActivationKey(activation: number): string {
+  return `${activation}`;
 }
 
 function invocationId(

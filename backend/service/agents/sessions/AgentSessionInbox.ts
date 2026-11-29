@@ -157,12 +157,17 @@ export class AgentSessionInbox {
     target: AgentSessionTarget,
     delivery: AgentSessionDelivery,
   ): void {
-    const attempts =
-      this.pending.get(target.instanceId) ??
-      new Map<string, AgentSessionDelivery>();
-    attempts.set(target.attemptId, delivery);
-    this.pending.set(target.instanceId, attempts);
+    this.attemptsOf(target.instanceId).set(target.attemptId, delivery);
     this.wake(target.instanceId);
+  }
+
+  /** The attempts with instructions to deliver in a native session; created on first use. */
+  private attemptsOf(instanceId: string): Map<string, AgentSessionDelivery> {
+    const existing = this.pending.get(instanceId);
+    if (existing) return existing;
+    const created = new Map<string, AgentSessionDelivery>();
+    this.pending.set(instanceId, created);
+    return created;
   }
 
   private wake(instanceId: string): void {
@@ -203,10 +208,11 @@ export class AgentSessionInbox {
   }
 
   private async drain(instanceId: string): Promise<void> {
-    const attempts = this.pending.get(instanceId);
-    while (attempts && attempts.size > 0 && !this.running.has(instanceId)) {
-      const [attemptId, delivery] = attempts.entries().next().value ?? [];
-      if (attemptId === undefined || delivery === undefined) return;
+    const attempts = this.attemptsOf(instanceId);
+    while (!this.running.has(instanceId)) {
+      const next = attempts.entries().next();
+      if (next.done) break;
+      const [attemptId, delivery] = next.value;
       attempts.delete(attemptId);
       try {
         await this.deliverQueued(attemptId, delivery);
@@ -216,7 +222,7 @@ export class AgentSessionInbox {
         throw error;
       }
     }
-    if (attempts?.size === 0) this.pending.delete(instanceId);
+    if (attempts.size === 0) this.pending.delete(instanceId);
   }
 
   private async deliverQueued(

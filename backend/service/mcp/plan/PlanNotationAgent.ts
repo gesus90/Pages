@@ -88,7 +88,7 @@ function readCompletionGate(attributes: PlanNotationAttributes): unknown {
   if (form !== "short") return undefined;
   return {
     version: 1,
-    requiredChecks: planNotationList(attributes.text("checks") ?? ""),
+    requiredChecks: planNotationList(attributes.textOr("checks", "")),
   };
 }
 
@@ -190,7 +190,7 @@ export function readPlanNotationAgent(
   return {
     agentId,
     personalAgentId: readPersonalAgent(attributes, context, agentId),
-    instruction: attributes.text("instruction") ?? "",
+    instruction: attributes.textOr("instruction", ""),
     ...(target === undefined ? {} : { executionTarget: target }),
     ...(completion === "todos" ? { completion } : {}),
     completionGate: readCompletionGate(attributes),

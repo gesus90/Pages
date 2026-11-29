@@ -42,9 +42,13 @@ export function findMessageLinks(text: string): FoundMessageLink[] {
     const url = readLinkLine(candidate.replace(TRAILING_SIGNS, ""));
     if (url !== null && !found.has(url)) found.set(url, { url, label });
   };
-  for (const match of prose.matchAll(MARKDOWN_LINK))
-    add(match[2] ?? "", (match[1] ?? "").trim());
-  for (const match of prose.replace(MARKDOWN_LINK, " ").matchAll(BARE_ADDRESS))
-    add(match[0], "");
+  const rest = prose.replace(
+    MARKDOWN_LINK,
+    (whole: string, label: string, address: string): string => {
+      add(address, label.trim());
+      return " ";
+    },
+  );
+  for (const match of rest.matchAll(BARE_ADDRESS)) add(match[0], "");
   return [...found.values()];
 }

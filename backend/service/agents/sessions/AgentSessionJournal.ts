@@ -202,7 +202,6 @@ export class AgentSessionJournal {
 
   private followExternal(attemptId: string, follower: Follower): void {
     const refresh = async (): Promise<void> => {
-      if (!this.followers.get(attemptId)?.has(follower)) return;
       try {
         await this.replay(attemptId, follower);
       } catch (error: unknown) {

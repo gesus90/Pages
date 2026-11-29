@@ -51,20 +51,28 @@ function isListable(words: readonly string[]): boolean {
   );
 }
 
-/**
- * Writes a value of a given type by name: a ticket key, a workspace name or a wiki title.
- * @returns The value as a word, or `null` when no name reads back to it.
- */
-export function planNotationValueText(
-  value: AgentParameterValue,
+/** A value that is a ticket, a workspace, a wiki page or an asset: a reference by identifier. */
+type ReferenceValue = Exclude<
+  AgentParameterValue,
+  { readonly type: "text" | "number" }
+>;
+
+/** The text or number of a value, which always has a written form. */
+function plainValueText(
+  value: Extract<AgentParameterValue, { readonly type: "text" | "number" }>,
+): string {
+  return value.type === "text"
+    ? textEntry("", value.text).value
+    : planNotationNumber(value.number);
+}
+
+/** The name of the object a reference value points at; `null` when no name reads back to it. */
+function referenceText(
+  value: ReferenceValue,
   context: PlanNotationWriterContext,
-): PlanNotationEntry["value"] | null {
+): string | null {
   const { names } = context;
   switch (value.type) {
-    case "text":
-      return textEntry("", value.text).value;
-    case "number":
-      return planNotationNumber(value.number);
     case "ticket": {
       const key = names.ticketKey(value.ticketId);
       return key === value.ticketId ? null : wordEntry("", key).value;
@@ -83,13 +91,22 @@ export function planNotationValueText(
   }
 }
 
+/**
+ * Writes a value of a given type by name: a ticket key, a workspace name or a wiki title.
+ * @returns The value as a word, or `null` when no name reads back to it.
+ */
+export function planNotationValueText(
+  value: AgentParameterValue,
+  context: PlanNotationWriterContext,
+): PlanNotationEntry["value"] | null {
+  if (value.type === "text" || value.type === "number")
+    return plainValueText(value);
+  return referenceText(value, context);
+}
+
 /** The identifier a reference value holds, written when no name reads back to it. */
-function referenceId(value: AgentParameterValue): string {
+function referenceId(value: ReferenceValue): string {
   switch (value.type) {
-    case "text":
-      return value.text;
-    case "number":
-      return String(value.number);
     case "ticket":
       return value.ticketId;
     case "workspace":
@@ -101,14 +118,25 @@ function referenceId(value: AgentParameterValue): string {
   }
 }
 
+/** The written value of a parameter node: by name where one reads back, else its identifier. */
+function parameterText(
+  value: AgentParameterValue,
+  context: PlanNotationWriterContext,
+): string {
+  if (value.type === "text" || value.type === "number")
+    return plainValueText(value);
+  return (
+    referenceText(value, context) ??
+    textEntry("value", referenceId(value)).value
+  );
+}
+
 function parameterEntries(
   node: AgentPlanParameter,
   context: PlanNotationWriterContext,
 ): readonly PlanNotationEntry[] {
   const { value } = node;
-  const text =
-    planNotationValueText(value, context) ??
-    textEntry("value", referenceId(value)).value;
+  const text = parameterText(value, context);
   // Only a bare number reads as a number without `valueType`.
   const impliedType =
     value.type === "number" && !text.startsWith('"') ? "number" : "text";
@@ -183,26 +211,34 @@ function closeoutEntries(
   ];
 }
 
+/** The ticket keys of a stack's entries when every entry is a ticket a key names and the keys fit a list. */
+function stackKeys(
+  node: AgentPlanStack,
+  context: PlanNotationWriterContext,
+): readonly string[] | null {
+  const keys: string[] = [];
+  for (const entry of node.entries) {
+    if (entry.type !== "task") return null;
+    const key = context.names.ticketKey(entry.taskId);
+    if (key === entry.taskId) return null;
+    keys.push(key);
+  }
+  return isListable(keys) ? keys : null;
+}
+
 function stackEntries(
   node: AgentPlanStack,
   context: PlanNotationWriterContext,
 ): readonly PlanNotationEntry[] {
-  const keys = node.entries.map((entry) =>
-    entry.type === "task" ? context.names.ticketKey(entry.taskId) : null,
-  );
-  const isShort =
-    keys.every((key, index) => {
-      const entry = node.entries[index];
-      return key !== null && entry?.type === "task" && key !== entry.taskId;
-    }) && isListable(keys.flatMap((key) => (key === null ? [] : [key])));
+  const keys = stackKeys(node, context);
   return [
     ...nameEntries(node.name, node.id),
     ...(node.entries.length === 0
       ? []
       : [
-          isShort
-            ? textEntry("entries", keys.join(","))
-            : jsonEntry("entries", node.entries),
+          keys === null
+            ? jsonEntry("entries", node.entries)
+            : textEntry("entries", keys.join(",")),
         ]),
   ];
 }

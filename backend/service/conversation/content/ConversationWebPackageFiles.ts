@@ -11,21 +11,38 @@ import {
 
 import type { ConversationWebPackageManifest } from "@/definition/ConversationInteractiveContent";
 
-/** The first bytes of the files of a package, by their ending. */
-const MAGIC_BYTES: Readonly<Record<string, Buffer | null>> = {
-  ".wasm": Buffer.from([0x00, 0x61, 0x73, 0x6d]),
-  ".pck": Buffer.from("GDPC", "latin1"),
-  ".png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  ".js": null,
+/** How a file of a package is recognized by its first bytes and served. */
+interface PackageFileKind {
+  /** The first bytes the file must start with; `null` for a script. */
+  readonly magic: Buffer | null;
+  readonly mimeType: string;
+}
+
+const WASM_KIND: PackageFileKind = {
+  magic: Buffer.from([0x00, 0x61, 0x73, 0x6d]),
+  mimeType: "application/wasm",
+};
+const PACK_KIND: PackageFileKind = {
+  magic: Buffer.from("GDPC", "latin1"),
+  mimeType: "application/octet-stream",
+};
+const PNG_KIND: PackageFileKind = {
+  magic: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  mimeType: "image/png",
+};
+const SCRIPT_KIND: PackageFileKind = {
+  magic: null,
+  mimeType: "text/javascript",
 };
 
-/** The type each file of a package is served with. */
-const MIME_TYPES: Readonly<Record<string, string>> = {
-  ".wasm": "application/wasm",
-  ".pck": "application/octet-stream",
-  ".png": "image/png",
-  ".js": "text/javascript",
-};
+/** The kind of a listed file; the manifest rules allow only these four endings. */
+function fileKindOf(fileName: string): PackageFileKind {
+  const ending = path.extname(fileName).toLowerCase();
+  if (ending === ".wasm") return WASM_KIND;
+  if (ending === ".pck") return PACK_KIND;
+  if (ending === ".png") return PNG_KIND;
+  return SCRIPT_KIND;
+}
 
 /** Why a web export package is not attached. */
 export type WebPackageRefusal =
@@ -154,15 +171,13 @@ async function inspectFile(
   if (path.dirname(resolved) !== directory) return "files";
   const facts = await lstat(resolved);
   if (!facts.isFile() || facts.size !== entry.sizeBytes) return "files";
-  const ending = path.extname(entry.path).toLowerCase();
-  const magic = MAGIC_BYTES[ending];
-  if (magic === undefined) return "format";
+  const { magic, mimeType } = fileKindOf(entry.path);
   if (magic !== null && !(await startsWith(resolved, magic))) return "format";
   if ((await fileChecksum(resolved)) !== entry.sha256) return "checksum";
   return {
     path: entry.path,
     sourcePath: resolved,
-    mimeType: MIME_TYPES[ending] ?? "application/octet-stream",
+    mimeType,
     sizeBytes: entry.sizeBytes,
     sha256: entry.sha256,
   };

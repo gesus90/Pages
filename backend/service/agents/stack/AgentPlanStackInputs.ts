@@ -42,7 +42,7 @@ function stackBindings(
  */
 function currentEntry(
   binding: StackBinding,
-  context: PlanStackInputContext,
+  context: Pick<PlanStackInputContext, "plan" | "run">,
 ): AgentPlanStackEntry {
   const stack = context.plan.nodes.find((node) => node.id === binding.stackId);
   if (stack?.type !== "stack") throw new AgentError("plan_binding_invalid");
@@ -62,13 +62,9 @@ export function planStackTicketId(
   binding: StackBinding,
   context: Pick<PlanStackInputContext, "plan" | "run">,
 ): string {
-  const entry = currentEntry(binding, { ...context, readTask: noTaskRead });
+  const entry = currentEntry(binding, context);
   if (entry.type !== "task") throw new AgentError("plan_binding_invalid");
   return entry.taskId;
-}
-
-function noTaskRead(): Promise<AgentPlanTaskSnapshot> {
-  return Promise.reject(new AgentError("plan_binding_invalid"));
 }
 
 /** The value of an entry for a parameter: the ticket itself, its text, the file, or the entry's own value. */

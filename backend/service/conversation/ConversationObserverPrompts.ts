@@ -141,10 +141,9 @@ export function readJsonObject(output: string): unknown {
   try {
     const parsed: unknown = JSON.parse(fenced?.[1] ?? trimmed);
     return parsed;
-  } catch (error: unknown) {
-    if (error instanceof SyntaxError)
-      throw new ConversationObserverError("observer_output_invalid");
-    throw error;
+  } catch {
+    // `JSON.parse` fails with a `SyntaxError` only.
+    throw new ConversationObserverError("observer_output_invalid");
   }
 }
 

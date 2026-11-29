@@ -65,7 +65,6 @@ export function repeatedRunnerJob(
   const matching = record.state.jobs.filter(
     (job) => job.plan?.attemptId === binding.attemptId,
   );
-  if (matching.length === 0) return undefined;
   const active = matching.find(
     (job) => !FINISHED_RUNNER_JOB_STATUSES.has(job.status),
   );
@@ -130,6 +129,13 @@ export async function readRunnerProgress(
       (entry) =>
         entry.plan?.runId === runId && entry.plan.attemptId === attemptId,
     ) ?? (await repository.archivedAttempt?.(connectionId, runId, attemptId));
+  return withNativePlan(repository, job);
+}
+
+async function withNativePlan(
+  repository: RunnerStore,
+  job: RunnerJob | undefined,
+): Promise<RunnerJob | undefined> {
   if (!job?.plan?.managed) return job;
   return {
     ...job,

@@ -77,7 +77,7 @@ function fileNameOf(disposition: string, url: URL): string {
       candidate = encoded[1];
     }
   }
-  if (!candidate.trim()) candidate = url.pathname.split("/").pop() ?? "";
+  if (!candidate.trim()) candidate = url.pathname.split("/").slice(-1).join("");
   const cleaned = candidate.replace(/[^\p{L}\p{N}._ -]/gu, "_").trim();
   return (cleaned || "download").slice(0, 100);
 }

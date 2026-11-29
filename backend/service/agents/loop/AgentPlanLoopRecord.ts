@@ -233,9 +233,9 @@ function isLostSession(node: AgentPlanStepResult): boolean {
   return (
     node.error === "plan_loop_session_lost" ||
     node.error === "plan_group_session_lost" ||
-    (node.session?.events ?? []).some((line) =>
+    node.session?.events.some((line) =>
       line.startsWith("resource session retired"),
-    )
+    ) === true
   );
 }
 

@@ -248,8 +248,7 @@ export class PicaMobileSpeechHandler {
       return;
     }
     recording.isConverting = true;
-    if (recording.timer !== null) clearTimeout(recording.timer);
-    recording.timer = null;
+    this.disarm(recording);
     const audio = Buffer.concat(recording.chunks);
     clear(recording.chunks);
     this.host.acknowledge();
@@ -311,8 +310,8 @@ export class PicaMobileSpeechHandler {
     if (this.active?.id === id && !this.active.isConverting) this.drop();
     this.failed.set(id, code);
     if (this.failed.size > MAXIMUM_FAILED_RECORDINGS) {
-      const [oldest] = this.failed.keys();
-      if (oldest !== undefined) this.failed.delete(oldest);
+      const [oldest = id] = this.failed.keys();
+      this.failed.delete(oldest);
     }
     this.send(requestId, id, code);
   }
@@ -321,10 +320,14 @@ export class PicaMobileSpeechHandler {
     const recording = this.active;
     if (recording === null) return;
     this.active = null;
-    if (recording.timer !== null) clearTimeout(recording.timer);
-    recording.timer = null;
+    this.disarm(recording);
     recording.abort.abort();
     clear(recording.chunks);
+  }
+
+  private disarm(recording: ActiveRecording): void {
+    if (recording.timer !== null) clearTimeout(recording.timer);
+    recording.timer = null;
   }
 
   private send(

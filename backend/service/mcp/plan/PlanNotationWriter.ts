@@ -35,7 +35,11 @@ import type {
   AgentPlanInput,
   AgentPlanNode,
 } from "@/definition/AgentPlan";
-import type { AgentPlanLoopContent } from "@/definition/AgentPlanLoop";
+import type { AgentPlanGroup } from "@/definition/AgentPlanGroup";
+import type {
+  AgentPlanLoop,
+  AgentPlanLoopContent,
+} from "@/definition/AgentPlanLoop";
 import type { PlanNotationWriterContext } from "./PlanNotationAgentWriter";
 import type { PlanNotationEntry } from "./PlanNotationFormat";
 import type { PlanNotationCatalog } from "./PlanNotationNames";
@@ -101,11 +105,11 @@ function edgeStatement(edge: AgentPlanEdge): string {
 
 /** Whether the edge reader would accept a data edge of this binding into this input. */
 function edgeAttributes(
-  binding: AgentPlanBinding,
+  binding: Exclude<AgentPlanBinding, { readonly kind: "literal" }>,
   source: AgentPlanNode | undefined,
   target: AgentPlanNode,
 ): readonly PlanNotationEntry[] | null {
-  if (!source || target.type === "group") return null;
+  if (!source) return null;
   const isLoop = target.type === "loop";
   // A value port is read by name; a loop takes only its count and its while input.
   if (binding.kind === "port") return portAttributes(binding, source, isLoop);
@@ -118,7 +122,7 @@ function edgeAttributes(
   }
   if (isLoop || !isPlanResultNode(source)) return null;
   if (binding.kind === "result") return [];
-  return binding.kind === "previous" ? [wordEntry("previous", "true")] : null;
+  return [wordEntry("previous", "true")];
 }
 
 function portAttributes(
@@ -218,7 +222,9 @@ function bindingEdges(forms: readonly BindingForm[]): readonly string[] {
   );
 }
 
-function isFrame(node: AgentPlanNode | AgentPlanLoopContent): boolean {
+function isFrame(
+  node: AgentPlanNode | AgentPlanLoopContent,
+): node is AgentPlanGroup | AgentPlanLoop {
   return node.type === "group" || node.type === "loop";
 }
 
@@ -266,8 +272,10 @@ class PlanNotationDocumentWriter {
   }
 
   /** A frame as `subgraph cluster_<id>`: its attributes, members, internal edges and member bindings. */
-  private frameLines(frame: AgentPlanNode, indent: string): readonly string[] {
-    if (frame.type !== "group" && frame.type !== "loop") return [];
+  private frameLines(
+    frame: AgentPlanGroup | AgentPlanLoop,
+    indent: string,
+  ): readonly string[] {
     const inner = `${indent}${INDENT}`;
     const entries = [
       ...planNotationNodeEntries(frame, this.context),

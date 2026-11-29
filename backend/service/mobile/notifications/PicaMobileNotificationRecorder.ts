@@ -60,7 +60,7 @@ interface RunIdentity {
 interface PendingStarts extends RunIdentity {
   readonly observedAt: Date;
   readonly steps: Map<string, AgentPlanStartedStep>;
-  timer: NodeJS.Timeout | null;
+  readonly timer: NodeJS.Timeout;
 }
 
 /** An account that may be told about the run, with its devices. */
@@ -109,10 +109,15 @@ function isSafeIdentifier(value: string): boolean {
   );
 }
 
+/** The iteration of a loop member; a start outside a loop counts as 0. */
+function iterationOf(step: AgentPlanStartedStep): number {
+  return step.iteration ?? 0;
+}
+
 function startKey(step: AgentPlanStartedStep): string {
   return step.loopId === null
     ? `step:${step.stepId}`
-    : `loop:${step.loopId}:${step.stepId}:${step.iteration ?? 0}`;
+    : `loop:${step.loopId}:${step.stepId}:${iterationOf(step)}`;
 }
 
 function sleep(milliseconds: number): Promise<void> {
@@ -144,7 +149,7 @@ function toStoredStep(
     instanceId:
       step.loopId === null
         ? step.stepId
-        : `${step.loopId}:${step.stepId}:${step.iteration ?? 0}`,
+        : `${step.loopId}:${step.stepId}:${iterationOf(step)}`,
     stepId: step.stepId,
     loopId: step.loopId,
     number: flow.numberOf(step.stepId),
@@ -165,16 +170,12 @@ function toCandidates(
   group: readonly AgentPlanStartedStep[],
   flow: AgentPlanRunFlow,
 ): readonly EventCandidate[] {
-  const [first] = group;
+  const first = group[0];
 
-  if (first === undefined) {
-    return [];
-  }
-
-  if (first.loopId !== null) {
+  if (first !== undefined && first.loopId !== null) {
     return [
       {
-        key: `loop:${first.loopId}:${first.iteration ?? 0}`,
+        key: `loop:${first.loopId}:${iterationOf(first)}`,
         steps: group.map((step) => toStoredStep(step, flow)),
       },
     ];
@@ -286,26 +287,31 @@ export class PicaMobileNotificationRecorder implements AgentPlanRunObserver {
     identity: RunIdentity,
     steps: readonly AgentPlanStartedStep[],
   ): void {
-    const pending = this.pending.get(identity.runId) ?? {
-      ...identity,
-      observedAt: this.now(),
-      steps: new Map<string, AgentPlanStartedStep>(),
-      timer: null,
-    };
+    const pending =
+      this.pending.get(identity.runId) ?? this.startPending(identity);
 
     for (const step of steps) {
       pending.steps.set(startKey(step), step);
     }
+  }
 
-    if (pending.timer === null) {
-      pending.timer = setTimeout(
-        () => this.flush(identity.runId),
-        this.options.bundlingMilliseconds ?? DEFAULT_BUNDLING_MILLISECONDS,
-      );
-      pending.timer.unref();
-    }
+  /** Opens the bundle of a run; its timer sends it after the bundling time. */
+  private startPending(identity: RunIdentity): PendingStarts {
+    const timer = setTimeout(
+      () => this.flush(identity.runId),
+      this.options.bundlingMilliseconds ?? DEFAULT_BUNDLING_MILLISECONDS,
+    );
+    const pending: PendingStarts = {
+      ...identity,
+      observedAt: this.now(),
+      steps: new Map<string, AgentPlanStartedStep>(),
+      timer,
+    };
 
+    timer.unref();
     this.pending.set(identity.runId, pending);
+
+    return pending;
   }
 
   private flush(runId: string): void {
@@ -317,9 +323,7 @@ export class PicaMobileNotificationRecorder implements AgentPlanRunObserver {
 
     this.pending.delete(runId);
 
-    if (pending.timer !== null) {
-      clearTimeout(pending.timer);
-    }
+    clearTimeout(pending.timer);
 
     this.enqueue(() => this.recordStarts(pending));
   }
@@ -492,7 +496,7 @@ export class PicaMobileNotificationRecorder implements AgentPlanRunObserver {
       .filter((registration) => registration.registeredAt <= occurredAt)
       .map((registration) => registration.deviceId);
 
-    if (deviceIds.length === 0 || write.candidates.length === 0) {
+    if (deviceIds.length === 0) {
       return;
     }
 

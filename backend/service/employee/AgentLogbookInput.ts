@@ -84,7 +84,7 @@ export function normalizedLogbookText(text: string): string {
  */
 export function topicOfLogbookText(text: string): string {
   const folded = text.replace(/\s+/gu, " ").trim();
-  const clause = folded.split(/(?<=[.:;!?])\s/u)[0] ?? folded;
+  const clause = folded.split(/(?<=[.:;!?])\s/u, 1).join("");
   const characters = Array.from(clause.replace(/[.:;!?]+$/u, ""));
   if (characters.length <= AGENT_LOGBOOK_TOPIC_CHARACTERS)
     return characters.join("");

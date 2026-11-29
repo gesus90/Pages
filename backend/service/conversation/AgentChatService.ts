@@ -304,17 +304,16 @@ export class AgentChatService implements AgentChatTools {
     },
   ): Promise<string> {
     const { chatId, target } = request;
-    if ((chatId === undefined) === (target === undefined))
-      throw new AgentChatError("invalid_request", {
-        hint: "Name exactly one of chatId and target.",
-      });
-    if (chatId !== undefined) {
+    if (chatId !== undefined && target === undefined) {
       const summary = await this.translate(() =>
         this.dependencies.reader.summary(agent, chatId),
       );
       return summary.id;
     }
-    if (target === undefined) throw new AgentChatError("invalid_request");
+    if (chatId !== undefined || target === undefined)
+      throw new AgentChatError("invalid_request", {
+        hint: "Name exactly one of chatId and target.",
+      });
     return target.type === "group"
       ? this.groupChat(agent, target, context)
       : this.directChat(agent, target, context);

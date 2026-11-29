@@ -46,7 +46,7 @@ export function extractLoopJson(output: string | null): Extraction {
   const blocks = [...text.matchAll(MARKED_BLOCK)];
   if (blocks.length > 1) return { failure: "plan_loop_output_ambiguous" };
   const block = blocks[0];
-  if (block) return parseJson(block[1] ?? "", "plan_loop_output_invalid");
+  if (block) return parseJson(String(block[1]), "plan_loop_output_invalid");
   return parseJson(text, "plan_loop_output_missing");
 }
 

@@ -68,8 +68,8 @@ export function decodeEntities(text: string): string {
   return text.replace(
     ENTITY,
     (entity, decimal?: string, hex?: string, name?: string) => {
-      if (name !== undefined) return NAMED_ENTITIES[name] ?? entity;
-      const code = Number.parseInt(decimal ?? hex ?? "", decimal ? 10 : 16);
+      if (name !== undefined) return String(NAMED_ENTITIES[name]);
+      const code = Number.parseInt(String(decimal ?? hex), decimal ? 10 : 16);
       return Number.isInteger(code) && code > 0 && code <= 0x10ffff
         ? String.fromCodePoint(code)
         : "";

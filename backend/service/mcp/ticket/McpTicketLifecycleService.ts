@@ -159,11 +159,9 @@ export class McpTicketLifecycleService {
   ): Promise<WorkItemDetail[]> {
     const items = [ticket];
     if (handling === "keep") return items;
-    for (let index = 0; index < items.length; index += 1) {
-      const parent = items[index];
-      if (parent === undefined) break;
+    // The iteration also visits the descendants appended meanwhile.
+    for (const parent of items)
       items.push(...(await this.children(context, parent, scope)));
-    }
     return items;
   }
 
