@@ -19,7 +19,7 @@ import type { AgentMemoryRecorder } from "./AgentMemoryRecorder";
 /** How often an answer looks at its job. */
 const POLL_MILLISECONDS = 1_500;
 /** How long an answer waits for its job before it counts as failed. */
-const ANSWER_TIMEOUT_MILLISECONDS = 10 * 60_000;
+const ANSWER_TIMEOUT_MILLISECONDS = 30 * 60_000;
 
 /** How the memory and the resource view name the conversation of an answer. */
 function conversationLabel(request: ConversationAgentRequest): string {
