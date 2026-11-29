@@ -33,4 +33,6 @@ jobs:
 
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          PAGES_LINT_BLOCK_SIZE: "200"
         run: pnpm run lint
