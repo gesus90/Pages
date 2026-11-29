@@ -1683,7 +1683,11 @@ tag and unit, then its working copies and ACP leases are released; otherwise
 the action fails with `cleanup_unconfirmed` and nothing starts. **Release**
 does this alone. For an unconfirmed remote attempt it requests cleanup of the
 original job even when the failed run was never stopped; retry the release
-after the runner has confirmed closeout. The runner retains its working-copy
+after the runner has confirmed closeout. Each cleanup attempt reads the
+runner jobs of the earlier run together, sends one stop to each job that is
+still open and checks only those again; a job whose claim or runner record is
+missing counts as unconfirmed, and so does the closeout of another attempt of
+the same node. The runner retains its working-copy
 reservation while a worker is alive or a closeout is missing or failed.
 A local script whose earlier cleanup failed is checked again by its original
 instance tag; its private script resources are removed only after the process

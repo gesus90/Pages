@@ -24,7 +24,11 @@ export type RunnerStore = Pick<
   Partial<
     Pick<
       RunnerRepository,
-      "reconnected" | "archivedJob" | "archivedAttempt" | "nativePlan"
+      | "reconnected"
+      | "archivedJob"
+      | "archivedAttempt"
+      | "nativePlan"
+      | "planAttempts"
     >
   >;
 export type RunnerConnectionAccess = Pick<
@@ -130,6 +134,63 @@ export async function readRunnerProgress(
         entry.plan?.runId === runId && entry.plan.attemptId === attemptId,
     ) ?? (await repository.archivedAttempt?.(connectionId, runId, attemptId));
   return withNativePlan(repository, job);
+}
+
+/** A plan attempt on one runner connection, as a cleanup pass reads it. */
+export interface RunnerAttemptKey {
+  readonly connectionId: string;
+  readonly attemptId: string;
+}
+
+/** The lookup key of an attempt in the result of {@link readRunnerPlanProgress}. */
+export function runnerAttemptKey(key: RunnerAttemptKey): string {
+  return `${key.connectionId}:${key.attemptId}`;
+}
+
+/**
+ * Reads the jobs of many attempts of one run with the same precedence as {@link readRunnerProgress}.
+ * @param repository - The runner store.
+ * @param runId - The run whose attempts are read.
+ * @param attempts - The attempts to read.
+ * @returns The job of each attempt the store holds, by {@link runnerAttemptKey}; an attempt without a job is absent.
+ * @remarks
+ * A live entry wins over an archived one, and the first live entry of an
+ * attempt wins over later ones. Native TODOs are not attached: closeout facts
+ * never depend on them.
+ */
+export async function readRunnerPlanProgress(
+  repository: RunnerStore,
+  runId: string,
+  attempts: readonly RunnerAttemptKey[],
+): Promise<ReadonlyMap<string, RunnerJob>> {
+  const jobs = new Map<string, RunnerJob>();
+  if (!repository.planAttempts) {
+    for (const attempt of attempts) {
+      const key = runnerAttemptKey(attempt);
+      if (jobs.has(key)) continue;
+      const job = await readRunnerProgress(
+        repository,
+        attempt.connectionId,
+        runId,
+        attempt.attemptId,
+      );
+      if (job) jobs.set(key, job);
+    }
+    return jobs;
+  }
+  const wanted = new Set(attempts.map(runnerAttemptKey));
+  const rows = await repository.planAttempts(
+    runId,
+    [...new Set(attempts.map((attempt) => attempt.connectionId))],
+    [...new Set(attempts.map((attempt) => attempt.attemptId))],
+  );
+  for (const row of rows) {
+    const attemptId = row.job.plan?.attemptId;
+    if (!attemptId) continue;
+    const key = runnerAttemptKey({ connectionId: row.connectionId, attemptId });
+    if (wanted.has(key) && !jobs.has(key)) jobs.set(key, row.job);
+  }
+  return jobs;
 }
 
 async function withNativePlan(

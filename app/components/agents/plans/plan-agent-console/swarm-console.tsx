@@ -109,19 +109,15 @@ function UnstartedDetails(props: {
 }): React.ReactElement {
   const { t } = useTranslation();
   const key = "plans.console.terminal.sidebar";
-  const unknown = t(`${key}.unknown`);
   return (
     <aside
       aria-label={t("plans.console.details")}
       className="flex min-w-0 shrink-0 flex-col overflow-y-auto border-t border-agent-console-border bg-agent-console-surface px-5 min-[680px]:w-[300px] min-[680px]:border-t-0 min-[680px]:border-l"
     >
       <SidebarSection title={t(`${key}.session`)}>
-        <dl className="mt-1">
+        <dl>
           <Fact label={t(`${key}.role`)} value={props.roleLabel} />
-          <Fact
-            label={t(`${key}.model`)}
-            value={props.entry.model || unknown}
-          />
+          <Fact label={t(`${key}.model`)} value={props.entry.model || null} />
         </dl>
       </SidebarSection>
     </aside>

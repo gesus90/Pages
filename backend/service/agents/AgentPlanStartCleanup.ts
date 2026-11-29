@@ -1,6 +1,7 @@
 import { forceOwnedNamespace } from "@/backend/agents/cli/CliOwnedNamespace";
 import { endTaggedProcesses } from "@/backend/agents/cli/CliProcessScan";
 import { settleManagedLocalOwner } from "@/backend/agents/local/LocalOwnerControl";
+import { runnerAttemptKey } from "@/backend/service/runner/RunnerServiceSupport";
 import { allPlanRunResults } from "@/definition/AgentPlanLoopResults";
 import { isRemoteCloseoutUnconfirmed } from "@/definition/AgentPlanRemoteCloseout";
 import { logCaughtError } from "@/backend/logging/Logger";
@@ -11,37 +12,198 @@ import { hasEndedWithReboot } from "./recovery/AgentPlanBootBoundary";
 
 import type { AgentPlanRun, AgentPlanStepResult } from "@/definition/AgentPlan";
 import type { AgentPlanReleasedProcess } from "@/definition/AgentPlanResourceRelease";
+import type { PlanRunnerJob } from "@/definition/PlanRunnerJob";
 import type { AgentPlanRemoteExecution } from "./AgentPlanRemoteExecution";
+import type { RemoteCleanupView } from "./AgentPlanRemoteCleanupPass";
 
 const START_CLEANUP_TIMEOUT_MILLISECONDS = 10_000;
 
-type StartCleanupRemote = Pick<AgentPlanRemoteExecution, "stop"> &
-  Partial<Pick<AgentPlanRemoteExecution, "withProgress">>;
+type StartCleanupRemote = Partial<
+  Pick<AgentPlanRemoteExecution, "cleanupPass">
+>;
 
-/** A failed or unreachable owner is evidence for a hint, never a start gate. */
-export async function attemptPlanStartCleanup(
-  clean: () => Promise<boolean>,
-): Promise<boolean> {
+type RunnerClaim = Pick<PlanRunnerJob, "connectionId" | "jobId" | "attemptId">;
+
+/** The pass view with its attempts indexed by node and attempt identity. */
+interface CleanupDecision {
+  readonly view: RemoteCleanupView;
+  readonly attempts: ReadonlyMap<string, AgentPlanStepResult>;
+}
+
+async function settleWithin<Result>(
+  work: () => Promise<Result>,
+  fallback: Result,
+): Promise<Result> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      clean(),
-      new Promise<boolean>((resolve) => {
+      work(),
+      new Promise<Result>((resolve) => {
         timer = setTimeout(
-          () => resolve(false),
+          () => resolve(fallback),
           START_CLEANUP_TIMEOUT_MILLISECONDS,
         );
       }),
     ]);
   } catch (error: unknown) {
     logCaughtError("AgentPlanStartCleanup", error);
-    return false;
+    return fallback;
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Uses the same owned session, script and runner boundaries as Recovery → Release. */
+/** A failed or unreachable owner is evidence for a hint, never a start gate. */
+export async function attemptPlanStartCleanup(
+  clean: () => Promise<boolean>,
+): Promise<boolean> {
+  return settleWithin(clean, false);
+}
+
+function cleanupIdentity(step: AgentPlanStepResult): string | undefined {
+  return step.execution?.target.kind === "remote"
+    ? (step.remote?.jobId ?? step.execution.attemptId)
+    : (step.script?.instanceId ?? step.session?.instanceId);
+}
+
+/** Loop iterations repeat a node ID; only the attempt tells two of them apart. */
+function attemptKey(step: AgentPlanStepResult): string | null {
+  const attempt =
+    step.execution?.target.kind === "remote"
+      ? step.execution.attemptId
+      : (step.script?.instanceId ?? step.session?.instanceId);
+  return attempt ? `${step.id}\u0000${attempt}` : null;
+}
+
+function isRemoteCleanupStep(step: AgentPlanStepResult): boolean {
+  if (step.session?.runnerJob || step.script?.runnerJob) return true;
+  if (step.session?.runnerOwned || step.script?.runnerOwned) return true;
+  return step.execution?.target.kind === "remote";
+}
+
+async function decisionFor(
+  run: AgentPlanRun,
+  remote: StartCleanupRemote | undefined,
+): Promise<CleanupDecision | null> {
+  const view = await settleWithin<RemoteCleanupView | null>(
+    async () => (remote?.cleanupPass ? remote.cleanupPass(run) : null),
+    null,
+  );
+  if (!view) return null;
+  const attempts = new Map<string, AgentPlanStepResult>();
+  // The latest record of a reused session wins, as in the entries of the call.
+  for (const step of allPlanRunResults(view.run)) {
+    const key = attemptKey(step);
+    if (key) attempts.set(key, step);
+  }
+  return { view, attempts };
+}
+
+/** A missing claim proves nothing; only the record of the same attempt can then prove the closeout. */
+function isClaimConfirmed(
+  decision: CleanupDecision,
+  claim: RunnerClaim,
+  step?: AgentPlanStepResult,
+): boolean {
+  const stored = decision.view.run.runnerJobs?.find(
+    (job) => job.jobId === claim.jobId,
+  );
+  if (stored)
+    return (
+      stored.closeout === "confirmed" &&
+      stored.connectionId === claim.connectionId &&
+      stored.attemptId === claim.attemptId
+    );
+  const key = step && attemptKey(step);
+  const updated = key ? decision.attempts.get(key) : undefined;
+  const reference = updated?.session?.runnerJob ?? updated?.script?.runnerJob;
+  return Boolean(
+    updated &&
+    reference?.jobId === claim.jobId &&
+    !isRemoteCloseoutUnconfirmed(updated),
+  );
+}
+
+function isOwnedStepConfirmed(
+  decision: CleanupDecision,
+  step: AgentPlanStepResult,
+): boolean {
+  const key = attemptKey(step);
+  const updated = key ? decision.attempts.get(key) : undefined;
+  if (!updated || isRemoteCloseoutUnconfirmed(updated)) return false;
+  // The recovery may restore the claim of the attempt; then the claim decides.
+  const reference = updated.session?.runnerJob ?? updated.script?.runnerJob;
+  return !reference || isClaimConfirmed(decision, reference, updated);
+}
+
+function isRemoteAttemptConfirmed(
+  decision: CleanupDecision,
+  step: AgentPlanStepResult,
+): boolean {
+  const key = attemptKey(step);
+  const updated = key ? decision.attempts.get(key) : undefined;
+  const execution = updated?.execution;
+  if (
+    !updated ||
+    execution?.target.kind !== "remote" ||
+    isRemoteCloseoutUnconfirmed(updated)
+  )
+    return false;
+  // A runner job without a recorded remote closeout is still pending.
+  return (
+    updated.remote !== undefined ||
+    !decision.view.jobs.has(
+      runnerAttemptKey({
+        connectionId: execution.target.connectionId,
+        attemptId: execution.attemptId,
+      }),
+    )
+  );
+}
+
+function ownedInstanceId(step: AgentPlanStepResult): string {
+  return step.session?.instanceId ?? step.script?.instanceId ?? step.id;
+}
+
+function remoteAttemptId(step: AgentPlanStepResult): string {
+  return step.remote?.jobId ?? step.execution?.attemptId ?? step.id;
+}
+
+function remoteProcess(
+  decision: CleanupDecision | null,
+  step: AgentPlanStepResult,
+): AgentPlanReleasedProcess {
+  const runnerJob = step.session?.runnerJob ?? step.script?.runnerJob;
+  if (runnerJob)
+    return remoteAttempt(
+      runnerJob.jobId,
+      decision !== null && isClaimConfirmed(decision, runnerJob, step),
+    );
+  if (step.session?.runnerOwned || step.script?.runnerOwned)
+    return remoteAttempt(
+      ownedInstanceId(step),
+      decision !== null && isOwnedStepConfirmed(decision, step),
+    );
+  return remoteAttempt(
+    remoteAttemptId(step),
+    decision !== null && isRemoteAttemptConfirmed(decision, step),
+  );
+}
+
+function remoteAttempt(
+  instanceId: string,
+  confirmed: boolean,
+): AgentPlanReleasedProcess {
+  return { instanceId, processId: null, kind: "remote_attempt", confirmed };
+}
+
+/**
+ * Uses the same owned session, script and runner boundaries as Recovery → Release.
+ * @remarks
+ * All remote entries of one call share a single cleanup pass of the source
+ * run: one stop per open job ID and one batched recheck, never a run-wide
+ * stop or progress read per historical entry.
+ */
 export async function cleanupPlanStartOwner(
   run: AgentPlanRun,
   localOwners: readonly string[],
@@ -51,39 +213,37 @@ export async function cleanupPlanStartOwner(
   const hasRebooted = await hasEndedWithReboot(run);
   const steps = new Map<string, AgentPlanStepResult>();
   for (const step of allPlanRunResults(run)) {
-    const identity =
-      step.execution?.target.kind === "remote"
-        ? (step.remote?.jobId ?? step.execution.attemptId)
-        : (step.script?.instanceId ?? step.session?.instanceId);
+    const identity = cleanupIdentity(step);
     if (identity) steps.set(identity, step);
   }
-  const cleanup = [...steps.values()].map((step) =>
-    cleanupStep(run, step, hasRebooted, remote),
-  );
   const recordedJobs = new Set(
     [...steps.values()].flatMap((step) => {
       const job = step.session?.runnerJob ?? step.script?.runnerJob;
       return job ? [job.jobId] : [];
     }),
   );
-  for (const job of run.runnerJobs ?? []) {
-    if (recordedJobs.has(job.jobId)) continue;
+  const unrecordedJobs = (run.runnerJobs ?? []).filter(
+    (job) => !recordedJobs.has(job.jobId),
+  );
+  const hasRemote =
+    unrecordedJobs.length > 0 || [...steps.values()].some(isRemoteCleanupStep);
+  const decision = hasRemote ? decisionFor(run, remote) : Promise.resolve(null);
+  const cleanup: Promise<AgentPlanReleasedProcess | null>[] = [
+    ...steps.values(),
+  ].map(async (step) =>
+    isRemoteCleanupStep(step)
+      ? remoteProcess(await decision, step)
+      : localProcess(run, step, hasRebooted),
+  );
+  for (const job of unrecordedJobs)
     cleanup.push(
-      (async () => ({
-        instanceId: job.jobId,
-        processId: null,
-        kind: "remote_attempt" as const,
-        confirmed: await attemptPlanStartCleanup(async () => {
-          if (!remote?.withProgress) return false;
-          await remote.stop(run);
-          return !(await remote.withProgress(run)).runnerJobs?.some(
-            (entry) =>
-              entry.jobId === job.jobId && entry.closeout !== "confirmed",
-          );
-        }),
-      }))(),
+      decision.then((current) =>
+        remoteAttempt(
+          job.jobId,
+          current !== null && isClaimConfirmed(current, job),
+        ),
+      ),
     );
-  }
   for (const instanceId of localOwners) {
     if (steps.has(instanceId)) continue;
     cleanup.push(
@@ -98,84 +258,6 @@ export async function cleanupPlanStartOwner(
     );
   }
   return (await Promise.all(cleanup)).filter((entry) => entry !== null);
-}
-
-async function cleanupStep(
-  run: AgentPlanRun,
-  step: AgentPlanStepResult,
-  hasRebooted: boolean,
-  remote: StartCleanupRemote | undefined,
-): Promise<AgentPlanReleasedProcess | null> {
-  const runnerJob = step.session?.runnerJob ?? step.script?.runnerJob;
-  if (runnerJob) return cleanupJob(run, runnerJob, remote);
-  if (step.session?.runnerOwned || step.script?.runnerOwned)
-    return cleanupOwnedStep(run, step, remote);
-  if (step.execution?.target.kind !== "remote")
-    return localProcess(run, step, hasRebooted);
-  return cleanupRemoteAttempt(run, step, remote);
-}
-
-async function cleanupJob(
-  run: AgentPlanRun,
-  runnerJob: { readonly jobId: string },
-  remote: StartCleanupRemote | undefined,
-): Promise<AgentPlanReleasedProcess> {
-  return {
-    instanceId: runnerJob.jobId,
-    processId: null,
-    kind: "remote_attempt" as const,
-    confirmed: await attemptPlanStartCleanup(async () => {
-      if (!remote?.withProgress) return false;
-      await remote.stop(run);
-      return !(await remote.withProgress(run)).runnerJobs?.some(
-        (job) => job.jobId === runnerJob.jobId && job.closeout !== "confirmed",
-      );
-    }),
-  };
-}
-
-async function cleanupOwnedStep(
-  run: AgentPlanRun,
-  step: AgentPlanStepResult,
-  remote: StartCleanupRemote | undefined,
-): Promise<AgentPlanReleasedProcess> {
-  return {
-    instanceId: step.session?.instanceId ?? step.script?.instanceId ?? step.id,
-    processId: null,
-    kind: "remote_attempt" as const,
-    confirmed: await attemptPlanStartCleanup(async () => {
-      if (!remote?.withProgress) return false;
-      await remote.stop(run);
-      const current = await remote.withProgress(run);
-      const updated = allPlanRunResults(current).find(
-        (entry) => entry.id === step.id,
-      );
-      return (
-        updated?.session?.closeout === "not_needed" ||
-        updated?.script?.closeout === "confirmed"
-      );
-    }),
-  };
-}
-
-async function cleanupRemoteAttempt(
-  run: AgentPlanRun,
-  step: AgentPlanStepResult,
-  remote: StartCleanupRemote | undefined,
-): Promise<AgentPlanReleasedProcess> {
-  const attempt = { ...run, steps: [step], loops: undefined };
-  return {
-    instanceId: step.remote?.jobId ?? step.execution?.attemptId ?? step.id,
-    processId: null,
-    kind: "remote_attempt" as const,
-    confirmed: await attemptPlanStartCleanup(async () => {
-      if (!remote?.withProgress) return false;
-      await remote.stop(attempt);
-      return !allPlanRunResults(await remote.withProgress(attempt)).some(
-        isRemoteCloseoutUnconfirmed,
-      );
-    }),
-  };
 }
 
 async function localProcess(

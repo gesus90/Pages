@@ -1,9 +1,21 @@
 # Backend unit tests
 
 Run the configured backend suite with `pnpm run test:backend`.
-`BACKEND_COVERAGE_SECTIONS` in `vitest.backend.config.ts` defines the required
-scope. Test discovery uses the same section boundaries for `*.test.ts` and
-`*.spec.ts`.
+
+Test discovery is recursive: Vitest runs every `*.test.*` and `*.spec.*` file
+below `backend/` with one of the source types `.ts`, `.tsx`, `.mts`, `.cts`,
+`.js`, `.mjs` and `.cjs`. Coverage measures every backend source file of these
+types, also when no test imports it, except test and declaration files. Every
+measured file must reach 100% statements, branches, functions and lines; the
+threshold is global and per file, so no file escapes it by lying outside a
+package. A new directory needs no registration.
+
+`BACKEND_COVERAGE_SECTIONS` in `vitest.backend.config.ts` only assigns files to
+packages for the reports. A file belongs to the first package whose glob
+matches it, and a test file to the package its own name falls into. The last
+package, `backend-remaining-files`, takes every backend file that no named
+package selects; the report lists its files with a warning, so they can be
+assigned to a named package.
 
 | Section                                 | Directories under `backend/`                                                                                                                                                                                                                                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,28 +70,22 @@ scope. Test discovery uses the same section boundaries for `*.test.ts` and
 | Agent service stack, swarm              | `service/agents/{stack,swarm}/`                                                                                                                                                                                                                                                                               |
 | Agent service tools, usage              | `service/agents/{tools,usage}/`                                                                                                                                                                                                                                                                               |
 
-## Registered packages without required coverage
+## Agent service root packages
 
-`BACKEND_REGISTERED_PACKAGES` in `vitest.backend.config.ts` registers further
-packages. Their `*.test.ts` and `*.spec.ts` files run with
-`pnpm run test:backend` and appear in the per-section test counts. Their source
-modules are not measured and have no threshold until a package moves into
-`BACKEND_COVERAGE_SECTIONS`. A package without test files shows zero files.
-
-The packages divide the files directly in `backend/service/agents/` by the
+Six packages divide the files directly in `backend/service/agents/` by the
 Unicode code points of the whole file name, extension included. Each bound
 belongs to the package that starts with it, so every file name falls into
-exactly one package. A test file belongs to the package its own name falls
-into, like the tests of every other section.
+exactly one package. Their sources are measured with the same per-file
+threshold as every other package.
 
-| Package                            | Files directly in `backend/service/agents/` whose names sort | Test files                                                                                                                                             |
-| ---------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `service-agent-root-before-plan-n` | before `AgentPlanN`                                          | `AgentPlanEndedRuns.test.ts`, `AgentPlanLockRelease.test.ts`                                                                                           |
-| `service-agent-root-plan-n-to-q`   | from `AgentPlanN`, before `AgentQ`                           | `AgentPlanRunControl.test.ts`, `AgentPlanScriptPreparation.test.ts`, `AgentPlanWorkspaceLockCommands.test.ts`, `AgentPlanWorkspaceLockPolling.test.ts` |
-| `service-agent-root-q-to-d`        | from `AgentQ`, before `D`                                    | none                                                                                                                                                   |
-| `service-agent-root-d-to-p`        | from `D`, before `P`                                         | none                                                                                                                                                   |
-| `service-agent-root-p-to-s`        | from `P`, before `S`                                         | `PlanRunCommandIdentity.test.ts`                                                                                                                       |
-| `service-agent-root-from-s`        | from `S`                                                     | none                                                                                                                                                   |
+| Package                            | Files directly in `backend/service/agents/` whose names sort |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `service-agent-root-before-plan-n` | before `AgentPlanN`                                          |
+| `service-agent-root-plan-n-to-q`   | from `AgentPlanN`, before `AgentQ`                           |
+| `service-agent-root-q-to-d`        | from `AgentQ`, before `D`                                    |
+| `service-agent-root-d-to-p`        | from `D`, before `P`                                         |
+| `service-agent-root-p-to-s`        | from `P`, before `S`                                         |
+| `service-agent-root-from-s`        | from `S`                                                     |
 
 `AgentPlanRunControl.test.ts` also exercises `AgentPlanCommandInput.ts` and
 the `recovery/` modules, `AgentPlanWorkspaceLockPolling.test.ts` renders the
@@ -90,9 +96,12 @@ in the package of its file name.
 
 ## Files outside the unit-test packages
 
-Every executable backend file belongs to exactly one section or registered
-package. These backend files belong to none, because no test runner executes
-them as code:
+The report classifies every file below `backend/` in
+`coverage/backend/backend-files.tsv` (and `backend-files.json`) as source,
+test, declaration or non-executable file, with its package or its reason. A
+file of any other kind fails the run, so a new file type cannot stay unseen.
+`NON_EXECUTABLE_BACKEND_FILES` in `scripts/backend-coverage-report.ts` lists
+the files no test runner executes as code:
 
 - SQL migrations in `backend/database/postgres/migrations/`, which the
   [PostgreSQL integration suite](PostgresIntegration.md) checks.
@@ -102,24 +111,23 @@ them as code:
 - The patch artifacts in `agents/codex-patch/` and `agents/opencode-patch/`:
   `LICENSE`, `manifest.json` and the `.patch` file of each.
 
-Declaration files (`*.d.ts`, `*.d.mts`, `*.d.cts`) are selected by their
-section but excluded from coverage. Modules with only type declarations or
-named re-exports have nothing to measure; in the registered packages these are
-`AgentAdministrationContext.ts`, `AgentPlanDependencies.ts`,
-`AgentPlanJournal.ts`, `AgentPlanResumeAdvisor.ts`,
-`AgentPlanRunRecording.ts`, `AgentPlanStepContext.ts` and
-`AgentPlanStepRunnerDependencies.ts`.
+Declaration files (`*.d.ts`, `*.d.mts`, `*.d.cts`) are listed as declarations
+and excluded from coverage. Modules with only type declarations, named
+re-exports or empty classes have nothing to measure; the coverage inventory
+marks them `not-applicable` with the reason.
 
-Coverage includes unimported source modules and excludes test and TypeScript
-declaration files.
+Unit tests stay in `backend/` and mock external services. The PostgreSQL
+integration suite (`pnpm run test:integration`) lives in
+`scripts/postgres-integration/` and is not discovered by the unit suite.
 
 Each source module must reach 100% statements, branches, functions and lines.
 A metric with no instrumentable items is shown as `n/a`. The report reconciles
-measurements with the source inventory and rejects missing executable modules
-and incomplete counters. The source inventory records why a module with only
-type declarations or named re-exports has no implementation to measure.
+the backend files, the test results and the coverage summary, and fails with
+one list of every gap: files of no known kind, discovered test files without
+results, measured files outside the source inventory, executable modules
+without measurements and modules below complete coverage.
 The ignored `coverage/backend/` directory contains the raw Vitest results,
-the per-section test counts (`section-tests.tsv` and `section-tests.json`),
+the backend file inventory, the per-section test counts (`section-tests.tsv` and `section-tests.json`),
 the raw coverage reports, and the per-file coverage inventories. Test counts
 include collected cases that passed, failed, or did not run. The backend CI job
 summary includes `section-tests.tsv` and `adopted-backend.tsv` when present.
@@ -138,21 +146,17 @@ boundaries. The
 records the local modules and the remaining measurement and operating checks.
 The [backend error inventory](BackendError.md) describes the error modules.
 The [agent plan repository inventory](BackendAgentPlanRepositories.md) records the
-plan definition and access repositories that no section selects yet.
+plan definition and access repositories.
 The [agent plan run and runner repository inventory](BackendAgentPlanRunRepositories.md)
-records the run, checkpoint, recovery, lock and runner repositories that no
-section selects yet.
+records the run, checkpoint, recovery, lock and runner repositories.
 The [automation repository inventory](BackendAutomationRepositories.md)
-records the automation, run, event, agent delivery and notification repositories
-that no section selects yet.
+records the automation, run, event, agent delivery and notification repositories.
 The [remaining repository inventory](BackendRepositoryGroups.md) assigns the
 77 employee, calendar, event, mobile, remote, integration, Discord, MCP, search,
-diagnosis, storage, Google, speech and root repository modules to five groups
-that no section selects yet.
+diagnosis, storage, Google, speech and root repository modules to five groups.
 The [service groups inventory](BackendServiceGroups.md) assigns 186 wiki, task,
 project, calendar, event, automation, GitHub, Google, Discord, remote,
 integration, management, system, interpreter and search service modules to
-eight disjoint groups that no section selects yet, and records the remaining
-service areas separately.
+eight disjoint groups and records the remaining service areas separately.
 Tests use isolated inputs and mock external services. Live services and
 instance data are outside their scope.

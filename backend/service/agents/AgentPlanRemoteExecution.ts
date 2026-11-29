@@ -1,4 +1,3 @@
-import { recoverManagedRunnerRun } from "@/backend/service/runner/RunnerManagedRecovery";
 export { localPlanModelSteps } from "./AgentPlanRemoteModelAccess";
 
 import { logCaughtError } from "@/backend/logging/Logger";
@@ -36,6 +35,10 @@ import {
   resolvedRemoteCommand,
 } from "./AgentPlanRemoteResolvedCommand";
 import { AgentPlanRemoteSources } from "./AgentPlanRemoteSources";
+import {
+  recoverRunnerRunInBatch,
+  runRemoteCleanupPass,
+} from "./AgentPlanRemoteCleanupPass";
 import { isOriginalRemoteJob } from "./AgentPlanRemoteCancellation";
 import {
   completedGatedRemote,
@@ -79,6 +82,7 @@ import type { AgentPlanRunRepository } from "@/backend/database/repositories/age
 import type { RunnerService } from "@/backend/service/runner/RunnerService";
 import type { RunnerOpenRouterService } from "@/backend/service/runner/RunnerOpenRouterService";
 import type { AgentPlanTasks } from "./AgentPlanTasks";
+import type { RemoteCleanupView } from "./AgentPlanRemoteCleanupPass";
 
 /** Private snapshot: exact command, source inputs and authorized target, without credentials. */
 export interface RemotePlanStep {
@@ -130,7 +134,9 @@ interface RemoteExecutionDependencies {
     | "historyPending"
     | "contact"
   > &
-    Partial<Pick<RunnerService, "enqueueRetry" | "pauseExecution">>;
+    Partial<
+      Pick<RunnerService, "enqueueRetry" | "pauseExecution" | "planProgress">
+    >;
   readonly provider: Pick<RunnerOpenRouterService, "catalog">;
   readonly runs: Pick<AgentPlanRunRepository, "find" | "update">;
 }
@@ -420,13 +426,25 @@ export class AgentPlanRemoteExecution {
       ...run,
       runnerJobs: stored?.runnerJobs ?? run.runnerJobs,
     };
-    const recovered = await recoverManagedRunnerRun(
+    const recovered = await recoverRunnerRunInBatch(
       current,
       this.dependencies.runners,
     );
     if (planContentDigest(recovered) !== planContentDigest(current))
       await this.dependencies.runs.update(recovered);
     return withRemoteProgress(recovered, this.dependencies.runners);
+  }
+
+  /**
+   * Stops and rechecks every open remote attempt of a source run in one bounded pass.
+   * @param run - The authorized source run of a restart or a forced start.
+   * @returns The shared view each cleanup entry of the pass is decided from.
+   * @remarks
+   * The stored run and the runner jobs of all attempts are read in batches,
+   * and each open job ID receives at most one stop per pass.
+   */
+  public async cleanupPass(run: AgentPlanRun): Promise<RemoteCleanupView> {
+    return runRemoteCleanupPass(run, this.dependencies);
   }
 
   private async setPaused(run: AgentPlanRun, isPaused: boolean): Promise<void> {

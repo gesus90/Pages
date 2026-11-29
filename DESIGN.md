@@ -83,3 +83,35 @@ Avoid:
   <table>…</table>
 </ScrollViewport>
 ```
+
+## 3. Agent Terminal Sidebar
+
+The sidebar of the agent terminal looks the same for every provider. A new
+provider changes the data, never the layout.
+
+- **Blocks:** To-dos, Context, Usage, Session, always in this order, separated
+  by a 1 px `border-border` line.
+- **Rhythm:** Each block has 12 px padding above and below (`py-3`). The space
+  between blocks comes from the block alone, never from an extra margin.
+  A block title is 24 px high (`h-6`, 14 px, weight 650) with an optional value
+  on the right (13 px, muted). Rows are 28 px high (`h-7`), rows with a badge
+  32 px (`h-8`). Numbers use tabular figures and the locale's thousands
+  separator.
+- **To-dos:** Title, counter on the right, then one muted line `step · ticket`.
+  The list takes the remaining height and scrolls inside the block with a mask
+  fade. Without to-dos the counter is `–`, with no list and no text.
+- **Context:** Exactly 60 px high: 12 px, title 24 px, 6 px gap, 6 px bar, 12 px.
+  The height does not change with or without a value. No fixed height.
+- **Usage:** Input, Output, Cache, Cost. Cache counts tokens read from the cache
+  only; its tooltip says "Read from cache". There is no row for cache writes;
+  they stay measured data for reconciliation and the cost. Cost is labelled
+  "Cost" only, in the chosen currency with exactly two decimals (`0.00`). A
+  tooltip says whether it is an estimate or a partial estimate.
+- **Missing values:** One placeholder, a muted `–`, until a value is reported.
+  A reported zero shows `0`. Never use "unknown" or explanatory text. A row is
+  omitted only when a provider never delivers that number.
+- **Live:** Every value updates while the run is working. Rows exist from the
+  start, so nothing moves when the first value arrives.
+- **Check:** A new or changed provider needs a browser check in light and dark
+  with a value, with `–` and with a reported zero, and the Context block
+  measures 60 px.

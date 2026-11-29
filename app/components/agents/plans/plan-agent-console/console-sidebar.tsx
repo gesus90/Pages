@@ -23,10 +23,12 @@ import { ConsoleContextSection } from "./console-context-section";
 import { providerBadgeKey } from "./console-header-badges";
 import {
   Fact,
+  NOT_REPORTED,
+  NotReported,
   RowBadge,
-  SIDEBAR_TITLE_CLASS,
   SidebarRow,
   SidebarSection,
+  SidebarTitle,
 } from "./console-sidebar-parts";
 import { infrastructureRestarts } from "./console-step-state";
 import { formatClock } from "./console-time";
@@ -56,9 +58,6 @@ const USAGE_ROWS = ["inputTokens", "outputTokens", "cacheReadTokens"] as const;
 type UsageRowCounts = Readonly<
   Record<(typeof USAGE_ROWS)[number], number | null>
 >;
-
-/** The value of a count or an amount that has not been reported yet. */
-const NOT_REPORTED = "–";
 
 /**
  * Why no cost can be calculated, in the order the hint names it: no counts
@@ -136,18 +135,6 @@ interface ConsoleSidebarProps {
   readonly roleLabel?: string;
 }
 
-function activityText(
-  step: AgentPlanStepResult,
-  t: ReturnType<typeof useTranslation>["t"],
-): string | null {
-  if (step.status !== "running") return null;
-  if (step.session?.retry?.state === "waiting")
-    return t(`${SIDEBAR_KEY}.activityWaiting`);
-  return (
-    step.progress?.activity?.text ?? step.session?.activity?.titles[0] ?? null
-  );
-}
-
 function workspaceName({ step, view }: ConsoleSidebarProps): string | null {
   const target = step.execution?.target;
   if (target?.kind === "remote" && target.workspaceName)
@@ -162,11 +149,7 @@ function workspaceName({ step, view }: ConsoleSidebarProps): string | null {
 }
 
 /** The process lifetime of this attempt, including any additional turns. */
-function RuntimeValue({
-  step,
-  view,
-  unknown,
-}: ConsoleSidebarProps & { readonly unknown: string }): React.ReactElement {
+function RuntimeValue({ step, view }: ConsoleSidebarProps): React.ReactElement {
   const { session } = step;
   const startedAt = Date.parse(session?.startedAt ?? "");
   const retryEnd = session?.retry?.attempts.find(
@@ -176,9 +159,8 @@ function RuntimeValue({
   const isRunning = isAttemptRunning(step, view, startedAt, closedAt);
   const now = useNow(isRunning);
   const end = attemptEnd(isRunning, now, closedAt, session?.turnEndedAt);
-  return (
-    <span className="tabular-nums">{runtimeText(startedAt, end, unknown)}</span>
-  );
+  const text = runtimeText(startedAt, end);
+  return text === null ? <NotReported /> : <span>{text}</span>;
 }
 
 /** Whether this attempt still produces output. */
@@ -206,27 +188,23 @@ function attemptEnd(
   return isRunning ? now : Date.parse(closedAt ?? turnEndedAt ?? "");
 }
 
-/** The lifetime as a clock, or the unknown text without a usable span. */
-function runtimeText(startedAt: number, end: number, unknown: string): string {
+/** The lifetime as a clock; `null` without a usable span. */
+function runtimeText(startedAt: number, end: number): string | null {
   return Number.isFinite(startedAt) && Number.isFinite(end)
     ? formatClock(end - startedAt)
-    : unknown;
+    : null;
 }
 
-function ModelValue({
-  step,
-  view,
-  unknown,
-}: ConsoleSidebarProps & { readonly unknown: string }): React.ReactNode {
+function ModelValue({ step, view }: ConsoleSidebarProps): React.ReactNode {
   const { t } = useTranslation();
   const { modelIdentity, model } = view;
-  if (!modelIdentity) return unknown;
+  if (!modelIdentity) return <NotReported />;
   const provider = providerBadgeKey(
     step.execution?.modelAccess.provider ?? modelIdentity.provider,
     [model.requestedModel.value, model.confirmedModel.value],
   );
   const vendor = modelBadgeVendor(provider);
-  if (!vendor) return unknown;
+  if (!vendor) return <NotReported />;
   const badge = modelBadgeDisplay({ ...modelIdentity, provider }, t);
   return (
     <RowBadge width="wide">
@@ -244,13 +222,12 @@ function ModelValue({
 
 function ReasoningValue({
   view,
-  unknown,
 }: {
   readonly view: AgentSessionView;
-  readonly unknown: string;
 }): React.ReactNode {
   const { reasoning } = view;
-  if (!reasoning?.value || reasoning.status === "unknown") return unknown;
+  if (!reasoning?.value || reasoning.status === "unknown")
+    return <NotReported />;
   return (
     <RowBadge>
       <ReasoningBadge
@@ -264,14 +241,12 @@ function ReasoningValue({
 
 function BranchValue({
   view,
-  unknown,
 }: {
   readonly view: AgentSessionView;
-  readonly unknown: string;
 }): React.ReactNode {
   const branch = view.runBranch;
   if (!branch || (!branch.expected && branch.actual.state !== "branch"))
-    return unknown;
+    return <NotReported />;
   return (
     <RowBadge>
       <RunBranchBadge branch={branch} />
@@ -319,14 +294,11 @@ function UsageRow({
     <SidebarRow
       label={hint ? <HintedLabel label={label} hint={hint} /> : label}
     >
-      <span
-        className={cn(
-          "min-w-0 truncate tabular-nums",
-          value === null && "text-agent-console-muted",
-        )}
-      >
-        {value ?? NOT_REPORTED}
-      </span>
+      {value === null ? (
+        <NotReported />
+      ) : (
+        <span className="min-w-0 truncate">{value}</span>
+      )}
     </SidebarRow>
   );
 }
@@ -409,15 +381,14 @@ function estimateHint(
   format: CostFormat,
 ): readonly CostHintLine[] {
   const { t, formatDate } = format;
-  const unknown = t(`${SIDEBAR_KEY}.unknown`);
   const priceDays = new Set(usage.priceAsOf.map((day) => formatDate(day)));
   const texts = SOURCE_HINTS[usage.amountSource ?? "catalog"];
   const lead = usage.isAmountPartial ? texts.partialLead : texts.lead;
   const source: CostHintLine = {
     lead: t(`${COST_KEY}.${lead}`),
     detail: t(`${COST_KEY}.${texts.detail}`, {
-      priceAsOf: [...priceDays].join(", ") || unknown,
-      model: usage.priceModels.join(", ") || unknown,
+      priceAsOf: [...priceDays].join(", ") || NOT_REPORTED,
+      model: usage.priceModels.join(", ") || NOT_REPORTED,
       amount: formatCostAmount(cost.original, format.language, "code"),
     }),
   };
@@ -522,7 +493,7 @@ function CostRow({
             aria-describedby={tooltipId}
             data-console-cost=""
             className={cn(
-              "block min-w-0 truncate rounded-sm tabular-nums focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+              "block min-w-0 truncate rounded-sm focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
               content.text === null && "text-agent-console-muted",
             )}
           >
@@ -557,8 +528,8 @@ function UsageSection({
   const counts = usageRowCounts(usage);
   return (
     <section aria-label={title} data-console-usage="" className="min-w-0 py-3">
-      <h3 className={SIDEBAR_TITLE_CLASS}>{title}</h3>
-      <dl className="mt-1">
+      <SidebarTitle title={title} />
+      <dl>
         {USAGE_ROWS.map((field) => {
           const count = counts[field];
           return (
@@ -583,22 +554,21 @@ function UsageSection({
 function SessionSection(props: ConsoleSidebarProps): React.ReactElement {
   const { t } = useTranslation();
   const { step, view } = props;
-  const unknown = t(`${SIDEBAR_KEY}.unknown`);
   const access = step.session?.requested.options?.access;
   return (
     <SidebarSection title={t(`${SIDEBAR_KEY}.session`)}>
-      <dl className="mt-1">
+      <dl>
         {props.roleLabel ? (
           <Fact label={t(`${SIDEBAR_KEY}.role`)} value={props.roleLabel} />
         ) : null}
         <SidebarRow label={t(`${SIDEBAR_KEY}.runtime`)}>
-          <RuntimeValue {...props} unknown={unknown} />
+          <RuntimeValue {...props} />
         </SidebarRow>
         <SidebarRow hasBadge label={t(`${SIDEBAR_KEY}.model`)}>
-          <ModelValue {...props} unknown={unknown} />
+          <ModelValue {...props} />
         </SidebarRow>
         <SidebarRow hasBadge label={t(`${SIDEBAR_KEY}.reasoning`)}>
-          <ReasoningValue view={view} unknown={unknown} />
+          <ReasoningValue view={view} />
         </SidebarRow>
         <SidebarRow hasBadge label={t(`${SIDEBAR_KEY}.access`)}>
           {access ? (
@@ -606,15 +576,15 @@ function SessionSection(props: ConsoleSidebarProps): React.ReactElement {
               <AccessBadge access={access} />
             </RowBadge>
           ) : (
-            unknown
+            <NotReported />
           )}
         </SidebarRow>
         <SidebarRow hasBadge label={t(`${SIDEBAR_KEY}.branch`)}>
-          <BranchValue view={view} unknown={unknown} />
+          <BranchValue view={view} />
         </SidebarRow>
         <Fact
           label={t(`${SIDEBAR_KEY}.workspace`)}
-          value={workspaceName(props) ?? unknown}
+          value={workspaceName(props)}
         />
         <Fact
           label={t(`${SIDEBAR_KEY}.restarts`)}
@@ -647,12 +617,9 @@ export function ConsoleSidebar(props: ConsoleSidebarProps): React.ReactElement {
   return (
     <aside
       aria-label={t("plans.console.details")}
-      className="flex min-w-0 shrink-0 flex-col overflow-y-auto border-t border-agent-console-border bg-agent-console-surface px-5 [&>*+*]:border-t [&>*+*]:border-agent-console-border min-[680px]:w-[300px] min-[680px]:border-t-0 min-[680px]:border-l"
+      className="flex min-w-0 shrink-0 flex-col overflow-y-auto border-t border-agent-console-border bg-agent-console-surface px-5 [&>*+*]:border-t [&>*+*]:border-border min-[680px]:w-[300px] min-[680px]:border-t-0 min-[680px]:border-l"
     >
-      <ConsoleTodoList
-        step={props.step}
-        activity={activityText(props.step, t)}
-      />
+      <ConsoleTodoList step={props.step} />
       <ConsoleContextSection view={props.view} />
       {usage ? (
         <UsageSection

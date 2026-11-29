@@ -138,6 +138,9 @@ Follow the design rules in [`DESIGN.md`](DESIGN.md): theme radii, the
 graduation of inner radii, and rounded scroll surfaces as a clipping shell that
 carries radius, fill, ring and shadow while the scrolling viewport inside keeps
 none of them, so the scrollbar stays inside the rounding.
+The sidebar of the agent terminal follows chapter 3 of `DESIGN.md` for every
+provider: block order, rhythm, the 60 px Context block, the Usage rows and the
+single `–` placeholder. A new provider changes the data, never the layout.
 
 ---
 

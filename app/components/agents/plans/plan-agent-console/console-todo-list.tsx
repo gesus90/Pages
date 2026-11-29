@@ -5,9 +5,8 @@ import { ScrollViewport } from "@/app/components/ui/scroll-viewport";
 import { Tooltip } from "@/app/components/ui/tooltip";
 import { cn } from "@/app/lib/cn";
 
-import { stepReportedAt, stepTodoList } from "../plan-agent-todo-model";
-import { SIDEBAR_TITLE_CLASS } from "./console-sidebar-parts";
-import { formatSecondTime } from "./console-time";
+import { stepTodoList } from "../plan-agent-todo-model";
+import { NOT_REPORTED, SidebarTitle } from "./console-sidebar-parts";
 
 import type { AgentPlanStepResult } from "@/definition/AgentPlan";
 import type { AgentPlanProgressItem } from "@/definition/AgentPlanProgress";
@@ -58,10 +57,11 @@ function ConsoleTodoRow({
 }
 
 /**
- * What the list belongs to: the node name, then each bound ticket with its title.
+ * What the list belongs to, in one muted line 12/18: the node name and the
+ * keys of its bound tickets, as `step · ticket`, cut with „…“.
  * @remarks
- * The name and the titles head the list, so its entries can name the concrete
- * steps. Tickets of records written before titles were kept show their key.
+ * The full line with the ticket titles stands in the native title. Tickets
+ * of records written before titles were kept show their key there too.
  */
 function ConsoleTodoHeading({
   step,
@@ -69,74 +69,60 @@ function ConsoleTodoHeading({
   readonly step: AgentPlanStepResult;
 }): React.ReactElement {
   const tickets = step.session?.contract?.tickets ?? [];
+  const keys = tickets.map((ticket) => ticket.key);
+  const titles = tickets.map((ticket) =>
+    ticket.title ? `${ticket.key} ${ticket.title}` : ticket.key,
+  );
+  const text = [step.name, keys.join(", ")].filter(Boolean).join(" · ");
+  const title = [step.name, ...titles].filter(Boolean).join(" · ");
   return (
-    <div data-todo-heading="" className="mt-0.5 min-w-0 text-[13px] leading-5">
-      <p title={step.name} className="truncate font-medium">
-        {step.name}
-      </p>
-      {tickets.map((ticket) => {
-        const text = ticket.title
-          ? `${ticket.key} ${ticket.title}`
-          : ticket.key;
-        return (
-          <p
-            key={ticket.id}
-            title={text}
-            data-todo-ticket={ticket.key}
-            className="truncate text-agent-console-muted"
-          >
-            {text}
-          </p>
-        );
-      })}
-    </div>
+    <p
+      data-todo-heading=""
+      title={title}
+      className="min-w-0 truncate text-xs leading-4.5 text-agent-console-muted"
+    >
+      {text}
+    </p>
   );
 }
 
 /**
- * The console's TODO block: the title, "done / total", the heading and the entries.
+ * The block "To-dos": the title, "done / total", the heading line and the entries.
  * @remarks
  * The entries are the list of {@link stepTodoList}, which the run bar counts
- * too. Without any entry the block says so in the words of the run bar; the
- * node name stays the heading and never stands in for an entry. The list takes
- * the room between the title and the blocks below; when it is longer than
- * that room, only the list scrolls and fades out over its last 34 px. What
- * the agent does now, when it named it, stands as one muted line below the
- * entries.
+ * too. Without any entry the counter is the placeholder of the sidebar and
+ * neither a list nor a text stands; the node name stays the heading line and
+ * never stands in for an entry. The block takes the room the blocks below
+ * leave; when the list is longer than that room, only the list scrolls and
+ * fades out over its last 34 px with a mask, never with a painted color.
  */
 export function ConsoleTodoList({
   step,
-  activity,
 }: {
   readonly step: AgentPlanStepResult;
-  /** What the agent does now; `null` when nothing is known. */
-  readonly activity: string | null;
 }): React.ReactElement {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const list = stepTodoList(step);
   const isNative = list.source === "agent";
   const heading = t("plans.console.terminal.sidebar.todos");
-  const reportedAt = stepReportedAt(step);
   return (
     <section
       aria-label={heading}
       data-console-todos=""
       className="flex min-h-0 min-w-0 flex-col py-3 min-[680px]:min-h-36 min-[680px]:flex-1"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className={SIDEBAR_TITLE_CLASS}>{heading}</h3>
-        {list.total > 0 ? (
-          <span
-            data-todo-count=""
-            className="text-[13px] text-agent-console-muted tabular-nums"
-          >
-            {t("plans.console.terminal.sidebar.todoCount", {
-              done: list.done,
-              total: list.total,
-            })}
-          </span>
-        ) : null}
-      </div>
+      <SidebarTitle
+        title={heading}
+        value={
+          list.total > 0
+            ? t("plans.console.terminal.sidebar.todoCount", {
+                done: list.done,
+                total: list.total,
+              })
+            : NOT_REPORTED
+        }
+        valueName="todos"
+      />
       <ConsoleTodoHeading step={step} />
       {list.total > 0 ? (
         <ScrollViewport
@@ -146,38 +132,13 @@ export function ConsoleTodoList({
           fadeMode="mask"
           fadeEdges={BOTTOM_EDGE}
           fadeBottom={LIST_FADE_PX}
-          containerClassName="mt-1.5 max-h-56 min-[680px]:max-h-none min-[680px]:flex-1"
+          containerClassName="mt-1 max-h-56 min-[680px]:max-h-none min-[680px]:flex-1"
           className="min-w-0"
         >
           {list.todos.map((todo) => (
             <ConsoleTodoRow key={todo.id} todo={todo} />
           ))}
         </ScrollViewport>
-      ) : (
-        <p
-          data-todo-empty=""
-          className="mt-1.5 text-[13px] text-agent-console-muted min-[680px]:flex-1"
-        >
-          {t("plans.progress.agentTodos.empty")}
-        </p>
-      )}
-      {activity ? (
-        <p
-          title={activity}
-          className="mt-1 shrink-0 truncate text-[13px] text-agent-console-muted"
-        >
-          {activity}
-        </p>
-      ) : null}
-      {reportedAt ? (
-        <time
-          dateTime={reportedAt}
-          className="mt-1 shrink-0 text-xs text-agent-console-muted"
-        >
-          {t("plans.progress.activitySource", {
-            time: formatSecondTime(reportedAt, i18n.language),
-          })}
-        </time>
       ) : null}
     </section>
   );

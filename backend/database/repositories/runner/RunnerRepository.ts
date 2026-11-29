@@ -21,6 +21,13 @@ export interface RunnerRecord {
   readonly state: RunnerState;
 }
 
+/** A job of a plan attempt as a runner connection stores it, live or archived. */
+export interface RunnerPlanAttemptJob {
+  readonly connectionId: string;
+  readonly job: RunnerJob;
+  readonly isArchived: boolean;
+}
+
 /** Stores runner identities and acknowledged protocol checkpoints in PostgreSQL. */
 export class RunnerRepository {
   private readonly database: Database;
@@ -83,6 +90,78 @@ export class RunnerRepository {
     return row
       ? runnerJobSchema.parse(JSON.parse(readTextColumn(row, 0, "job_json")))
       : undefined;
+  }
+
+  /**
+   * Reads the live and the archived jobs of named attempts of one run in a single query.
+   * @param runId - The run whose attempts are read.
+   * @param connectionIds - The runner connections that may hold the attempts.
+   * @param attemptIds - The attempts to read.
+   * @returns The matching jobs, live entries first in their stored order, then archived ones.
+   * @remarks
+   * A cleanup pass reads every claim of a run at once instead of one live
+   * state and one archive lookup per attempt.
+   */
+  public async planAttempts(
+    runId: string,
+    connectionIds: readonly string[],
+    attemptIds: readonly string[],
+  ): Promise<readonly RunnerPlanAttemptJob[]> {
+    if (!connectionIds.length || !attemptIds.length) return [];
+    const rows = await this.database.query(
+      `
+      WITH live_jobs AS (
+          SELECT
+              runners.connection_id,
+              job.job_value::text AS job_json,
+              0 AS source_rank,
+              job.job_position
+          FROM pages_runners AS runners
+          CROSS JOIN LATERAL jsonb_array_elements(runners.state_json::jsonb -> 'jobs')
+              WITH ORDINALITY AS job (job_value, job_position)
+          WHERE runners.connection_id = ANY(string_to_array($connection_ids, ','))
+              AND job.job_value -> 'plan' ->> 'runId' = $run_id
+              AND job.job_value -> 'plan' ->> 'attemptId' = ANY(string_to_array($attempt_ids, ','))
+      ),
+      archived_jobs AS (
+          SELECT
+              archive.connection_id,
+              archive.job_json::text AS job_json,
+              1 AS source_rank,
+              0 AS job_position
+          FROM runner_job_archive AS archive
+          WHERE archive.connection_id = ANY(string_to_array($connection_ids, ','))
+              AND archive.run_id = $run_id
+              AND archive.attempt_id = ANY(string_to_array($attempt_ids, ','))
+      )
+      SELECT
+          connection_id,
+          job_json,
+          source_rank,
+          job_position
+      FROM live_jobs
+      UNION ALL
+      SELECT
+          connection_id,
+          job_json,
+          source_rank,
+          job_position
+      FROM archived_jobs
+      ORDER BY source_rank, job_position;
+    `,
+      {
+        run_id: runId,
+        connection_ids: connectionIds.join(","),
+        attempt_ids: attemptIds.join(","),
+      },
+    );
+    return rows.map((row) => ({
+      connectionId: readTextColumn(row, 0, "connection_id"),
+      job: runnerJobSchema.parse(
+        JSON.parse(readTextColumn(row, 1, "job_json")),
+      ),
+      isArchived: readCountColumn(row, 2, "source_rank") === 1,
+    }));
   }
 
   /** Reads native TODOs for internal group and swarm observers from the existing attempt journal. */

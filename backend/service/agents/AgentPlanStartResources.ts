@@ -27,7 +27,7 @@ interface StartResourceDependencies {
     AgentPlanStartResourceRepository,
     "conflicts" | "localOwners" | "retire" | "complete"
   >;
-  readonly remote?: Pick<AgentPlanRemoteExecution, "stop" | "withProgress">;
+  readonly remote?: Pick<AgentPlanRemoteExecution, "cleanupPass">;
   readonly localSessions?: Pick<LocalSessions, "forgetForcedRun">;
   readonly resources?: Pick<AcpResourceScheduler, "forceReleaseRun">;
 }

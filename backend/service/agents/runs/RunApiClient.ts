@@ -17,6 +17,7 @@ import type {
   PagesRunnerRequest,
 } from "@/definition/PagesRunsRunner";
 import type { RunnerService } from "@/backend/service/runner/RunnerService";
+import type { RunnerAttemptKey } from "@/backend/service/runner/RunnerServiceSupport";
 import type {
   RunnerInterpreter,
   RunnerExecution,
@@ -206,6 +207,18 @@ export class RunApiClient {
     attemptId: string,
   ): Promise<RunnerJob | undefined> {
     return this.readers.progress(connectionId, runId, attemptId);
+  }
+  /**
+   * Reads the durable projection of many attempts of one run in one read.
+   * @param runId - The run whose attempts are read.
+   * @param attempts - The attempts, each with its runner connection.
+   * @returns The job of each stored attempt, keyed by `runnerAttemptKey`.
+   */
+  public planProgress(
+    runId: string,
+    attempts: readonly RunnerAttemptKey[],
+  ): Promise<ReadonlyMap<string, RunnerJob>> {
+    return this.readers.planProgress(runId, attempts);
   }
   /** Reads deferred history directly from PostgreSQL. */
   public historyPending(jobId: string): Promise<number> {

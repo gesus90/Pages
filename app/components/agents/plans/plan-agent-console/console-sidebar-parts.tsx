@@ -1,16 +1,53 @@
 import { cn } from "@/app/lib/cn";
 
 /**
- * The title of a block of the console sidebar: 14/650.
+ * The one placeholder of the sidebar for a value that has not been reported
+ * yet; a reported zero shows as `0`, never as this placeholder.
  */
-export const SIDEBAR_TITLE_CLASS =
-  "text-sm font-[650] text-agent-console-foreground";
+export const NOT_REPORTED = "–";
+
+/** The placeholder of a value not reported yet, in the muted color. */
+export function NotReported(): React.ReactElement {
+  return <span className="text-agent-console-muted">{NOT_REPORTED}</span>;
+}
+
+/**
+ * The title line of a block of the console sidebar: 24 px high, the title
+ * 14/650 on the left and an optional value 13 muted on the right.
+ * @remarks
+ * The value, such as the to-do counter or the context occupancy, uses
+ * tabular figures and is cut with "…" when it would push the title away.
+ */
+export function SidebarTitle(props: {
+  readonly title: string;
+  /** The value on the right; absent for a block without one. */
+  readonly value?: string;
+  /** What the value counts, such as `todos`; it names the value in the markup. */
+  readonly valueName?: string;
+}): React.ReactElement {
+  return (
+    <div className="flex h-6 min-w-0 items-center justify-between gap-3">
+      <h3 className="shrink-0 text-sm font-[650] text-agent-console-foreground">
+        {props.title}
+      </h3>
+      {props.value === undefined ? null : (
+        <span
+          data-sidebar-value={props.valueName}
+          className="min-w-0 truncate text-[13px] text-agent-console-muted tabular-nums"
+        >
+          {props.value}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /**
  * One block of the console sidebar with its title.
  * @remarks
  * A block has 12 px padding above and below, the only space between two
- * blocks; the sidebar draws the 1 px divider between them.
+ * blocks; the sidebar draws the 1 px divider between them. The rows follow
+ * the title line without a gap.
  */
 export function SidebarSection(props: {
   readonly title: string;
@@ -18,7 +55,7 @@ export function SidebarSection(props: {
 }): React.ReactElement {
   return (
     <section className="min-w-0 py-3">
-      <h3 className={SIDEBAR_TITLE_CLASS}>{props.title}</h3>
+      <SidebarTitle title={props.title} />
       {props.children}
     </section>
   );
@@ -48,7 +85,7 @@ export function SidebarRow(props: {
       )}
     >
       <dt className="shrink-0 text-agent-console-muted">{props.label}</dt>
-      <dd className="flex min-w-0 justify-end text-right text-agent-console-foreground">
+      <dd className="flex min-w-0 justify-end text-right text-agent-console-foreground tabular-nums">
         {props.children}
       </dd>
     </div>
@@ -86,16 +123,23 @@ export function RowBadge(props: {
   );
 }
 
-/** A session row whose value is plain text, cut with "…" when it is too long. */
+/**
+ * A session row whose value is plain text, cut with "…" when it is too long;
+ * a value not reported yet shows the muted placeholder.
+ */
 export function Fact(props: {
   readonly label: string;
-  readonly value: string;
+  readonly value: string | null;
 }): React.ReactElement {
   return (
     <SidebarRow label={props.label}>
-      <span title={props.value} className="min-w-0 truncate">
-        {props.value}
-      </span>
+      {props.value === null ? (
+        <NotReported />
+      ) : (
+        <span title={props.value} className="min-w-0 truncate">
+          {props.value}
+        </span>
+      )}
     </SidebarRow>
   );
 }

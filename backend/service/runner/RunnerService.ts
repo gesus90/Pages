@@ -7,6 +7,7 @@ import {
 } from "./LocalRunnerIdentity";
 import {
   readRunnerProgress,
+  readRunnerPlanProgress,
   readRunnerAvailability,
 } from "./RunnerServiceSupport";
 import { rememberReconcileCapabilities } from "./RunnerReconcileCapabilities";
@@ -31,6 +32,7 @@ import {
 import type {
   RunnerStore,
   RunnerConnectionAccess,
+  RunnerAttemptKey,
 } from "./RunnerServiceSupport";
 import type { RunnerCatalog } from "@/definition/RunnerProtocol";
 import type { RunnerContact } from "./RunnerContacts";
@@ -561,6 +563,19 @@ export class RunnerService {
     attemptId: string,
   ): Promise<RunnerJob | undefined> {
     return readRunnerProgress(this.repository, connectionId, runId, attemptId);
+  }
+
+  /**
+   * Returns the journal facts of many attempts of an already-authorized run in one read.
+   * @param runId - The run whose attempts are read.
+   * @param attempts - The attempts, each with its runner connection.
+   * @returns The job of each stored attempt, keyed by `runnerAttemptKey`.
+   */
+  public async planProgress(
+    runId: string,
+    attempts: readonly RunnerAttemptKey[],
+  ): Promise<ReadonlyMap<string, RunnerJob>> {
+    return readRunnerPlanProgress(this.repository, runId, attempts);
   }
 
   /** Pending archive import never implies pending execution or cleanup. */

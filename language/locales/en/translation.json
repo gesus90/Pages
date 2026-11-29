@@ -6148,7 +6148,7 @@
           "stopped": "Stopped"
         },
         "sidebar": {
-          "todos": "To Do",
+          "todos": "To-dos",
           "todoCount": "{{done}} / {{total}}",
           "agentTodos": "Agent TODO {{done}} / {{total}}",
           "todoStatus": {
@@ -6160,9 +6160,7 @@
             "missing": "unreadable",
             "unreported": "not reported yet"
           },
-          "activityWaiting": "Waiting for the restart",
           "context": "Context",
-          "unknown": "unknown",
           "session": "Session",
           "role": "Role",
           "runtime": "Runtime",

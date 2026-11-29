@@ -69,7 +69,7 @@ export interface RecoveryActionDependencies {
   readonly runs: Pick<AgentPlanService, "run"> &
     Partial<Pick<AgentPlanService, "controlRun" | "readableRun">>;
   readonly remoteExecution?: Pick<AgentPlanRemoteExecution, "stop"> &
-    Partial<Pick<AgentPlanRemoteExecution, "withProgress">>;
+    Partial<Pick<AgentPlanRemoteExecution, "withProgress" | "cleanupPass">>;
   readonly restartOwners?: RestartOwners;
   readonly access: Pick<AgentPlanAccess, "require">;
   readonly preparation: Pick<AgentPlanPreparation, "prepare">;
