@@ -3,6 +3,7 @@ import { logCaughtError, logEvent } from "@/backend/logging/Logger";
 import { ChatError } from "@/backend/error/ChatErrors";
 import {
   AGENT_CALL_INTERRUPTION_MARKER,
+  AGENT_CALL_MAXIMUM_PROBE_MS,
   AGENT_CALL_MAXIMUM_UTTERANCE_MS,
 } from "@/definition/AgentCall";
 
@@ -27,6 +28,7 @@ import type {
 import type { AgentEmployeeVoice } from "@/definition/SpeechSynthesis";
 import type { User } from "@/definition/User";
 import type { AgentEmployeeSessions } from "../AgentEmployeeSessions";
+import type { UtteranceFacts } from "./AgentCallAudio";
 import type { AgentCallLiveHandle, AgentCallLiveSend } from "./AgentCallLive";
 import type { AgentCallTurnOptions, SpokenSentence } from "./AgentCallTurn";
 
@@ -89,6 +91,14 @@ interface KeptTurn {
   readonly sessionId: string;
   readonly settled: Promise<void>;
   isReported: boolean;
+}
+
+/** The exclusive turn and its cleanup, including any request to stop the agent's job. */
+interface RunningAnswer {
+  readonly callId: string;
+  readonly turn: number;
+  readonly controller: AbortController;
+  readonly settled: Promise<void>;
 }
 
 const IDENTIFIER = /^[a-zA-Z0-9-]{1,60}$/u;
@@ -164,8 +174,7 @@ function wordStart(text: string, position: number): number {
 export class AgentCallService {
   private readonly dependencies: AgentCallDependencies;
   private readonly now: () => number;
-  private readonly running = new Map<string, AbortController>();
-  private readonly settledTurns = new Map<string, Promise<void>>();
+  private readonly running = new Map<string, RunningAnswer>();
   private readonly kept = new Map<string, KeptTurn>();
   private readonly liveCalls: AgentCallLiveCalls;
 
@@ -221,6 +230,34 @@ export class AgentCallService {
     };
   }
 
+  /** Recognizes a short microphone excerpt in the caller's existing direct chat. */
+  public async recognizeInterruption(
+    person: User,
+    agentId: string,
+    audio: Buffer,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    if (!IDENTIFIER.test(agentId)) throw new ChatError("invalidInput");
+    const facts = measureUtterance(audio);
+    if (facts === null || facts.durationMs > AGENT_CALL_MAXIMUM_PROBE_MS)
+      throw new ChatError("invalidInput");
+    if (signal.aborted || isSilentUtterance(facts)) return null;
+    const sessionId = await this.dependencies.sessions.directSessionId(
+      agentId,
+      person.id,
+    );
+    if (sessionId === null || signal.aborted) return null;
+    const outcome = await this.dependencies.recognition.transcribe({
+      audio,
+      mimeType: "audio/wav",
+      signal,
+    });
+    if (!outcome.ok || signal.aborted) return null;
+    return noiseReasonOf(outcome.text, facts) === null
+      ? outcome.text.trim()
+      : null;
+  }
+
   /**
    * Answers one utterance of a call.
    * @param person - The signed-in caller.
@@ -263,13 +300,23 @@ export class AgentCallService {
    * person speaks again or hung up.
    * @param person - The signed-in caller.
    * @param agentId - The agent of the call.
+   * @param expected - For playback reports, the call and turn that actually stopped.
    */
-  public async stopAnswer(person: User, agentId: string): Promise<void> {
+  public async stopAnswer(
+    person: User,
+    agentId: string,
+    expected?: Pick<AgentCallSpokenReport, "callId" | "turn">,
+  ): Promise<void> {
     const key = `${person.id}:${agentId}`;
     const running = this.running.get(key);
     if (running === undefined) return;
-    this.running.delete(key);
-    await this.interrupt(person, agentId, running);
+    if (
+      expected !== undefined &&
+      (running.callId !== expected.callId || running.turn !== expected.turn)
+    )
+      return;
+    running.controller.abort();
+    await running.settled;
   }
 
   /**
@@ -285,6 +332,8 @@ export class AgentCallService {
     person: User,
     report: AgentCallSpokenReport,
   ): Promise<void> {
+    // Reconnects can deliver the playback report after the next turn started.
+    await this.stopAnswer(person, report.agentId, report);
     const kept = this.kept.get(`${person.id}:${report.callId}:${report.turn}`);
     if (kept === undefined || kept.isReported) return;
     kept.isReported = true;
@@ -340,30 +389,30 @@ export class AgentCallService {
     const key = `${person.id}:${agentId}`;
     const controller = new AbortController();
     const abort = (): void => controller.abort();
+    if (utterance.signal.aborted) return;
     utterance.signal.addEventListener("abort", abort, { once: true });
+    let release: () => void = () => undefined;
+    const settled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const previous = this.running.get(key);
-    this.running.set(key, controller);
+    this.running.set(key, { callId, turn, controller, settled });
     try {
-      if (previous) await this.interrupt(person, agentId, previous);
-      await run(controller.signal);
+      if (previous) {
+        previous.controller.abort();
+        await previous.settled;
+      }
+      if (!controller.signal.aborted) await run(controller.signal);
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       logCaughtError(COMPONENT, error);
       emit({ type: "failed", code: failureOf(error) });
     } finally {
       utterance.signal.removeEventListener("abort", abort);
-      if (this.running.get(key) === controller) this.running.delete(key);
+      if (this.running.get(key)?.controller === controller)
+        this.running.delete(key);
+      release();
     }
-  }
-
-  private async interrupt(
-    person: User,
-    agentId: string,
-    previous: AbortController,
-  ): Promise<void> {
-    previous.abort();
-    await this.dependencies.sessions.stop(person, agentId);
-    await this.settledTurns.get(`${person.id}:${agentId}`);
   }
 
   private async answer(
@@ -387,7 +436,7 @@ export class AgentCallService {
     // No provider is asked for a recording without sound: it costs nothing and starts no turn.
     if (isSilentUtterance(facts))
       return emit({ type: "silent", reason: "silence" });
-    const text = await this.recognize(audio, signal, emit);
+    const text = await this.recognize(audio, facts, signal, emit);
     if (text === null || signal.aborted) return;
     await this.respond(
       person,
@@ -470,6 +519,7 @@ export class AgentCallService {
 
   private async recognize(
     audio: Buffer,
+    facts: UtteranceFacts,
     signal: AbortSignal,
     emit: (event: AgentCallEvent) => void,
   ): Promise<string | null> {
@@ -488,7 +538,7 @@ export class AgentCallService {
       });
       return null;
     }
-    const noise = noiseReasonOf(outcome.text);
+    const noise = noiseReasonOf(outcome.text, facts);
     if (noise !== null) {
       emit({ type: "silent", reason: noise });
       return null;
@@ -513,6 +563,7 @@ export class AgentCallService {
   ): Promise<void> {
     const { agentId, signal, text, clientMessageId, startedAt } = input;
     const voice = await this.dependencies.sessions.voiceOf(agentId);
+    if (signal.aborted) return;
     const turn = new AgentCallTurn({
       speak: input.speaker(voice),
       emit,
@@ -522,14 +573,13 @@ export class AgentCallService {
     });
     turn.markTranscript();
     emit({ type: "transcript", text });
-    const key = `${person.id}:${agentId}`;
-    let release: () => void = () => undefined;
-    this.settledTurns.set(
-      key,
-      new Promise<void>((resolve) => {
-        release = resolve;
-      }),
-    );
+    const settled = this.running.get(`${person.id}:${agentId}`)?.settled;
+    let stopping: Promise<void> | null = null;
+    const stop = (): void => {
+      stopping = this.dependencies.sessions
+        .stop(person, agentId)
+        .catch((error: unknown) => logCaughtError(COMPONENT, error));
+    };
     try {
       const isStarted = await this.dependencies.sessions.startVoiceTurn(
         person,
@@ -542,8 +592,10 @@ export class AgentCallService {
         },
       );
       if (!isStarted) return emit({ type: "failed", code: "agent_busy" });
-      this.stopWhenCancelled(person, agentId, signal);
-      await this.keep(person, input, turn);
+      // A cancellation during startup still owns the job that just started.
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+      await this.keep(person, input, turn, settled ?? Promise.resolve());
       await turn.finish();
       const timings = { ...turn.timings(), ...input.extraTimings?.() };
       if (!signal.aborted && turn.failedStep === null)
@@ -556,31 +608,16 @@ export class AgentCallService {
       logCaughtError(COMPONENT, error);
       emit({ type: "failed", code: failureOf(error) });
     } finally {
-      release();
+      signal.removeEventListener("abort", stop);
+      await stopping;
     }
-  }
-
-  // The answer runs as a job of its own: ending the request alone would let it write on.
-  private stopWhenCancelled(
-    person: User,
-    agentId: string,
-    signal: AbortSignal,
-  ): void {
-    const stop = (): void => {
-      this.dependencies.sessions
-        .stop(person, agentId)
-        .catch((error: unknown) => {
-          logCaughtError(COMPONENT, error);
-        });
-    };
-    if (signal.aborted) stop();
-    else signal.addEventListener("abort", stop, { once: true });
   }
 
   private async keep(
     person: User,
     input: Pick<AgentCallUtterance, "agentId" | "callId" | "turn">,
     turn: AgentCallTurn,
+    settled: Promise<void>,
   ): Promise<void> {
     const sessionId = await this.dependencies.sessions.directSessionId(
       input.agentId,
@@ -590,9 +627,7 @@ export class AgentCallService {
     this.kept.set(`${person.id}:${input.callId}:${input.turn}`, {
       turn,
       sessionId,
-      settled:
-        this.settledTurns.get(`${person.id}:${input.agentId}`) ??
-        Promise.resolve(),
+      settled,
       isReported: false,
     });
     for (const key of this.kept.keys()) {

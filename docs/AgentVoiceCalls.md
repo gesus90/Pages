@@ -28,8 +28,9 @@ die Verbindung nicht zustande kommt oder nicht wiederkommt.
    stummgeschaltetes Mikrofon senden nichts. Ab dem Beginn geht jeder Block
    (16 kHz, 16 Bit, etwa 43 ms) sofort über die Verbindung. Nach 200 ms Pause
    meldet der Browser die Pause (`quiet`), nach 600 ms das Ende (`end`) mit der
-   Zahl der Blöcke und der Blöcke mit Sprache. Ein Beitrag unter 300 ms
-   Sprache (Klicken, Husten) wird verworfen (`cancel`).
+   Zahl der Blöcke und der Blöcke mit Sprache. Beim freien Sprechen wird ein
+   Beitrag unter 300 ms Sprache verworfen (`cancel`). Für das Dazwischenreden
+   während einer Antwort gilt die Sprachbestätigung unter Punkt 7.
 3. **Erkennung während des Sprechens (`AgentCallRecognizer`).** Der Server
    hält die Blöcke geordnet im Speicher und erkennt die wachsende Äußerung in
    größer werdenden Abständen erneut (ab 0,7 s Audio, dann frühestens nach
@@ -59,13 +60,21 @@ die Verbindung nicht zustande kommt oder nicht wiederkommt.
    (höchstens 250 ms), danach liegen höchstens 1,5 s Audio im Voraus beim
    Audiosystem; der Rest wartet in der Phrase. Doppelte Blöcke werden
    übersprungen.
-7. **Dazwischenreden.** Sobald der Browser während der Antwort 240 ms Sprache
-   erkennt, verstummt die Wiedergabe sofort, der Puffer wird geleert und der
-   nächste Beitrag beginnt (`speech`). Der Server stoppt den Agent-Job und die
-   Synthese und sendet keine Blöcke der alten Antwort mehr; Blöcke, die schon
-   unterwegs waren, verwirft der Browser, weil ihr Turn nicht mehr läuft. Der
-   Browser meldet, wie viele Zeichen gehört wurden (`spoken`). Das Mikrofon
-   bleibt offen.
+7. **Dazwischenreden.** Der Browser fordert die Echounterdrückung für lokal
+   abgespielten Ton an. Auf Standardausgabe und gewähltem Lautsprecher
+   verwendet er die abgespielte Agent-Stimme zusätzlich als Referenz. Aus dem
+   Mikrofonsignal entfernt er zeitversetzte Anteile dieser Stimme, auch im
+   Vorlauf und während des Nachhalls. Während die Antwort spielt, puffert der
+   Browser einen möglichen Sprachbeginn. Die Antwort läuft weiter, während
+   die Spracherkennung den Ausschnitt prüft. Bestätigt sie verständliche
+   Nutzersprache, stoppt die Wiedergabe. Ein einzelnes „Stopp“ genügt. Der
+   gepufferte Anfang gehört zum selben Redebeitrag wie die folgenden Wörter.
+   Bei Geräuschen läuft die Antwort weiter. Mit **Antwort stoppen** in der
+   Anrufleiste lässt sich die Wiedergabe auch von Hand unterbrechen. Das
+   Mikrofon behält seine Einstellung. Erst wenn die Person spricht, entsteht
+   ein neuer Turn.
+   Auf beiden Wegen verwirft der Browser weitere Blöcke der unterbrochenen
+   Antwort und meldet, wie viele Zeichen gehört wurden (`spoken`).
 8. **Auflegen.** `hangup` beendet sofort Aufnahme, Wiedergabe, Erkennung,
    Synthese und Agent-Job.
 
@@ -139,8 +148,16 @@ dazu `isWarm` (ab dem zweiten Beitrag eines Anrufs). Stille Strecken innerhalb
 einer Antwort stehen in `data-call-gaps`: `block` und `phrase` sind
 Pufferlücken, `text` eine Pause, in der der Agent die nächste Phrase noch nicht
 geschrieben hatte; natürliche Sprechpausen liegen im Audio selbst und zählen
-nicht. `data-call-interruptions` nennt je Dazwischenreden die Zeit bis zum
-letzten Ton einschließlich der Ausgabelatenz. Der Server schreibt je Beitrag
+nicht. `data-call-interruptions` erfasst für beide Anrufwege die
+Stoppverzögerung (`stopMs`). Die Zeit beginnt beim ersten erkannten Sprachblock
+oder beim Klick auf **Antwort stoppen**. Die vom Browser gemeldete
+Ausgabelatenz (`outputLatencyMs`) fließt in die Schätzung ein. Fehlt sie,
+bleibt das Feld `null` und die Zeit endet beim Stopp des Players.
+Die Browserkonsole nennt unter `[pages] agent call audio route` die
+Ausgaberoute (`default` oder `selected`) und die vom Mikrofon gemeldete
+Echounterdrückung. Das Feld `playback` zeigt, ob der Browser über den
+Audiokontext oder für den gewählten Lautsprecher über ein Audioelement
+ausgibt. Der Server schreibt je Beitrag
 `agent.call.turn` mit `transcriptMs`, `firstSentenceMs`, `firstAudioMs`,
 `answerMs`, `partials`, `isEarlyFinal` und `bufferedPhrases` ab bestätigtem
 Ende. Median und p95 warm und kalt über viele Anrufe auf dem vorgesehenen
@@ -156,7 +173,5 @@ einer Sekunde bis zum ersten Ton.
 - **Streaming-Erkennung eines Anbieters:** Bietet eine Verbindung echte
   Streaming-Erkennung, ersetzt sie die wiederholte Erkennung ohne Änderung am
   Browser.
-- **Echo:** Das Dazwischenreden stützt sich auf die Echounterdrückung des
-  Browsers; Lautsprecher in Mikrofonnähe können den Agent selbst unterbrechen.
 - **Speicherort:** Die Texte liegen im Session-Verlauf des Chats. Eine
   zusätzliche Datei im Storage-Bereich wäre eine eigene Entscheidung.

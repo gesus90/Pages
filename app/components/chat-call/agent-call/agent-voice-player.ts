@@ -1,4 +1,6 @@
-import { routeToOutput } from "../audio-devices";
+import { PLAYBACK_TAIL_SECONDS } from "./agent-call-output";
+
+import type { AgentCallOutput, AudiblePhrase } from "./agent-call-output";
 
 /** One sentence of the answer with its audio. */
 export interface VoiceSentence {
@@ -36,24 +38,31 @@ function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
  */
 export class AgentVoicePlayer {
   private readonly events: VoicePlayerEvents;
-  private readonly speakerId: string;
+  private readonly output: AgentCallOutput;
   private readonly queue: VoiceSentence[] = [];
   private current: {
     readonly sentence: VoiceSentence;
     readonly element: HTMLAudioElement;
+    readonly source: MediaElementAudioSourceNode;
     readonly url: string;
   } | null = null;
   private heardCharacters = 0;
   private hasBeenAudible = false;
 
-  public constructor(speakerId: string, events: VoicePlayerEvents) {
-    this.speakerId = speakerId;
+  public constructor(output: AgentCallOutput, events: VoicePlayerEvents) {
+    this.output = output;
     this.events = events;
   }
 
   /** Whether a sentence plays or waits. */
   public get isPlaying(): boolean {
     return this.current !== null || this.queue.length > 0;
+  }
+
+  /** Words rendered around the current microphone block, including the previous sentence's tail. */
+  public playbackText(): string {
+    const latency = (this.output.outputLatencyMs ?? 0) / 1000;
+    return this.output.playbackText(this.audiblePhrase(latency, latency));
   }
 
   /**
@@ -100,11 +109,42 @@ export class AgentVoicePlayer {
     return Math.round(sentence.text.length * share);
   }
 
+  private audiblePhrase(latency: number, endDelay: number): AudiblePhrase[] {
+    const current = this.current;
+    if (current === null) return [];
+    const { element, sentence } = current;
+    const duration = element.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return [];
+    const position = element.currentTime;
+    const rate = element.playbackRate;
+    const from = Math.max(
+      0,
+      position - (latency + PLAYBACK_TAIL_SECONDS) * rate,
+    );
+    const to = Math.min(duration, position - endDelay * rate);
+    if (to <= from) return [];
+    return [
+      {
+        text: sentence.text,
+        from,
+        to,
+        duration,
+        endedAt: this.output.context.currentTime + latency - endDelay,
+      },
+    ];
+  }
+
   private release(): void {
     const current = this.current;
+    const latency = (this.output.outputLatencyMs ?? 0) / 1000;
+    this.output.rememberPlayback(this.audiblePhrase(latency, 0));
     this.current = null;
     if (current === null) return;
+    current.element.onplaying = null;
+    current.element.onended = null;
+    current.element.onerror = null;
     current.element.pause();
+    current.source.disconnect();
     current.element.removeAttribute("src");
     current.element.load();
     URL.revokeObjectURL(current.url);
@@ -121,12 +161,12 @@ export class AgentVoicePlayer {
     );
     const element = new Audio(url);
     element.playbackRate = sentence.playbackRate;
-    this.current = { sentence, element, url };
+    const source = this.output.context.createMediaElementSource(element);
+    source.connect(this.output.input);
+    this.current = { sentence, element, source, url };
     element.onended = () => this.finishSentence(element, true);
     element.onerror = () => this.finishSentence(element, false);
     element.onplaying = () => this.noteAudible();
-    await routeToOutput(element, this.speakerId);
-    if (this.current?.element !== element) return;
     try {
       await element.play();
     } catch (error: unknown) {

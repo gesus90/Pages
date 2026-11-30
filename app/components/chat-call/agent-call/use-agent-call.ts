@@ -11,6 +11,7 @@ export interface AgentCallControl {
   readonly start: (agentId: string) => void;
   readonly end: () => void;
   readonly toggleMute: () => void;
+  readonly interruptPlayback: () => void;
 }
 
 /**
@@ -50,5 +51,9 @@ export function useAgentCall(): AgentCallControl {
     session.current?.setMuted(state?.microphone !== "muted");
   }
 
-  return { state, start, end, toggleMute };
+  function interruptPlayback(): void {
+    session.current?.interruptPlayback();
+  }
+
+  return { state, start, end, toggleMute, interruptPlayback };
 }

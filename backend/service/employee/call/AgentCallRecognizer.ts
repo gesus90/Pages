@@ -174,7 +174,7 @@ export class AgentCallRecognizer {
             ? "recognition_not_configured"
             : "recognition_failed",
       };
-    const noise = noiseReasonOf(outcome.text);
+    const noise = noiseReasonOf(outcome.text, facts);
     if (noise !== null) return { kind: "silent", reason: noise };
     return {
       kind: "text",

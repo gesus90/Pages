@@ -4148,6 +4148,7 @@
     },
     "agent": {
       "failedTitle": "Call not possible",
+      "stopAnswer": "Stop reply",
       "voiceMissing": "The saved voice is missing from the speech model; the first voice speaks.",
       "activity": {
         "connecting": "Preparing the call …",

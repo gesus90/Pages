@@ -431,9 +431,14 @@ class AgentCallLive {
     if (answer === null) return Promise.resolve();
     this.answer = null;
     answer.controller.abort();
-    return this.dependencies.service
-      .stopAnswer(this.person, this.agentId)
-      .catch((error: unknown) => logCaughtError(COMPONENT, error));
+    // A disconnected call can expire while its browser already uses buffered turns.
+    const stop = this.isClosed
+      ? this.dependencies.service.stopAnswer(this.person, this.agentId, {
+          callId: this.callId,
+          turn: answer.turn,
+        })
+      : this.dependencies.service.stopAnswer(this.person, this.agentId);
+    return stop.catch((error: unknown) => logCaughtError(COMPONENT, error));
   }
 
   private dropUtterance(turn: number, utterance: LiveUtterance): void {

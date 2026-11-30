@@ -1,4 +1,4 @@
-import { reportSpokenAnswer } from "./agent-call-api";
+import { recognizeInterruption, reportSpokenAnswer } from "./agent-call-api";
 import { AgentCallSocket } from "./agent-call-socket";
 import { AgentStreamPlayer } from "./agent-stream-player";
 import { SpeechDetector } from "./speech-detector";
@@ -9,11 +9,8 @@ import type {
   AgentCallLiveEvent,
   AgentCallTimings,
 } from "@/definition/AgentCall";
-import type {
-  AgentCallInterruption,
-  AgentCallLatency,
-  AgentCallState,
-} from "./agent-call-session";
+import type { AgentCallOutput } from "./agent-call-output";
+import type { AgentCallLatency, AgentCallState } from "./agent-call-session";
 import type { PlaybackGap } from "./agent-stream-player";
 import type { SpeechEnding } from "./speech-detector";
 
@@ -21,11 +18,12 @@ import type { SpeechEnding } from "./speech-detector";
 export interface AgentLiveCallOptions {
   readonly agentId: string;
   readonly callId: string;
-  readonly speakerId: string;
+  readonly output: AgentCallOutput;
   readonly update: (change: Partial<AgentCallState>) => void;
   readonly read: () => AgentCallState;
+  readonly onInterruption: (turn: number, heard: number, onset: number) => void;
   /** The connection is gone for good; the call goes on buffered after the last turn it used. */
-  readonly onLost: (lastTurn: number) => void;
+  readonly onLost: (lastTurn: number, detector: SpeechDetector) => void;
 }
 
 /** An utterance that is kept until the server has settled it, so it can be sent again. */
@@ -57,7 +55,7 @@ const MAXIMUM_BLOCKS = 1_500;
 /** How long the start waits for the server to open the call. */
 const OPEN_DEADLINE_MS = 6_000;
 
-/** How many gaps and interruptions the state keeps for the check of a call. */
+/** How many latency measurements and gaps the call retains for inspection. */
 const KEPT_MEASUREMENTS = 200;
 
 /** The time from an origin to a moment, or `null` while the moment has not come. */
@@ -106,7 +104,7 @@ export class AgentLiveCall {
         ),
       onLost: () => this.handleLost(),
     });
-    this.player = new AgentStreamPlayer(options.speakerId, {
+    this.player = new AgentStreamPlayer(options.output, {
       onAudible: (turn, at) => this.handleAudible(turn, at),
       onPhrasePlayed: (turn, index) =>
         this.send({ type: "played", turn, index }),
@@ -116,7 +114,7 @@ export class AgentLiveCall {
   }
 
   /**
-   * Opens the connection and the voice, then listens.
+   * Opens the connection, then listens through the call's audio graph.
    * @param stream - The opened microphone.
    * @returns `false` when the live path could not open; nothing of it is left running.
    */
@@ -134,13 +132,20 @@ export class AgentLiveCall {
       this.release();
       return false;
     }
-    await this.player.prepare();
-    this.detector = new SpeechDetector(stream, {
-      onSpeechStart: () => this.beginUtterance(),
-      onBlock: (samples) => this.sendBlock(samples),
-      onPause: (trailing) => this.pause(trailing),
-      onEnd: (ending) => this.endUtterance(ending),
-    });
+    this.detector = new SpeechDetector(
+      stream,
+      {
+        hasAnswer: () => this.running !== null,
+        playbackText: () => this.player.playbackText(),
+        recognizeInterruption: (audio, signal) =>
+          recognizeInterruption(this.options.agentId, audio, signal),
+        onSpeechStart: (onset) => this.beginUtterance(onset),
+        onBlock: (samples) => this.sendBlock(samples),
+        onPause: (trailing) => this.pause(trailing),
+        onEnd: (ending) => this.endUtterance(ending),
+      },
+      this.options.output,
+    );
     return true;
   }
 
@@ -150,6 +155,12 @@ export class AgentLiveCall {
    */
   public setMuted(isMuted: boolean): void {
     this.detector?.setMuted(isMuted);
+  }
+
+  /** Silences the reply without opening a microphone turn. */
+  public interruptPlayback(): void {
+    this.detector?.discardCandidate();
+    this.interrupt(performance.now());
   }
 
   /** Hangs up: ends the call on the server, the playback and the recording. */
@@ -173,8 +184,8 @@ export class AgentLiveCall {
     return this.socket.send(command);
   }
 
-  private beginUtterance(): void {
-    this.interrupt();
+  private beginUtterance(onset: number): void {
+    this.interrupt(onset);
     this.turnNumber += 1;
     this.pending = {
       turn: this.turnNumber,
@@ -281,7 +292,6 @@ export class AgentLiveCall {
     if (event.type === "phrase") {
       turn.hasPhrase = true;
       turn.firstPhraseAt ??= performance.now();
-      this.detector?.setAgentPlaying(true);
       this.player.phrase(event.turn, event);
       this.options.update({ activity: "speaking" });
     }
@@ -371,7 +381,6 @@ export class AgentLiveCall {
   }
 
   private handleIdle(): void {
-    this.detector?.setAgentPlaying(false);
     const turn = this.running;
     if (turn !== null && (turn.isDone || !turn.hasPhrase)) {
       // The server times arrive with the end; they are added to the turn's measurement.
@@ -395,17 +404,16 @@ export class AgentLiveCall {
   }
 
   /** Stops what the agent says and writes, because the person speaks or hangs up. */
-  private interrupt(): void {
+  private interrupt(onset?: number): void {
     const turn = this.running;
     if (turn === null && !this.player.isPlaying) return;
-    const detectedAt = performance.now();
-    const heard = this.player.stop();
-    // The last sound leaves the speaker once the output's own delay has passed.
-    const stopMs = performance.now() - detectedAt + this.player.outputLatencyMs;
     this.running = null;
+    const heard = this.player.stop();
     if (turn === null) return;
     this.firstPartials.delete(turn.number);
     if (turn.hasPhrase) {
+      if (onset !== undefined)
+        this.options.onInterruption(turn.number, heard, onset);
       const report: AgentCallLiveCommand = {
         type: "spoken",
         turn: turn.number,
@@ -418,18 +426,6 @@ export class AgentLiveCall {
           turn: turn.number,
           spokenCharacters: heard,
         });
-      const interruption: AgentCallInterruption = {
-        turn: turn.number,
-        stopMs: Math.round(stopMs),
-        heardCharacters: heard,
-      };
-      console.info("[pages] agent call interruption", interruption);
-      const state = this.options.read();
-      this.options.update({
-        interruptions: [...state.interruptions, interruption].slice(
-          -KEPT_MEASUREMENTS,
-        ),
-      });
     }
     if (!this.isClosed)
       this.options.update({ activity: "listening", partial: null });
@@ -437,10 +433,12 @@ export class AgentLiveCall {
 
   private handleLost(): void {
     this.resolveOpen?.(false);
-    if (this.isClosed || this.detector === null) return;
+    const detector = this.detector;
+    if (this.isClosed || detector === null) return;
     this.interrupt();
     this.isClosed = true;
+    this.detector = null;
     this.release();
-    this.options.onLost(this.turnNumber);
+    this.options.onLost(this.turnNumber, detector);
   }
 }

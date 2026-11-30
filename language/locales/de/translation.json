@@ -4148,6 +4148,7 @@
     },
     "agent": {
       "failedTitle": "Anruf nicht möglich",
+      "stopAnswer": "Antwort stoppen",
       "voiceMissing": "Die gespeicherte Stimme fehlt im Sprachmodell; die erste Stimme spricht.",
       "activity": {
         "connecting": "Anruf wird vorbereitet …",

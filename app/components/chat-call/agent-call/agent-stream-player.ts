@@ -1,6 +1,7 @@
-import { routeToOutput } from "../audio-devices";
+import { PLAYBACK_TAIL_SECONDS } from "./agent-call-output";
 
 import type { AgentCallPhraseEvent } from "@/definition/AgentCall";
+import type { AgentCallOutput, AudiblePhrase } from "./agent-call-output";
 
 /** A stretch in which the answer went on but nothing could be heard. */
 export interface PlaybackGap {
@@ -57,6 +58,9 @@ const SCHEDULE_MARGIN_SECONDS = 0.03;
 
 const PUMP_MS = 40;
 
+/** Used only until the synthesizer finishes a phrase and its duration is known. */
+const ESTIMATED_CHARACTERS_PER_SECOND = 15;
+
 function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -74,6 +78,14 @@ function isComplete(phrase: PhraseState): boolean {
   return phrase.total !== null && phrase.nextSequence >= phrase.total;
 }
 
+function playedSecondsAt(phrase: PhraseState, time: number): number {
+  return phrase.sources.reduce(
+    (sum, source) =>
+      sum + Math.min(source.duration, Math.max(0, time - source.start)),
+    0,
+  );
+}
+
 /**
  * Plays the answer of an agent call as it arrives, on the chosen speaker.
  * @remarks
@@ -88,10 +100,7 @@ function isComplete(phrase: PhraseState): boolean {
  */
 export class AgentStreamPlayer {
   private readonly events: StreamPlayerEvents;
-  private readonly speakerId: string;
-  private context: AudioContext | null = null;
-  private output: AudioNode | null = null;
-  private element: HTMLAudioElement | null = null;
+  private readonly output: AgentCallOutput;
   private turn: number | null = null;
   private readonly phrases = new Map<number, PhraseState>();
   private readonly nodes = new Set<AudioBufferSourceNode>();
@@ -105,8 +114,8 @@ export class AgentStreamPlayer {
   private hasBeenAudible = false;
   private pump: ReturnType<typeof setInterval> | null = null;
 
-  public constructor(speakerId: string, events: StreamPlayerEvents) {
-    this.speakerId = speakerId;
+  public constructor(output: AgentCallOutput, events: StreamPlayerEvents) {
+    this.output = output;
     this.events = events;
   }
 
@@ -116,33 +125,14 @@ export class AgentStreamPlayer {
   }
 
   /** The delay of the audio output itself, in milliseconds, where the browser tells it. */
-  public get outputLatencyMs(): number {
-    const latency = this.context?.outputLatency;
-    return latency !== undefined && Number.isFinite(latency)
-      ? latency * 1000
-      : 0;
+  public get outputLatencyMs(): number | null {
+    return this.output.outputLatencyMs;
   }
 
-  /** Opens the audio output; called once when the call starts. */
-  public async prepare(): Promise<void> {
-    const context = new AudioContext({ latencyHint: "interactive" });
-    this.context = context;
-    const gain = context.createGain();
-    this.output = gain;
-    if (this.speakerId === "") gain.connect(context.destination);
-    else {
-      // The chosen speaker is reached through an element, the one output Pages can route everywhere.
-      const destination = context.createMediaStreamDestination();
-      gain.connect(destination);
-      const element = new Audio();
-      element.srcObject = destination.stream;
-      this.element = element;
-      await routeToOutput(element, this.speakerId);
-      await element.play().catch((error: unknown) => {
-        console.warn("Pages could not open the chosen speaker.", error);
-      });
-    }
-    await context.resume();
+  /** Words rendered around the current microphone block, including recently stopped output. */
+  public playbackText(): string {
+    const latency = (this.outputLatencyMs ?? 0) / 1000;
+    return this.output.playbackText(this.audiblePhrases(latency, latency));
   }
 
   /**
@@ -241,30 +231,16 @@ export class AgentStreamPlayer {
     return heard;
   }
 
-  /** Releases the audio output when the call ends. */
+  /** Releases this player's audio sources and pending phrases. */
   public close(): void {
     this.silence();
-    this.element?.pause();
-    if (this.element !== null) this.element.srcObject = null;
-    this.element = null;
-    void this.context?.close();
-    this.context = null;
   }
 
   private heard(): number {
-    const context = this.context;
-    if (context === null) return 0;
+    const context = this.output.context;
     let characters = 0;
     for (const phrase of this.phrases.values()) {
-      const played = phrase.sources.reduce(
-        (sum, source) =>
-          sum +
-          Math.min(
-            source.duration,
-            Math.max(0, context.currentTime - source.start),
-          ),
-        0,
-      );
+      const played = playedSecondsAt(phrase, context.currentTime);
       const length = phrase.sources.reduce(
         (sum, source) => sum + source.duration,
         0,
@@ -281,6 +257,9 @@ export class AgentStreamPlayer {
   }
 
   private silence(): void {
+    // Audio already handed to the output device can still sound after stop.
+    const latency = (this.outputLatencyMs ?? 0) / 1000;
+    this.output.rememberPlayback(this.audiblePhrases(latency, 0));
     for (const node of this.nodes) {
       node.onended = null;
       node.stop();
@@ -297,10 +276,50 @@ export class AgentStreamPlayer {
     this.gapStartedAt = null;
   }
 
+  private audiblePhrases(latency: number, endDelay: number): AudiblePhrase[] {
+    const now = this.output.context.currentTime;
+    const first = now - latency - PLAYBACK_TAIL_SECONDS;
+    const last = now - endDelay;
+    const phrases: AudiblePhrase[] = [];
+    for (const phrase of this.phrases.values()) {
+      if (phrase.endsAt <= first) continue;
+      const source = phrase.sources.findLast((block) => block.start < last);
+      if (source === undefined) continue;
+      const from = playedSecondsAt(phrase, first);
+      const to = playedSecondsAt(phrase, last);
+      if (to <= from) continue;
+      const duration = this.phraseDuration(phrase);
+      phrases.push({
+        text: phrase.event.text,
+        from,
+        to,
+        duration,
+        endedAt: Math.min(last, source.start + source.duration) + latency,
+      });
+    }
+    return phrases;
+  }
+
+  private phraseDuration(phrase: PhraseState): number {
+    if (phrase.event.mimeType !== "audio/pcm")
+      return playedSecondsAt(phrase, Infinity);
+    const received = phrase.receivedSeconds;
+    const rate = phrase.event.playbackRate;
+    if (
+      phrase.total !== null &&
+      phrase.nextSequence + phrase.blocks.size >= phrase.total
+    )
+      return received / rate;
+    // The first streamed block may arrive long before the end of its phrase.
+    const estimated =
+      phrase.event.text.length / ESTIMATED_CHARACTERS_PER_SECOND;
+    return Math.max(estimated, received) / rate;
+  }
+
   private schedule(): void {
-    const context = this.context;
+    const context = this.output.context;
     const turn = this.turn;
-    if (context === null || turn === null) return;
+    if (turn === null) return;
     this.reportPlayed(context, turn);
     if (this.isRunning && this.nextTime < context.currentTime) {
       // Everything handed over has played; until more comes the voice is silent.
@@ -418,12 +437,12 @@ export class AgentStreamPlayer {
     buffer: AudioBuffer,
   ): void {
     const turn = this.turn;
-    if (turn === null || this.output === null) return;
+    if (turn === null) return;
     const start = this.startTime(context, phrase);
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.playbackRate.value = phrase.event.playbackRate;
-    node.connect(this.output);
+    node.connect(this.output.input);
     node.onended = () => {
       node.disconnect();
       this.nodes.delete(node);
@@ -436,10 +455,8 @@ export class AgentStreamPlayer {
     phrase.endsAt = this.nextTime;
     if (!this.hasBeenAudible) {
       this.hasBeenAudible = true;
-      const latency = Number.isFinite(context.outputLatency)
-        ? context.outputLatency
-        : 0;
-      const delayMs = (start - context.currentTime + latency) * 1000;
+      const delayMs =
+        (start - context.currentTime) * 1000 + (this.outputLatencyMs ?? 0);
       this.events.onAudible(turn, performance.now() + Math.max(0, delayMs));
     }
   }

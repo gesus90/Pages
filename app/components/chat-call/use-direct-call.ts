@@ -59,6 +59,7 @@ function agentCallOf(
             onToggleMute: call.toggleMute,
             onOpenSettings: openSettings,
             agent: {
+              onInterrupt: call.interruptPlayback,
               activity: state.activity,
               failure: state.failure,
               isFailedToStart: state.isFailedToStart,

@@ -25,6 +25,9 @@ export const AGENT_CALL_AUDIO_HEADER_BYTES = 8;
 /** The longest utterance of one turn the server takes, in milliseconds. */
 export const AGENT_CALL_MAXIMUM_UTTERANCE_MS = 60_000;
 
+/** The longest microphone excerpt used to confirm a possible interruption. */
+export const AGENT_CALL_MAXIMUM_PROBE_MS = 2_000;
+
 /** The marker a stored answer carries where the call interrupted the speech. */
 export const AGENT_CALL_INTERRUPTION_MARKER = " […Anruf unterbrochen…] ";
 
@@ -167,7 +170,8 @@ export type AgentCallLiveEvent =
  * utterance after `blocks` blocks, of which the first `voicedBlocks` hold
  * the speech. `cancel` drops an utterance. `played` confirms that a phrase
  * was heard to its end. `spoken` reports how much of an interrupted answer
- * was heard. `hangup` ends the call at once.
+ * was heard and stops that answer if it is still running. `hangup` ends
+ * the call at once.
  */
 export type AgentCallLiveCommand =
   | {

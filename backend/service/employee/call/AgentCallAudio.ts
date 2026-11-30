@@ -16,12 +16,19 @@ const ACTIVE_LEVEL = 0.012;
 /** The shortest sound that can be a word. */
 const MINIMUM_ACTIVE_MS = 200;
 
+/** A clipped but clearly recognized “stop” may have a much shorter vowel. */
+const MINIMUM_STOP_MS = 120;
+
 /** The peak below which a recording is a line without a voice. */
 const MINIMUM_PEAK = 0.02;
 
 /** Texts a recognizer invents for silence or music; they are no speech. */
 const INVENTED_TEXT =
   /^(?:untertitel\b|subtitles?\s+by\b|thanks?\s+for\s+watching|vielen\s+dank\s+f[üu]rs\s+zuschauen|danke\s+f[üu]rs\s+zuschauen)/iu;
+
+/** Stage directions such as "[typing] (cough)" can also carry trailing punctuation. */
+const SOUND_DESCRIPTIONS =
+  /^(?:(?:\[[^\]\r\n]{1,40}\]|\([^()\r\n]{1,40}\)|\*[^*\r\n]{1,40}\*|♪[^♪\r\n]{0,40}♪)[\s.!?,…]*)+$/u;
 
 interface WavSamples {
   readonly sampleRate: number;
@@ -97,19 +104,30 @@ export function measureUtterance(audio: Buffer): UtteranceFacts | null {
  * @param facts - What {@link measureUtterance} read.
  */
 export function isSilentUtterance(facts: UtteranceFacts): boolean {
-  return facts.activeMs < MINIMUM_ACTIVE_MS || facts.peak < MINIMUM_PEAK;
+  return facts.activeMs < MINIMUM_STOP_MS || facts.peak < MINIMUM_PEAK;
 }
 
 /**
  * Tells why a recognized text is no request to the agent.
  * @param text - What the recognition returned.
+ * @param facts - The measured input when judging a complete recording.
  * @returns `empty` without a letter or digit, `noise` for a sound the
  * recognizer described in brackets or invented for silence, `null` for speech.
  */
-export function noiseReasonOf(text: string): AgentCallSilenceReason | null {
+export function noiseReasonOf(
+  text: string,
+  facts?: UtteranceFacts,
+): AgentCallSilenceReason | null {
   const trimmed = text.trim();
   if (!/[\p{L}\p{N}]/u.test(trimmed)) return "empty";
+  if (
+    facts !== undefined &&
+    facts.activeMs < MINIMUM_ACTIVE_MS &&
+    !/^stopp?[.!?,…]*$/iu.test(trimmed)
+  )
+    return "noise";
   if (/^[[(*♪].*[\])*♪]$/u.test(trimmed) && trimmed.length <= 40)
     return "noise";
+  if (SOUND_DESCRIPTIONS.test(trimmed)) return "noise";
   return INVENTED_TEXT.test(trimmed) ? "noise" : null;
 }

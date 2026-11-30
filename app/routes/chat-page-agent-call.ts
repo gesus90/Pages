@@ -12,6 +12,10 @@ import { getApplicationServices } from "@/app/lib/services.server";
 import { AgentEmployeeError } from "@/backend/error/AgentEmployeeError";
 import { ChatError } from "@/backend/error/ChatErrors";
 import { logCaughtError } from "@/backend/logging/Logger";
+import {
+  AGENT_CALL_INPUT_SAMPLE_RATE,
+  AGENT_CALL_MAXIMUM_PROBE_MS,
+} from "@/definition/AgentCall";
 
 import type { AgentCallEvent } from "@/definition/AgentCall";
 import type { User } from "@/definition/User";
@@ -19,6 +23,9 @@ import type { Route } from "./+types/chat-page-agent-call";
 
 /** The longest WAV body of one utterance: 60 seconds of 16-bit mono at 16 kHz and some headroom. */
 const MAXIMUM_AUDIO_BYTES = 2_500_000;
+
+const MAXIMUM_PROBE_BYTES =
+  44 + (AGENT_CALL_INPUT_SAMPLE_RATE * 2 * AGENT_CALL_MAXIMUM_PROBE_MS) / 1000;
 
 const IDENTIFIER = /^[a-zA-Z0-9-]{1,60}$/u;
 
@@ -37,10 +44,13 @@ const STREAM_HEADERS = {
   "X-Accel-Buffering": "no",
 } as const;
 
-/** Reads the recording of a request, at most {@link MAXIMUM_AUDIO_BYTES}. */
-async function readAudio(request: Request): Promise<Buffer> {
+/** Limits the recording as it arrives, including for requests without a content length. */
+async function readAudio(
+  request: Request,
+  maximumBytes = MAXIMUM_AUDIO_BYTES,
+): Promise<Buffer> {
   const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAXIMUM_AUDIO_BYTES)
+  if (Number.isFinite(declared) && declared > maximumBytes)
     throw new ChatError("fileTooLarge");
   const reader = request.body?.getReader();
   if (!reader) throw new ChatError("invalidInput");
@@ -52,7 +62,7 @@ async function readAudio(request: Request): Promise<Buffer> {
     chunk = await reader.read()
   ) {
     bytes += chunk.value.byteLength;
-    if (bytes > MAXIMUM_AUDIO_BYTES) {
+    if (bytes > maximumBytes) {
       await reader.cancel();
       throw new ChatError("fileTooLarge");
     }
@@ -132,14 +142,15 @@ async function handleSpoken(request: Request, person: User): Promise<Response> {
 }
 
 /**
- * One utterance of a call, or the report of an interrupted answer.
+ * One utterance of a call, a recognition probe or the report of an interrupted answer.
  * @remarks
  * `POST /chat-page-api/agent-call?agentId=…&callId=…&turn=…` with the WAV
  * recording of one utterance answers a stream of lines of JSON
  * ({@link AgentCallEvent}): the recognized text, every sentence of the answer
  * with its audio as soon as it is spoken, and the end. A recording without
- * speech answers `silent` and starts no agent turn. Closing the request
- * interrupts the answer. A `POST` with JSON `{ intent: "spoken", agentId,
+ * speech answers `silent` and starts no agent turn. With `intent=interruption`,
+ * a short WAV excerpt returns recognized text for the playback decision.
+ * Closing a turn request interrupts the answer. A `POST` with JSON `{ intent: "spoken", agentId,
  * callId, turn, spokenCharacters }` tells the server how much the person
  * heard of an interrupted answer, so the stored text is marked there.
  */
@@ -154,10 +165,21 @@ export async function action({
     if (request.headers.get("content-type")?.startsWith("application/json"))
       return await handleSpoken(request, person);
     const url = new URL(request.url);
-    const audio = await readAudio(request);
     const { agentCallService } = await getApplicationServices();
+    const agentId = url.searchParams.get("agentId") ?? "";
+    if (url.searchParams.get("intent") === "interruption") {
+      const audio = await readAudio(request, MAXIMUM_PROBE_BYTES);
+      const text = await agentCallService.recognizeInterruption(
+        person,
+        agentId,
+        audio,
+        request.signal,
+      );
+      return Response.json({ text }, { headers: CHAT_NO_STORE });
+    }
+    const audio = await readAudio(request);
     const utterance = {
-      agentId: url.searchParams.get("agentId") ?? "",
+      agentId,
       callId: url.searchParams.get("callId") ?? "",
       turn: Number(url.searchParams.get("turn")),
       audio,

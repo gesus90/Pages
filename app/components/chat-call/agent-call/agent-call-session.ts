@@ -7,9 +7,11 @@ import {
 
 import {
   fetchAgentCallReadiness,
+  recognizeInterruption,
   reportSpokenAnswer,
   streamAgentTurn,
 } from "./agent-call-api";
+import { AgentCallOutput } from "./agent-call-output";
 import { AgentLiveCall } from "./agent-live-call";
 import { AgentVoicePlayer } from "./agent-voice-player";
 import { SpeechDetector } from "./speech-detector";
@@ -22,6 +24,7 @@ import type {
 } from "@/definition/AgentCall";
 import type { CallMicrophoneState } from "../call-audio-session";
 import type { PlaybackGap } from "./agent-stream-player";
+import type { SpeechDetectorEvents } from "./speech-detector";
 
 /** What the call does now, for the bar. */
 export type AgentCallActivity =
@@ -60,8 +63,10 @@ export interface AgentCallLatency {
 /** How fast an interruption silenced the agent. */
 export interface AgentCallInterruption {
   readonly turn: number;
-  /** From the detected interruption to the last sound, the delay of the output included. */
+  /** From voice onset or click through stopping the player, plus the reported output delay. */
   readonly stopMs: number;
+  /** The device delay included in stopMs, or null when the browser cannot report it. */
+  readonly outputLatencyMs: number | null;
   readonly heardCharacters: number;
 }
 
@@ -92,6 +97,8 @@ export interface AgentCallState {
   readonly gaps: readonly PlaybackGap[];
   readonly interruptions: readonly AgentCallInterruption[];
 }
+
+const KEPT_INTERRUPTION_MEASUREMENTS = 200;
 
 const BUFFERED_PATHS: AgentCallPaths = {
   recognition: "buffered",
@@ -130,6 +137,7 @@ export class AgentCallSession {
   private state: AgentCallState;
   private readonly onChange: (state: AgentCallState) => void;
   private stream: MediaStream | null = null;
+  private output: AgentCallOutput | null = null;
   private detector: SpeechDetector | null = null;
   private player: AgentVoicePlayer | null = null;
   private running: RunningTurn | null = null;
@@ -171,6 +179,7 @@ export class AgentCallSession {
     try {
       this.stream = await openMicrophone(
         readAudioPreferences().microphone?.id ?? "",
+        "all",
       );
     } catch (error: unknown) {
       this.update({
@@ -182,19 +191,7 @@ export class AgentCallSession {
       return;
     }
     if (this.isClosed) return releaseStream(this.stream);
-    const isLive = await this.listenLive(this.stream, readiness);
-    if (this.isClosed) return;
-    if (!isLive) this.listen(this.stream);
-    this.update({
-      activity: "listening",
-      isVoiceMissing: readiness.isVoiceMissing,
-      paths: isLive
-        ? {
-            recognition: readiness.recognitionPath,
-            synthesis: readiness.synthesisPath,
-          }
-        : BUFFERED_PATHS,
-    });
+    await this.startListening(this.stream, readiness);
   }
 
   /**
@@ -209,6 +206,14 @@ export class AgentCallSession {
     this.update({ microphone: isMuted ? "muted" : "on" });
   }
 
+  /** Stops the current reply on request, keeping the call ready for the next utterance. */
+  public interruptPlayback(): void {
+    if (this.isClosed || this.state.activity !== "speaking") return;
+    if (this.live !== null) return this.live.interruptPlayback();
+    this.detector?.discardCandidate();
+    this.interrupt(performance.now());
+  }
+
   /** Hangs up: stops the playback and the answer and releases the microphone. */
   public close(): void {
     if (this.isClosed) return;
@@ -218,14 +223,46 @@ export class AgentCallSession {
     this.live = null;
     this.detector?.close();
     this.detector = null;
+    this.output?.close();
+    this.output = null;
     releaseStream(this.stream);
     this.stream = null;
+  }
+
+  private async startListening(
+    stream: MediaStream,
+    readiness: AgentCallReadiness,
+  ): Promise<void> {
+    try {
+      const output = new AgentCallOutput();
+      this.output = output;
+      await output.prepare(readAudioPreferences().speaker?.id ?? "", stream);
+      if (this.isClosed) return;
+      const isLive = await this.listenLive(stream, readiness, output);
+      if (this.isClosed) return;
+      if (!isLive) this.listen(stream, output);
+      this.update({
+        activity: "listening",
+        isVoiceMissing: readiness.isVoiceMissing,
+        paths: isLive
+          ? {
+              recognition: readiness.recognitionPath,
+              synthesis: readiness.synthesisPath,
+            }
+          : BUFFERED_PATHS,
+      });
+    } catch {
+      if (this.isClosed) return;
+      this.close();
+      this.failToStart("synthesis_failed");
+    }
   }
 
   // The live path needs the streaming recognition and its connection; it reports whether it runs.
   private async listenLive(
     stream: MediaStream,
     readiness: AgentCallReadiness,
+    output: AgentCallOutput,
   ): Promise<boolean> {
     if (
       readiness.recognitionPath !== "streaming" ||
@@ -235,10 +272,12 @@ export class AgentCallSession {
     const live = new AgentLiveCall({
       agentId: this.state.agentId,
       callId: this.state.callId,
-      speakerId: readAudioPreferences().speaker?.id ?? "",
+      output,
       update: (change) => this.update(change),
       read: () => this.state,
-      onLost: (lastTurn) => this.fallBack(lastTurn),
+      onInterruption: (turn, heard, onset) =>
+        this.noteInterruption(turn, heard, onset),
+      onLost: (lastTurn, detector) => this.fallBack(lastTurn, detector),
     });
     this.live = live;
     const isLive = await live.start(stream);
@@ -247,13 +286,14 @@ export class AgentCallSession {
   }
 
   // A live connection that came not back leaves the call on the buffered path.
-  private fallBack(lastTurn: number): void {
+  private fallBack(lastTurn: number, detector: SpeechDetector): void {
     this.live = null;
     // The buffered turns go on counting, so no turn of the call is taken for one before it.
     this.turnNumber = Math.max(this.turnNumber, lastTurn);
-    if (this.isClosed || this.stream === null) return;
+    if (this.isClosed || this.stream === null || this.output === null)
+      return detector.close();
     console.warn("Pages continues the call buffered.");
-    this.listen(this.stream);
+    this.listen(this.stream, this.output, detector);
     this.update({
       activity: "listening",
       partial: null,
@@ -261,19 +301,25 @@ export class AgentCallSession {
     });
   }
 
-  private listen(stream: MediaStream): void {
-    const player = new AgentVoicePlayer(
-      readAudioPreferences().speaker?.id ?? "",
-      {
-        onAudible: () => this.handleAudible(),
-        onIdle: () => this.handleIdle(),
-      },
-    );
-    this.player = player;
-    this.detector = new SpeechDetector(stream, {
-      onSpeechStart: () => this.interrupt(),
-      onUtterance: (audio, endedAt) => this.send(audio, endedAt),
+  private listen(
+    stream: MediaStream,
+    output: AgentCallOutput,
+    detector?: SpeechDetector,
+  ): void {
+    this.player = new AgentVoicePlayer(output, {
+      onAudible: () => this.handleAudible(),
+      onIdle: () => this.handleIdle(),
     });
+    const events: SpeechDetectorEvents = {
+      hasAnswer: () => this.running !== null,
+      playbackText: () => this.player?.playbackText() ?? "",
+      recognizeInterruption: (audio, signal) =>
+        recognizeInterruption(this.state.agentId, audio, signal),
+      onSpeechStart: (onset) => this.interrupt(onset),
+      onUtterance: (audio, endedAt) => this.send(audio, endedAt),
+    };
+    detector?.changeListener(events);
+    this.detector = detector ?? new SpeechDetector(stream, events, output);
   }
 
   private send(audio: Blob, endedAt: number): void {
@@ -313,7 +359,6 @@ export class AgentCallSession {
     if (event.type === "sentence") {
       turn.hasSentence = true;
       turn.firstSentenceAt ??= performance.now();
-      this.detector?.setAgentPlaying(true);
       this.player?.enqueue(event);
       this.update({ activity: "speaking" });
     }
@@ -362,7 +407,6 @@ export class AgentCallSession {
   }
 
   private handleIdle(): void {
-    this.detector?.setAgentPlaying(false);
     if (this.running?.isDone === true) this.running = null;
     // Between two sentences of a running answer the voice is only waiting for the next one.
     if (this.running !== null) return;
@@ -371,22 +415,44 @@ export class AgentCallSession {
   }
 
   /** Stops what the agent says and writes, because the person speaks or hangs up. */
-  private interrupt(): void {
+  private interrupt(onset?: number): void {
     const turn = this.running;
     const player = this.player;
     if (turn === null && player?.isPlaying !== true) return;
-    const heard = player?.stop() ?? 0;
     this.running = null;
+    const heard = player?.stop() ?? 0;
     if (turn === null) return;
     turn.controller.abort();
-    if (turn.hasSentence)
+    if (turn.hasSentence) {
+      if (onset !== undefined) this.noteInterruption(turn.number, heard, onset);
       void reportSpokenAnswer({
         agentId: this.state.agentId,
         callId: this.state.callId,
         turn: turn.number,
         spokenCharacters: heard,
       });
+    }
     if (!this.isClosed) this.update({ activity: "listening" });
+  }
+
+  private noteInterruption(
+    turn: number,
+    heardCharacters: number,
+    onset: number,
+  ): void {
+    const outputLatencyMs = this.output?.outputLatencyMs ?? null;
+    const interruption: AgentCallInterruption = {
+      turn,
+      heardCharacters,
+      outputLatencyMs,
+      stopMs: Math.round(performance.now() - onset + (outputLatencyMs ?? 0)),
+    };
+    console.info("[pages] agent call interruption", interruption);
+    this.update({
+      interruptions: [...this.state.interruptions, interruption].slice(
+        -KEPT_INTERRUPTION_MEASUREMENTS,
+      ),
+    });
   }
 
   private failToStart(code: AgentCallFailure): void {

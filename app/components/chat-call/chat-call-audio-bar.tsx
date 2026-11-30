@@ -1,4 +1,4 @@
-import { Mic, MicOff, PhoneOff } from "lucide-react";
+import { Mic, MicOff, PhoneOff, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/app/lib/cn";
@@ -19,6 +19,7 @@ const FOCUS_RING =
 /** What the bar shows of a call with an agent beside the microphone. */
 export interface ChatCallBarAgent {
   readonly activity: AgentCallActivity;
+  readonly onInterrupt: () => void;
   /** The step that failed last; `null` while the call goes well. */
   readonly failure: AgentCallFailure | null;
   /** The call could not start, so there is nothing to mute. */
@@ -283,6 +284,22 @@ export function AudioCallBar({
       <BarText name={name} audio={audio} problem={problem} />
       {problem === null && agent !== undefined ? (
         <BufferedMark paths={agent.paths} />
+      ) : null}
+      {agent?.activity === "speaking" ? (
+        <button
+          type="button"
+          onClick={agent.onInterrupt}
+          title={t("chatCall.agent.stopAnswer")}
+          className={cn(
+            "inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-2.5 text-[13px] font-semibold text-foreground hover:bg-muted",
+            FOCUS_RING,
+          )}
+        >
+          <Square aria-hidden="true" className="size-4" />
+          <span className="max-sm:sr-only">
+            {t("chatCall.agent.stopAnswer")}
+          </span>
+        </button>
       ) : null}
       <BarControls audio={audio} problem={problem} />
       <button

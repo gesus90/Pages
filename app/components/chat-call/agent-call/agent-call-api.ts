@@ -7,6 +7,8 @@ import type {
   AgentCallSpokenReport,
 } from "@/definition/AgentCall";
 
+const INTERRUPTION_DEADLINE_MS = 5_000;
+
 /** The request of one utterance. */
 export interface AgentTurnRequest {
   readonly agentId: string;
@@ -64,6 +66,34 @@ export async function fetchAgentCallReadiness(
     };
   } catch (error: unknown) {
     console.warn("Pages could not read the state of the call.", error);
+    return null;
+  }
+}
+
+/** Recognizes a short microphone excerpt independently of the turn being played. */
+export async function recognizeInterruption(
+  agentId: string,
+  audio: Blob,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const query = new URLSearchParams({ intent: "interruption", agentId });
+  try {
+    const response = await fetch(`${AGENT_CALL_ENDPOINT}?${query.toString()}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "audio/wav" },
+      body: audio,
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(INTERRUPTION_DEADLINE_MS),
+      ]),
+    });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return isRecord(body) && typeof body.text === "string" ? body.text : null;
+  } catch (error: unknown) {
+    if (!signal.aborted)
+      console.warn("Pages could not recognize an interruption.", error);
     return null;
   }
 }

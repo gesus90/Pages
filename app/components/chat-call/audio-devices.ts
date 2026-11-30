@@ -149,11 +149,17 @@ function failureOf(error: unknown): MicrophoneFailure {
   return "unavailable";
 }
 
-function microphoneConstraints(deviceId: string): MediaStreamConstraints {
+function microphoneConstraints(
+  deviceId: string,
+  echoCancellation: true | "all",
+): MediaStreamConstraints {
   return {
     audio: {
       ...(deviceId === "" ? {} : { deviceId: { exact: deviceId } }),
       echoCancellation: true,
+      ...(echoCancellation === "all"
+        ? { advanced: [{ echoCancellation: "all" }] }
+        : {}),
       noiseSuppression: true,
       autoGainControl: true,
     },
@@ -164,22 +170,27 @@ function microphoneConstraints(deviceId: string): MediaStreamConstraints {
  * Opens the microphone, which is where the browser asks for permission.
  * @param deviceId - The chosen microphone, `""` for the system default. A
  * chosen device that is gone falls back to the system default.
+ * @param echoCancellation - Prefer cancelling local playback for an agent
+ * call when the browser supports that mode.
  * @returns The stream with the audio track; its tracks must be stopped to release the device.
  * @throws {MicrophoneError} `blocked` when the permission is refused, `none`
  * without a microphone, `unavailable` when it cannot be opened.
  */
-export async function openMicrophone(deviceId: string): Promise<MediaStream> {
+export async function openMicrophone(
+  deviceId: string,
+  echoCancellation: true | "all" = true,
+): Promise<MediaStream> {
   if (!canCaptureAudio()) throw new MicrophoneError("unavailable");
   try {
     return await navigator.mediaDevices.getUserMedia(
-      microphoneConstraints(deviceId),
+      microphoneConstraints(deviceId, echoCancellation),
     );
   } catch (error: unknown) {
     const isGone =
       deviceId !== "" &&
       error instanceof DOMException &&
       error.name === "OverconstrainedError";
-    if (isGone) return openMicrophone("");
+    if (isGone) return openMicrophone("", echoCancellation);
     throw new MicrophoneError(failureOf(error));
   }
 }
