@@ -36,6 +36,7 @@ const {
   planTemporaryEnvironment,
   planTemporaryMountDirectory,
   planTemporaryRoot,
+  planTemporaryRunId,
   preparePlanTemporaryDirectory,
   removePlanTemporaryRun,
   removePlanTemporaryStep,
@@ -133,6 +134,22 @@ describe("removal and listing", () => {
     await mkdir(planTemporaryRoot(), { recursive: true });
 
     await expect(temporaryPlanRunIds()).resolves.toEqual(["a/b"]);
+  });
+
+  it("skips foreign entry names and plain files", async () => {
+    await mkdir(path.join(planTemporaryRoot(), "run"), { recursive: true });
+    await mkdir(path.join(planTemporaryRoot(), "a b"));
+    await mkdir(path.join(planTemporaryRoot(), "%E0%A4%A"));
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(path.join(planTemporaryRoot(), "file"), "x");
+
+    await expect(temporaryPlanRunIds()).resolves.toEqual(["run"]);
+  });
+
+  it("maps only canonical names to run identifiers", () => {
+    expect(planTemporaryRunId("a%2Fb")).toBe("a/b");
+    expect(planTemporaryRunId("a b")).toBeNull();
+    expect(planTemporaryRunId("%E0%A4%A")).toBeNull();
   });
 
   it("rethrows other read errors", async () => {

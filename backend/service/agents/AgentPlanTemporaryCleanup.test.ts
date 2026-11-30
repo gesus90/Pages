@@ -12,6 +12,8 @@ import {
   cleanupEndedPlanTemporaryDirectory,
   cleanupFinishedStepTemporaryDirectory,
   cleanupOrphanedPlanTemporaryDirectories,
+  isPlanTemporaryDirectoryReclaimable,
+  retainedTemporaryIds,
 } from "./AgentPlanTemporaryCleanup";
 import { hasNoSessionProcesses } from "./AgentPlanRecovery";
 
@@ -109,5 +111,66 @@ describe("cleanupOrphanedPlanTemporaryDirectories", () => {
     await cleanupOrphanedPlanTemporaryDirectories(find);
     expect(removePlanTemporaryRun).toHaveBeenCalledTimes(1);
     expect(removePlanTemporaryRun).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("isPlanTemporaryDirectoryReclaimable", () => {
+  const abandonedBefore = Date.parse("2026-01-10T00:00:00Z");
+
+  async function reclaimable(run: object | null): Promise<boolean> {
+    return isPlanTemporaryDirectoryReclaimable(
+      async () => stubOf(run),
+      "run",
+      abandonedBefore,
+    );
+  }
+
+  it("keeps unknown and active runs", async () => {
+    await expect(reclaimable(null)).resolves.toBe(false);
+    await expect(reclaimable({ status: "running" })).resolves.toBe(false);
+  });
+
+  it("keeps a failed run until it is abandoned", async () => {
+    vi.mocked(hasNoSessionProcesses).mockResolvedValue(true);
+    await expect(
+      reclaimable({
+        status: "failed",
+        startedAt: "2026-01-01T00:00:00Z",
+        endedAt: "2026-01-11T00:00:00Z",
+      }),
+    ).resolves.toBe(false);
+    await expect(
+      reclaimable({
+        status: "failed",
+        startedAt: "2026-01-01T00:00:00Z",
+        endedAt: "2026-01-05T00:00:00Z",
+      }),
+    ).resolves.toBe(true);
+    await expect(
+      reclaimable({ status: "failed", startedAt: "2026-01-02T00:00:00Z" }),
+    ).resolves.toBe(true);
+  });
+
+  it("follows the process verdict for a finished run", async () => {
+    vi.mocked(hasNoSessionProcesses).mockResolvedValue(false);
+    await expect(
+      reclaimable({ status: "done", startedAt: "2026-01-01T00:00:00Z" }),
+    ).resolves.toBe(false);
+  });
+});
+
+describe("retainedTemporaryIds", () => {
+  it("collects run, session and script identifiers", () => {
+    const run = stubOf({
+      id: "run",
+      steps: [
+        { session: { instanceId: "session" } },
+        { script: { instanceId: "script" } },
+        {},
+      ],
+    });
+    expect([...retainedTemporaryIds([run])].sort()).toEqual(
+      ["run", "script", "session"].sort(),
+    );
   });
 });

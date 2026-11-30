@@ -287,3 +287,18 @@ it("keeps the reservations while cleanup is unconfirmed", async () => {
   expect(unconfirmed.transaction.execute).toHaveBeenCalledTimes(1);
   expect(open.transaction.execute).toHaveBeenCalledTimes(1);
 });
+
+it("finds a stored run record or returns null without one", async () => {
+  const stored = setup([[JSON.stringify(run({ id: "r9" }))]]);
+  const missing = setup([]);
+
+  expect((await stored.repository.find("r9"))?.id).toBe("r9");
+  expect(await missing.repository.find("r9")).toBeNull();
+});
+
+it("lists the unreleased native owners of a run", async () => {
+  const { repository, query } = setup([["owner-1"], ["owner-2"]]);
+
+  expect(await repository.localOwners("r1")).toEqual(["owner-1", "owner-2"]);
+  expect(query.mock.calls[0]).toMatchObject({ 1: { run_id: "r1" } });
+});

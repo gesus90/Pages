@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AgentPlanStartCleanupError } from "@/backend/error/AgentPlanStartCleanupError";
 import { logEvent } from "@/backend/logging/Logger";
 
 import { planWritingWorkspaces } from "./AgentPlanContinuation";
 import {
   attemptPlanStartCleanup,
   cleanupPlanStartOwner,
+  cleanupPlanStartScratch,
 } from "./AgentPlanStartCleanup";
 import { AgentPlanStartResources } from "./AgentPlanStartResources";
 
@@ -29,6 +31,7 @@ vi.mock("./AgentPlanStartCleanup", () => ({
     action(),
   ),
   cleanupPlanStartOwner: vi.fn(async () => []),
+  cleanupPlanStartScratch: vi.fn(),
 }));
 
 const snapshot = double({ plan: { id: "plan" }, invocation: undefined });
@@ -88,6 +91,10 @@ const fence = vi.fn(async (id: string, record: () => Promise<AgentPlanRun>) => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(cleanupPlanStartOwner).mockResolvedValue([]);
+  vi.mocked(cleanupPlanStartScratch).mockResolvedValue({
+    removedRunIds: [],
+    unconfirmedRunIds: [],
+  });
 });
 
 describe("AgentPlanStartResources owners", () => {
@@ -336,5 +343,90 @@ describe("AgentPlanStartResources reconcile", () => {
       expect.anything(),
     );
     expect(attemptPlanStartCleanup).not.toHaveBeenCalled();
+  });
+});
+
+describe("AgentPlanStartResources old job data", () => {
+  const start = {
+    id: "new",
+    planId: "plan",
+    userId: "user",
+    sourceRunId: "old",
+  };
+
+  function withFind(owners: object[]): ReturnType<typeof fixture> & {
+    readonly find: Mock;
+  } {
+    const built = fixture(owners);
+    const find = vi.fn(async () => null);
+    const service = new AgentPlanStartResources({
+      repository: double({ ...built.repository, find }),
+      remote: double(built.remote),
+    });
+    return { ...built, service, find };
+  }
+
+  it("leaves the scratch alone while another run holds the plan", async () => {
+    const { service } = withFind([ownerOf("foreign")]);
+
+    await service.releaseResources(start, ["k"], fence);
+
+    expect(cleanupPlanStartScratch).not.toHaveBeenCalled();
+  });
+
+  it("cleans the scratch when only the predecessor or the run itself holds the plan", async () => {
+    const { service, find } = withFind([ownerOf("old"), ownerOf("new")]);
+    const request = vi.mocked(cleanupPlanStartScratch);
+    request.mockImplementation(async (input) => {
+      await input.find("x");
+      await expect(input.localOwners("x")).resolves.toEqual(["local"]);
+      return { removedRunIds: [], unconfirmedRunIds: [] };
+    });
+
+    await service.releaseResources(start, ["k"], fence);
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ planId: "plan", startedRunId: "new" }),
+    );
+    expect(find).toHaveBeenCalledWith("x");
+    expect(logEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: "agent.run.temporary_data_cleanup" }),
+    );
+  });
+
+  it("journals the removed runs", async () => {
+    const { service } = withFind([]);
+    vi.mocked(cleanupPlanStartScratch).mockResolvedValue({
+      removedRunIds: ["a"],
+      unconfirmedRunIds: [],
+    });
+
+    await service.releaseResources(start, [], fence);
+
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "info",
+        event: "agent.run.temporary_data_cleanup",
+        metadata: { userId: "user", deleted: 1, pending: 0 },
+      }),
+    );
+  });
+
+  it("waits with a journal entry when an earlier run is unconfirmed", async () => {
+    const { service } = withFind([]);
+    vi.mocked(cleanupPlanStartScratch).mockResolvedValue({
+      removedRunIds: [],
+      unconfirmedRunIds: ["b"],
+    });
+
+    await expect(
+      service.releaseResources(start, [], fence),
+    ).rejects.toBeInstanceOf(AgentPlanStartCleanupError);
+    expect(logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "warn",
+        metadata: expect.objectContaining({ blockedRunId: "b" }) as object,
+      }),
+    );
   });
 });
