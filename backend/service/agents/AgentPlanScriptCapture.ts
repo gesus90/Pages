@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 import { PLAN_SCRIPT_BYTES } from "@/definition/AgentPlanScript";
 
 import { sanitizeArtifactText } from "./AgentPlanOutput";
@@ -72,13 +74,13 @@ export class AgentPlanScriptCapture {
   private exitCode: number | null = null;
   private signal: string | null = null;
   private hasExited = false;
-  private readonly completion = { resolve: (): void => undefined };
+  private readonly completion = new EventEmitter();
   private readonly ended: Promise<void>;
   private readonly closed: Promise<void>;
 
   public constructor(child: ChildProcess) {
     this.ended = new Promise((resolve) => {
-      this.completion.resolve = resolve;
+      this.completion.once("complete", resolve);
     });
     child.once("error", () => {
       this.hasExited = true;
@@ -88,7 +90,7 @@ export class AgentPlanScriptCapture {
       this.hasExited = true;
       this.exitCode = code;
       this.signal = signal;
-      this.completion.resolve();
+      this.completion.emit("complete");
     });
     this.closed = new Promise((resolve) =>
       child.once("close", () => resolve()),
@@ -110,7 +112,7 @@ export class AgentPlanScriptCapture {
   /** Records the first external cause and begins cleanup without waiting for inherited pipes. */
   public interrupt(reason: AgentPlanScriptFailure): void {
     this.failure ??= reason;
-    this.completion.resolve();
+    this.completion.emit("complete");
   }
 
   /** Waits for an exit or an explicit interruption. */

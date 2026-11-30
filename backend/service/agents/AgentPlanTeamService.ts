@@ -141,17 +141,18 @@ export class AgentPlanTeamService {
     const entries =
       (await this.dependencies.audit?.list(planId, HISTORY_LIMIT)) ?? [];
     const names = new Map<string, string>();
-    for (const entry of entries)
-      if (!names.has(entry.actorId))
-        names.set(
-          entry.actorId,
+    const named: AgentPlanAuditEntry[] = [];
+    for (const entry of entries) {
+      let actorName = names.get(entry.actorId);
+      if (actorName === undefined) {
+        actorName =
           (await this.dependencies.starters?.displayName(entry.actorId)) ??
-            entry.actorId,
-        );
-    return entries.map((entry) => ({
-      ...entry,
-      actorName: names.get(entry.actorId) ?? entry.actorId,
-    }));
+          entry.actorId;
+        names.set(entry.actorId, actorName);
+      }
+      named.push({ ...entry, actorName });
+    }
+    return named;
   }
 
   /**

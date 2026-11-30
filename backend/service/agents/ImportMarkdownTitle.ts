@@ -14,8 +14,9 @@ const parser = unified().use(remarkParse).use(remarkGfm);
 
 function headingText(node: Nodes): string {
   if (node.type === "text" || node.type === "inlineCode") return node.value;
+  // `join` renders a missing alternative text as an empty string.
   if (node.type === "image" || node.type === "imageReference")
-    return node.alt ?? "";
+    return [node.alt].join("");
   if (node.type === "break") return " ";
   if ("children" in node) return node.children.map(headingText).join("");
   return "";

@@ -45,6 +45,11 @@ export function remoteOpenRouterModels(
   }));
 }
 
+/** A model of a remote tool; it always names the runner route it runs on. */
+type RoutedModel = PageAgentModel & {
+  readonly runnerRoute: NonNullable<PageAgentModel["runnerRoute"]>;
+};
+
 type RemoteModel = NonNullable<ToolInventory["models"]>[number];
 
 // The runner reports OpenCode's statements as they are; the global filter decides here, as for local catalogs.
@@ -75,19 +80,15 @@ function isListedRemoteModel(model: RemoteModel): boolean {
 function remoteOpenCodeModels(
   target: AgentPlanRemoteTarget,
   tool: ToolInventory,
-): PageAgentModel[] {
+  revision: string,
+): RoutedModel[] {
   if (tool.acp === undefined || tool.acp.status === "incompatible") return [];
   return (tool.models ?? []).filter(isListedRemoteModel).map((model) => ({
-    id: JSON.stringify([
-      target.workspaceId,
-      tool.tool,
-      tool.catalogRevision,
-      model.id,
-    ]),
+    id: JSON.stringify([target.workspaceId, tool.tool, revision, model.id]),
     runnerRoute: {
       connectionId: target.connectionId,
       workspaceId: target.workspaceId,
-      catalogRevision: tool.catalogRevision ?? "",
+      catalogRevision: revision,
       tool: "opencode",
     },
     model: model.id,
@@ -111,12 +112,14 @@ export function remoteCliModels(
   target: AgentPlanRemoteTarget,
   tools: readonly ToolInventory[],
   hasOpenCodeAccess = false,
-): readonly PageAgentModel[] {
-  return tools.flatMap((tool): PageAgentModel[] => {
-    if (tool.authentication !== "authenticated" || !tool.catalogRevision)
-      return [];
+): readonly RoutedModel[] {
+  return tools.flatMap((tool): RoutedModel[] => {
+    const revision = tool.catalogRevision;
+    if (tool.authentication !== "authenticated" || !revision) return [];
     if (tool.tool === "opencode")
-      return hasOpenCodeAccess ? remoteOpenCodeModels(target, tool) : [];
+      return hasOpenCodeAccess
+        ? remoteOpenCodeModels(target, tool, revision)
+        : [];
     if (tool.tool === "antigravity" && tool.acp?.status !== "verified")
       return [];
     const provider = RUNNER_TOOL_PROVIDERS[tool.tool];
@@ -124,16 +127,11 @@ export function remoteCliModels(
       // An older runner reports a Claude row by its family only; the ID it resolves to names the version.
       const modelName = describeClaudeModel(model.id, model.name);
       return {
-        id: JSON.stringify([
-          target.workspaceId,
-          tool.tool,
-          tool.catalogRevision,
-          model.id,
-        ]),
+        id: JSON.stringify([target.workspaceId, tool.tool, revision, model.id]),
         runnerRoute: {
           connectionId: target.connectionId,
           workspaceId: target.workspaceId,
-          catalogRevision: tool.catalogRevision ?? "",
+          catalogRevision: revision,
           tool: tool.tool,
         },
         model: model.id,
@@ -165,9 +163,7 @@ export function remoteAccountModels(
       id: JSON.stringify([account.id, model.id]),
       name: `${account.id} / ${model.name}`.slice(0, 200),
       connectionName: `${account.id} / ${model.connectionName}`,
-      ...(model.runnerRoute
-        ? { runnerRoute: { ...model.runnerRoute, accountId: account.id } }
-        : {}),
+      runnerRoute: { ...model.runnerRoute, accountId: account.id },
     })),
   );
 }

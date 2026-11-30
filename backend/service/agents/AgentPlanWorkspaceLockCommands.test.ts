@@ -8,6 +8,10 @@ import {
   readWorkspaceLockRelease,
 } from "./AgentPlanWorkspaceLockCommands";
 import { planControl } from "./AgentPlanControl";
+import {
+  fingerprintOperation,
+  StoredOperationFound,
+} from "./AgentOperationRecorder";
 
 import type { DatabaseTransaction } from "@/backend/database/Database";
 import type { StoredAgentOperation } from "@/backend/database/repositories/agents/AgentOperationKeyRepository";
@@ -161,4 +165,34 @@ it.each([
   { planId: "plan", runId: "run" },
 ])("rejects incomplete or invented process-end assertions", (fields) => {
   expect(() => readWorkspaceLockRelease(fields)).toThrow();
+});
+
+it("answers with the stored result when the decision committed meanwhile", async () => {
+  const { commands, release } = fixture();
+  release.mockRejectedValueOnce(
+    new StoredOperationFound({
+      operation: "plans.workspace_locks.release",
+      fingerprint: fingerprintOperation(readWorkspaceLockRelease(input)),
+      resultJson: JSON.stringify({
+        planId: "plan",
+        revision: 1,
+        releasedRunId: "older-run",
+      }),
+    }),
+  );
+  expect((await commands.write("owner", input)).releasedRunId).toBe(
+    "older-run",
+  );
+});
+
+it("refuses the outcome when ownership changed during the release", async () => {
+  const { commands, release, setOwner } = fixture();
+  const original = release.getMockImplementation();
+  release.mockImplementationOnce(async (userId, runId, options) => {
+    setOwner("new-owner");
+    await original?.(userId, runId, options);
+  });
+  await expect(commands.write("owner", input)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
 });

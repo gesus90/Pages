@@ -56,11 +56,12 @@ async function loadPlanContext(
     withPlanReadOrigin("plan_catalog", () => service.summaries(userId)),
     withPlanReadOrigin("workspace_catalog", () => service.workspaces(userId)),
   ]);
+  const { planId } = selection;
   const selected =
-    selection.planId === null
+    planId === null
       ? null
       : await withPlanReadOrigin("selected_plan", () =>
-          service.detailedView(userId, selection.planId ?? ""),
+          service.detailedView(userId, planId),
         );
   const workspaceId = selected?.workspaceId ?? selection.workspaceId;
   const workspace = workspaces.find((entry) => entry.id === workspaceId);

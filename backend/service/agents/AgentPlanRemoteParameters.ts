@@ -37,7 +37,11 @@ import type {
 } from "@/definition/AgentTicketParameter";
 import type { AgentPlanIssue } from "@/definition/AgentPlanGraph";
 import type { AgentTicketParameterService } from "./AgentTicketParameterService";
-import type { AgentTicketAssetService } from "./AgentTicketAssetService";
+import type {
+  AgentTicketAssetBytes,
+  AgentTicketAssetService,
+  AgentTicketAssetStream,
+} from "./AgentTicketAssetService";
 import type { AgentContentAccess } from "./AgentContentAccess";
 import type { AgentPlanRemoteTargets } from "./AgentPlanRemoteTargets";
 import type { AgentPlanTaskSnapshot } from "./AgentPlanBindings";
@@ -100,6 +104,27 @@ interface RemoteParameterDependencies {
   readonly users: Pick<UserService, "getById">;
   readonly targets: AgentPlanRemoteTargets;
   readonly snapshots?: AgentTicketAssetSnapshots;
+}
+
+/** The bytes of a file are the ones pinned at the start, by digest and size. */
+function requirePinnedFile(
+  file: AgentTicketAssetBytes | AgentTicketAssetStream,
+  asset: RemoteParameterAsset,
+): {
+  readonly bytes: Buffer;
+  readonly content: AgentTicketAssetContent["content"];
+} {
+  if (
+    !("bytes" in file) ||
+    file.original.digest !== asset.file.digest ||
+    file.bytes.length !== asset.file.size
+  )
+    throw new AgentAssetError(
+      "parameter_ticket_changed",
+      asset.reference,
+      asset.file.name,
+    );
+  return { bytes: file.bytes, content: file.content };
 }
 
 /** Resolves remote references with the local content/file policies and no local workspace paths. */
@@ -254,17 +279,7 @@ export class AgentPlanRemoteParameters {
             asset.reference,
           )
         : await this.dependencies.assets.read(actor, asset.reference);
-    if (
-      !("bytes" in file) ||
-      file.original.digest !== asset.file.digest ||
-      file.bytes.length !== asset.file.size
-    )
-      throw new AgentAssetError(
-        "parameter_ticket_changed",
-        asset.reference,
-        asset.file.name,
-      );
-    return { bytes: file.bytes, content: file.content };
+    return requirePinnedFile(file, asset);
   }
 
   /**

@@ -205,7 +205,10 @@ export type McpTicketTemplateUpdateRequest = z.infer<
 export type McpTicketSearchRequest = z.infer<typeof searchSchema>;
 
 /** Parses untrusted input or rejects it with `invalid_request`. */
-function parse<Output>(schema: z.ZodType<Output>, input: unknown): Output {
+function parse<Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+): z.output<Schema> {
   const result = schema.safeParse(input);
   if (!result.success) throw new McpTicketError("invalid_request");
   return result.data;

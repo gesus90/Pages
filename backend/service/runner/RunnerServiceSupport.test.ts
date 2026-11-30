@@ -8,6 +8,7 @@ import {
   matches,
   queuedRunnerJob,
   readRunnerAvailability,
+  readRunnerPlanProgress,
   readRunnerProgress,
   repeatedRunnerJob,
 } from "./RunnerServiceSupport";
@@ -373,5 +374,53 @@ describe("readRunnerAvailability", () => {
       "remoteCatalogStale",
     );
     await expect(availability({})).resolves.toBe("remoteCatalogStale");
+  });
+});
+
+describe("readRunnerPlanProgress", () => {
+  const runId = binding().runId;
+  const attemptId = binding().attemptId;
+  const attempts = [{ connectionId: "c", attemptId }];
+
+  function store(overrides: Partial<RunnerStore>): RunnerStore {
+    return overrides as unknown as RunnerStore;
+  }
+
+  it("reads each attempt singly without batch support and skips duplicates", async () => {
+    const live = job({ plan: binding() });
+    const find = vi.fn(async () => record([live]));
+    const repository = store({ find });
+    const missing = [
+      ...attempts,
+      ...attempts,
+      { connectionId: "c", attemptId: "other" },
+    ];
+
+    const jobs = await readRunnerPlanProgress(repository, runId, missing);
+
+    expect([...jobs.keys()]).toEqual([`c:${attemptId}`]);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the first wanted row of a batch read", async () => {
+    const first = job({ plan: binding() });
+    const second = job({ plan: binding(), status: "running" });
+    const unplanned = job({});
+    const unwanted = job({ plan: binding({ attemptId: "x" }) });
+    const planAttempts = vi.fn(async () => [
+      { connectionId: "c", job: unplanned, isArchived: false },
+      { connectionId: "c", job: unwanted, isArchived: false },
+      { connectionId: "c", job: first, isArchived: false },
+      { connectionId: "c", job: second, isArchived: false },
+    ]);
+
+    const jobs = await readRunnerPlanProgress(
+      store({ planAttempts }),
+      runId,
+      attempts,
+    );
+
+    expect(jobs.get(`c:${attemptId}`)).toBe(first);
+    expect(jobs.size).toBe(1);
   });
 });

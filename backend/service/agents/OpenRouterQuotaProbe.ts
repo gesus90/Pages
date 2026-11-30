@@ -60,8 +60,10 @@ function refreshReading<Reading>(
   const request = read(cache.latest.get(revision)).then((reading) => {
     cache.latest.delete(revision);
     if (cache.latest.size >= MAX_CACHED_REVISIONS) {
-      const oldest = cache.latest.keys().next().value;
-      if (oldest !== undefined) cache.latest.delete(oldest);
+      for (const oldest of cache.latest.keys()) {
+        cache.latest.delete(oldest);
+        break;
+      }
     }
     cache.latest.set(revision, reading);
     return reading;

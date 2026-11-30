@@ -262,11 +262,11 @@ export class AgentPlanStepReportService {
       ]);
     const problems = [
       ...identifierProblems(report, assessed?.contract ?? terms.contract),
-      ...(report.status === "done"
-        ? (assessed?.acceptance.issues ?? [])
+      ...(report.status === "done" && assessed
+        ? assessed.acceptance.issues
             .filter((issue) => !OUTSIDE_AGENT_ISSUE.test(issue))
             .map((issue) => {
-              const todo = assessed?.contract.todos.find((entry) =>
+              const todo = assessed.contract.todos.find((entry) =>
                 issue.endsWith(`:${entry.id}`),
               );
               return `${describePlanIssue(issue)}${todo ? `: ${todo.text}` : ""}`;

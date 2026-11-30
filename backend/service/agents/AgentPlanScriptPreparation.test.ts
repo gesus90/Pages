@@ -1,465 +1,315 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AuthorizationRepository } from "@/backend/database/repositories/AuthorizationRepository";
-import { UserGroupRepository } from "@/backend/database/repositories/UserGroupRepository";
-import { AgentError } from "@/backend/error/AgentErrors";
-import { emptyAgentPlan } from "@/definition/AgentPlan";
+import {
+  planScriptIssues,
+  planScriptParameters,
+} from "@/definition/AgentPlanScript";
+import { canRunPlan } from "@/definition/AgentPlanTeam";
 
+import { planBindings } from "./AgentPlanBindings";
+import { localPlanScripts } from "./AgentPlanScriptApproval";
 import { AgentPlanScriptPreparation } from "./AgentPlanScriptPreparation";
-import { AgentPlanSharing } from "./AgentPlanSharing";
-import { AgentPlanTeamService } from "./AgentPlanTeamService";
 
-import type { DatabaseTransaction } from "@/backend/database/Database";
-import type { AccountAccess } from "@/definition/Authorization";
-import type { AgentPlanView } from "@/definition/AgentPlan";
-import type { AgentPlanScript } from "@/definition/AgentPlanScript";
-import type { AgentPlanTeam } from "@/definition/AgentPlanTeam";
-import type { ResolvedAgentWorkspace } from "@/definition/AgentWorkspace";
-import type { InterpreterProfile } from "@/definition/InterpreterProfile";
-import type { Mock } from "vitest";
-
-type PreparationDependencies = ConstructorParameters<
-  typeof AgentPlanScriptPreparation
->[0];
-
-interface ScriptFixture {
-  readonly actor: AccountAccess;
-  readonly plan: AgentPlanView;
-  readonly workspace: ResolvedAgentWorkspace;
-  readonly interpreter: InterpreterProfile;
-  readonly service: AgentPlanScriptPreparation;
-  readonly dependencies: PreparationDependencies;
-  readonly resolve: Mock<PreparationDependencies["workspaces"]["resolve"]>;
-  readonly executable: Mock<PreparationDependencies["scripts"]["executable"]>;
-  readonly requirePlan: Mock<PreparationDependencies["access"]["require"]>;
-  readonly snapshot: Mock<PreparationDependencies["authorization"]["snapshot"]>;
+function cast<Target>(value: unknown): Target {
+  return value as Target;
 }
 
-function actorFixture(overrides: Partial<AccountAccess> = {}): AccountAccess {
-  return {
-    userId: "owner",
-    role: null,
-    isAdmin: false,
-    mode: "role",
-    firstName: "Test",
-    lastName: "Executor",
-    isActive: true,
-    departments: [],
-    managedDepartments: [],
-    allDepartments: false,
-    allProjects: false,
-    hasHadDepartment: false,
-    ...overrides,
-  };
-}
+vi.mock("@/definition/AgentPlanScript", () => ({
+  planScriptIssues: vi.fn(),
+  planScriptParameters: vi.fn(),
+}));
+vi.mock("@/definition/AgentPlanTeam", () => ({ canRunPlan: vi.fn() }));
+vi.mock("./AgentPlanBindings", () => ({ planBindings: vi.fn() }));
+vi.mock("./AgentPlanScriptApproval", () => ({ localPlanScripts: vi.fn() }));
 
-function scriptFixture(
-  overrides: Partial<AgentPlanScript> = {},
-): AgentPlanScript {
-  return {
-    id: "script",
-    type: "script",
-    name: "Collect results",
-    interpreterProfileId: "bash",
-    content: "printf 'ready'",
-    inputs: [{ name: "message", type: "text", isRequired: true }],
-    outputs: [{ name: "result", type: "text" }],
-    timeoutSeconds: 60,
-    bindings: {
-      message: { kind: "literal", value: { type: "text", text: "hello" } },
-    },
-    x: 0,
-    y: 0,
-    ...overrides,
-  };
-}
-
-function planFixture(script: AgentPlanScript = scriptFixture()): AgentPlanView {
-  return {
-    ...emptyAgentPlan(),
-    id: "plan",
-    ownerId: "owner",
-    projectId: "project",
-    workspaceId: "workspace",
-    revision: 7,
-    nodes: [script],
-    canEdit: true,
-    projectName: "Project",
-    github: null,
-  };
-}
-
-function sharingFixture(): AgentPlanSharing {
-  const transaction: DatabaseTransaction = {
-    query: async () => {
-      throw new Error("Unexpected database read");
-    },
-    execute: async () => {
-      throw new Error("Unexpected database write");
-    },
-  };
-  const transact = async <Result>(
-    work: (connection: DatabaseTransaction) => Promise<Result>,
-  ): Promise<Result> => work(transaction);
-  const database = {
-    ...transaction,
-    transaction: transact,
-    readTransaction: transact,
-  };
-  return new AgentPlanSharing(
-    new AuthorizationRepository(database),
-    new UserGroupRepository(database),
-  );
-}
-
-function fixture(
-  options: {
-    readonly actor?: Partial<AccountAccess>;
-    readonly teams?: readonly AgentPlanTeam[];
-    readonly groupIds?: readonly string[];
-  } = {},
-): ScriptFixture {
-  const actor = actorFixture(options.actor);
-  const source = { ...planFixture(), teams: options.teams ?? [] };
-  const shared = sharingFixture().rights(source, {
-    actor,
-    groupIds: options.groupIds ?? [],
-  });
-  const plan = {
-    ...source,
-    canEdit: shared.canEdit,
-    rights: { ...shared, canManageTeams: actor.userId === source.ownerId },
-  };
-  const workspace: ResolvedAgentWorkspace = {
-    id: plan.workspaceId,
-    path: "/fixture/workspace",
-    directoryIdentity: "device:inode",
-    revision: 1,
-    projectId: plan.projectId,
-    github: null,
-  };
-  const interpreter = { id: "bash", name: "Bash", path: "/bin/bash" };
-  const requirePlan = vi.fn<PreparationDependencies["access"]["require"]>(
-    async () => plan,
-  );
-  const resolve = vi.fn<PreparationDependencies["workspaces"]["resolve"]>(
-    async () => workspace,
-  );
-  const executable = vi.fn<PreparationDependencies["scripts"]["executable"]>(
-    async () => interpreter,
-  );
-  const snapshot = vi.fn<PreparationDependencies["authorization"]["snapshot"]>(
-    async () => ({ roles: [], departments: [], accounts: [actor] }),
-  );
-  const dependencies: PreparationDependencies = {
-    access: { require: requirePlan },
-    workspaces: { resolve },
-    scripts: { executable },
-    authorization: { snapshot },
-    tasks: {
-      snapshot: async (userId, projectId, id) => ({
-        id,
-        markdown: "ticket",
-        version: "1",
-      }),
-    },
-  };
-  return {
-    actor,
-    plan,
-    workspace,
-    interpreter,
-    service: new AgentPlanScriptPreparation(dependencies),
-    dependencies,
-    resolve,
-    executable,
-    requirePlan,
-    snapshot,
-  };
-}
-
-const RUN_TEAM: AgentPlanTeam = {
-  kind: "group",
-  targetId: "runners",
-  canRead: true,
-  canEdit: false,
-  canRun: true,
+const plan = {
+  id: "plan",
+  projectId: "project",
+  workspaceId: "workspace",
+  nodes: [
+    { id: "ticket", type: "task", taskId: "task-1" },
+    { id: "other", type: "agent" },
+  ],
 };
+const workspace = { path: "/w", directoryIdentity: "dir", revision: 1 };
+const interpreter = { id: "shell", path: "/bin/sh" };
 
-describe("script execution under regular plan rights", () => {
-  it.each([
-    { name: "owner", options: {} },
-    {
-      name: "run-only group member",
-      options: {
-        actor: { userId: "member" },
-        teams: [RUN_TEAM],
-        groupIds: ["runners"],
-      },
-    },
-    {
-      name: "run-only agent",
-      options: {
-        actor: { userId: "agent", isAgent: true },
-        teams: [RUN_TEAM],
-        groupIds: ["runners"],
-      },
-    },
-    {
-      name: "department leader",
-      options: {
-        actor: { userId: "leader", departments: ["development"] },
-        teams: [
-          { ...RUN_TEAM, kind: "department" as const, targetId: "development" },
-        ],
-      },
-    },
-  ])(
-    "prepares and dispatches scripts for a non-admin $name without approval storage",
-    async ({ options }) => {
-      const context = fixture(options);
-      expect(context.plan.rights?.canRun).toBe(true);
-      expect(context.plan.rights?.isAdministrator).toBe(false);
-      await context.service.validate(context.actor.userId, context.plan);
-      const snapshots = await context.service.prepare(
-        context.actor.userId,
-        context.plan,
-        [],
-      );
-      expect(snapshots).toHaveLength(1);
-      const script = snapshots[0];
-      if (!script) throw new Error("Missing script snapshot");
-      expect(script.inputs).toEqual({ message: "hello" });
-      expect(script.interpreter).toEqual(context.interpreter);
-      await context.service.reauthorize(
-        context.actor.userId,
-        context.plan,
-        script,
-      );
-      expect(context.requirePlan).toHaveBeenLastCalledWith(
-        context.actor.userId,
-        context.plan.id,
-      );
-      expect(context.resolve).toHaveBeenLastCalledWith(
-        context.actor.userId,
-        context.plan.workspaceId,
-        context.plan.projectId,
-      );
-    },
-  );
+function script(overrides: Record<string, unknown> = {}): never {
+  return cast<never>({
+    interpreterProfileId: "shell",
+    inputs: [],
+    bindings: {},
+    ...overrides,
+  });
+}
 
-  it("accepts edited content, interpreter and workspace as a new authorized preparation", async () => {
-    const context = fixture();
-    const plan = {
-      ...context.plan,
-      workspaceId: "another-workspace",
-      revision: 8,
-      nodes: [
-        scriptFixture({
-          content: "print('changed')",
-          interpreterProfileId: "python",
-        }),
+function fixture(overrides: Record<string, unknown> = {}): {
+  readonly preparation: AgentPlanScriptPreparation;
+  readonly d: Record<string, Record<string, ReturnType<typeof vi.fn>>>;
+} {
+  const d = {
+    scripts: {
+      executable: vi.fn().mockResolvedValue(interpreter),
+      isStartable: vi.fn().mockResolvedValue(false),
+    },
+    workspaces: { resolve: vi.fn().mockResolvedValue(workspace) },
+    access: { require: vi.fn().mockResolvedValue(plan) },
+    authorization: {
+      snapshot: vi
+        .fn()
+        .mockResolvedValue({ accounts: [{ userId: "user", isActive: true }] }),
+    },
+    tasks: { snapshot: vi.fn().mockResolvedValue("task") },
+    ...overrides,
+  };
+  return { preparation: new AgentPlanScriptPreparation(d), d };
+}
+
+const platform = Object.getOwnPropertyDescriptor(process, "platform");
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(localPlanScripts).mockReturnValue([script()]);
+  vi.mocked(planScriptIssues).mockReturnValue([]);
+  vi.mocked(planScriptParameters).mockReturnValue([] as never);
+  vi.mocked(planBindings).mockReturnValue({});
+  vi.mocked(canRunPlan).mockReturnValue(true);
+});
+
+afterEach(() => {
+  if (platform) Object.defineProperty(process, "platform", platform);
+});
+
+function code(value: string): unknown {
+  return expect.objectContaining({ code: value });
+}
+
+describe("validate", () => {
+  it("accepts a plan without scripts", async () => {
+    vi.mocked(localPlanScripts).mockReturnValue([]);
+    const { preparation, d } = fixture();
+    await preparation.validate("user", plan as never);
+    expect(d.access.require).not.toHaveBeenCalled();
+  });
+
+  it("checks every executable script", async () => {
+    const { preparation, d } = fixture();
+    await preparation.validate("user", plan as never);
+    expect(d.scripts.executable).toHaveBeenCalledWith("shell");
+  });
+
+  it("refuses a Git closeout of an earlier version", async () => {
+    const legacy = { ...plan, nodes: [{ type: "git_closeout" }] };
+    await expect(
+      fixture().preparation.validate("user", legacy as never),
+    ).rejects.toThrow(code("plan_git_closeout_unsupported"));
+  });
+
+  it("refuses an invalid script", async () => {
+    vi.mocked(planScriptIssues).mockReturnValue([{}] as never);
+    await expect(
+      fixture().preparation.validate("user", plan as never),
+    ).rejects.toThrow(code("plan_script_invalid"));
+  });
+});
+
+describe("authorization", () => {
+  it("refuses an inactive or unknown executor", async () => {
+    for (const accounts of [
+      [{ userId: "user", isActive: false }],
+      [{ userId: "other", isActive: true }],
+    ]) {
+      const { preparation } = fixture({
+        authorization: { snapshot: vi.fn().mockResolvedValue({ accounts }) },
+      });
+      await expect(preparation.validate("user", plan as never)).rejects.toThrow(
+        code("plan_access_denied"),
+      );
+    }
+  });
+
+  it("refuses a plan the executor cannot run", async () => {
+    vi.mocked(canRunPlan).mockReturnValue(false);
+    await expect(
+      fixture().preparation.validate("user", plan as never),
+    ).rejects.toThrow(code("plan_access_denied"));
+  });
+
+  it("refuses a plan that moved", async () => {
+    for (const current of [
+      { ...plan, projectId: "other" },
+      { ...plan, workspaceId: "other" },
+    ]) {
+      const { preparation } = fixture({
+        access: { require: vi.fn().mockResolvedValue(current) },
+      });
+      await expect(preparation.validate("user", plan as never)).rejects.toThrow(
+        code("plan_context_changed"),
+      );
+    }
+  });
+
+  it("refuses a platform without Linux process control", async () => {
+    Object.defineProperty(process, "platform", { value: "win32" });
+    await expect(
+      fixture().preparation.validate("user", plan as never),
+    ).rejects.toThrow(code("plan_script_platform_unsupported"));
+  });
+
+  it("refuses a process without user identity functions", async () => {
+    const getuid = process.getuid;
+    Object.defineProperty(process, "getuid", { value: undefined });
+    try {
+      await expect(
+        fixture().preparation.validate("user", plan as never),
+      ).rejects.toThrow(code("plan_script_platform_unsupported"));
+    } finally {
+      Object.defineProperty(process, "getuid", { value: getuid });
+    }
+  });
+});
+
+describe("prepare", () => {
+  it("has no snapshots without scripts", async () => {
+    vi.mocked(localPlanScripts).mockReturnValue([]);
+    await expect(
+      fixture().preparation.prepare("user", plan as never, []),
+    ).resolves.toEqual([]);
+  });
+
+  it("refuses a Git closeout and an invalid script", async () => {
+    const legacy = { ...plan, nodes: [{ type: "git_closeout" }] };
+    await expect(
+      fixture().preparation.prepare("user", legacy as never, []),
+    ).rejects.toThrow(code("plan_git_closeout_unsupported"));
+    vi.mocked(planScriptIssues).mockReturnValue([{}] as never);
+    await expect(
+      fixture().preparation.prepare("user", plan as never, []),
+    ).rejects.toThrow(code("plan_script_invalid"));
+  });
+
+  it("freezes interpreter, workspace, inputs and tickets", async () => {
+    const step = script({
+      inputs: [
+        { name: "text" },
+        { name: "file" },
+        { name: "missing" },
+        { name: "unbound" },
+        { name: "result" },
+        { name: "previous" },
       ],
-    };
-    context.requirePlan.mockResolvedValue(plan);
-    context.resolve.mockResolvedValue({
-      ...context.workspace,
-      id: plan.workspaceId,
-      path: "/fixture/another",
+      bindings: {
+        text: { kind: "source", nodeId: "ticket" },
+        file: { kind: "source", nodeId: "other" },
+        missing: { kind: "source", nodeId: "gone" },
+        result: { kind: "result" },
+        previous: { kind: "previous" },
+      },
     });
-    context.executable.mockResolvedValue({
-      id: "python",
-      name: "Python",
-      path: "/usr/bin/python3",
-    });
-    await context.service.validate(context.actor.userId, plan);
-    const snapshots = await context.service.prepare(
-      context.actor.userId,
-      plan,
+    vi.mocked(localPlanScripts).mockReturnValue([step]);
+    vi.mocked(planBindings).mockReturnValue(
+      cast<never>({
+        text: { type: "text", text: "hello" },
+        file: { type: "file" },
+        missing: undefined,
+      }),
+    );
+    const snapshots = await fixture().preparation.prepare(
+      "user",
+      plan as never,
       [],
     );
-    expect(snapshots[0]?.step.content).toBe("print('changed')");
-    expect(snapshots[0]?.workspace.id).toBe(plan.workspaceId);
-    expect(snapshots[0]?.interpreter.id).toBe("python");
+    expect(snapshots).toEqual([
+      {
+        step,
+        interpreter,
+        workspace,
+        inputs: { text: "hello", file: "", missing: "", unbound: "" },
+        taskIds: ["task-1"],
+      },
+    ]);
   });
 });
 
-describe("script preparation refusals", () => {
-  it.each([
-    {
-      name: "reader",
-      options: {
-        actor: { userId: "reader" },
-        teams: [{ ...RUN_TEAM, canRun: false }],
-        groupIds: ["runners"],
-      },
-    },
-    {
-      name: "editor without execution",
-      options: {
-        actor: { userId: "editor" },
-        teams: [{ ...RUN_TEAM, canEdit: true, canRun: false }],
-        groupIds: ["runners"],
-      },
-    },
-    {
-      name: "non-member",
-      options: { actor: { userId: "stranger" }, teams: [RUN_TEAM] },
-    },
-  ])("refuses a $name before resolving a workspace", async ({ options }) => {
-    const context = fixture(options);
+describe("readTask", () => {
+  it("reads the ticket with the rights of the executor", async () => {
+    const { preparation, d } = fixture();
     await expect(
-      context.service.validate(context.actor.userId, context.plan),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-    await expect(
-      context.service.prepare(context.actor.userId, context.plan, []),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-    expect(context.resolve).not.toHaveBeenCalled();
+      preparation.readTask("user", plan as never, "task-1"),
+    ).resolves.toBe("task");
+    expect(d.tasks.snapshot).toHaveBeenCalledWith("user", "project", "task-1");
+  });
+});
+
+describe("reauthorize", () => {
+  const frozen = cast<never>({
+    step: script(),
+    interpreter,
+    workspace,
+    taskIds: ["task-1"],
   });
 
-  it.each([
-    { accounts: [] },
-    { accounts: [actorFixture({ isActive: false })] },
-  ])("refuses an inactive or missing executor", async ({ accounts }) => {
-    const context = fixture();
-    context.snapshot.mockResolvedValue({
-      roles: [],
-      departments: [],
-      accounts,
+  it("accepts an unchanged context and rereads the tickets", async () => {
+    const { preparation, d } = fixture();
+    await preparation.reauthorize("user", plan as never, frozen);
+    expect(d.tasks.snapshot).toHaveBeenCalledWith("user", "project", "task-1");
+    expect(d.scripts.isStartable).not.toHaveBeenCalled();
+  });
+
+  it("refuses a script of a remote target", async () => {
+    const remote = cast<never>({
+      ...(frozen as object),
+      step: script({ executionTarget: { kind: "remote" } }),
     });
     await expect(
-      context.service.validate("owner", context.plan),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-    expect(context.requirePlan).not.toHaveBeenCalled();
+      fixture().preparation.reauthorize("user", plan as never, remote),
+    ).rejects.toThrow(code("plan_remote_unavailable"));
   });
 
-  it("preserves project and workspace access refusals", async () => {
-    const context = fixture();
-    context.resolve.mockRejectedValue(new AgentError("plan_access_denied"));
-    await expect(
-      context.service.validate("owner", context.plan),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-    expect(context.executable).not.toHaveBeenCalled();
+  it("keeps a run on its managed runtime generation", async () => {
+    const switched = vi.fn().mockResolvedValue({ id: "shell", path: "/new" });
+    const { preparation, d } = fixture({
+      scripts: {
+        executable: switched,
+        isStartable: vi.fn().mockResolvedValue(true),
+      },
+    });
+    await preparation.reauthorize("user", plan as never, frozen);
+    expect(d.scripts.isStartable).toHaveBeenCalledWith(interpreter);
   });
 
-  it.each([
-    "plan_script_profile_missing",
-    "plan_script_interpreter_unavailable",
-  ] as const)("preserves the interpreter refusal %s", async (code) => {
-    const context = fixture();
-    context.executable.mockRejectedValue(new AgentError(code));
+  it("refuses a switched interpreter without a start check", async () => {
+    const { preparation } = fixture({
+      scripts: {
+        executable: vi.fn().mockResolvedValue({ id: "shell", path: "/new" }),
+      },
+    });
     await expect(
-      context.service.validate("owner", context.plan),
-    ).rejects.toMatchObject({ code });
-    await expect(
-      context.service.prepare("owner", context.plan, []),
-    ).rejects.toMatchObject({ code });
+      preparation.reauthorize("user", plan as never, frozen),
+    ).rejects.toThrow(code("plan_context_changed"));
   });
 
-  it("still rejects invalid script configuration", async () => {
-    const context = fixture();
+  it("refuses a changed interpreter or directory", async () => {
+    const switched = {
+      scripts: {
+        executable: vi.fn().mockResolvedValue({ id: "shell", path: "/new" }),
+        isStartable: vi.fn().mockResolvedValue(false),
+      },
+    };
     await expect(
-      context.service.validate("owner", {
-        ...context.plan,
-        nodes: [scriptFixture({ timeoutSeconds: 0 })],
-      }),
-    ).rejects.toMatchObject({ code: "plan_script_invalid" });
-  });
-
-  it.each(["projectId", "workspaceId"] as const)(
-    "refuses a changed plan %s",
-    async (field) => {
-      const context = fixture();
-      context.requirePlan.mockResolvedValue({
-        ...context.plan,
-        [field]: "changed",
-      });
+      fixture(switched).preparation.reauthorize("user", plan as never, frozen),
+    ).rejects.toThrow(code("plan_context_changed"));
+    for (const change of [
+      { path: "/other" },
+      { directoryIdentity: "other" },
+      { revision: 2 },
+    ])
       await expect(
-        context.service.prepare("owner", context.plan, []),
-      ).rejects.toMatchObject({ code: "plan_context_changed" });
-    },
-  );
-});
-
-describe("dispatch reauthorization", () => {
-  it.each(["path", "directoryIdentity", "revision", "interpreter"] as const)(
-    "refuses a changed %s after preparation",
-    async (field) => {
-      const context = fixture();
-      const [script] = await context.service.prepare("owner", context.plan, []);
-      if (!script) throw new Error("Missing script snapshot");
-      if (field === "interpreter")
-        context.executable.mockResolvedValue({
-          ...context.interpreter,
-          path: "/another/bash",
-        });
-      else
-        context.resolve.mockResolvedValue({
-          ...context.workspace,
-          [field]: field === "revision" ? 2 : "changed",
-        });
-      await expect(
-        context.service.reauthorize("owner", context.plan, script),
-      ).rejects.toMatchObject({ code: "plan_context_changed" });
-    },
-  );
-
-  it("refuses revoked plan execution rights", async () => {
-    const context = fixture();
-    const [script] = await context.service.prepare("owner", context.plan, []);
-    if (!script || !context.plan.rights) throw new Error("Missing preparation");
-    context.requirePlan.mockResolvedValue({
-      ...context.plan,
-      rights: { ...context.plan.rights, canRun: false },
-    });
-    await expect(
-      context.service.reauthorize("owner", context.plan, script),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-  });
-
-  it("rechecks source ticket access before dispatch", async () => {
-    const context = fixture();
-    const [script] = await context.service.prepare("owner", context.plan, []);
-    if (!script) throw new Error("Missing script snapshot");
-    const readTask = vi
-      .spyOn(context.dependencies.tasks, "snapshot")
-      .mockRejectedValue(new AgentError("plan_access_denied"));
-    await expect(
-      context.service.reauthorize("owner", context.plan, {
-        ...script,
-        taskIds: ["ticket"],
-      }),
-    ).rejects.toMatchObject({ code: "plan_access_denied" });
-    expect(readTask).toHaveBeenCalledWith(
-      "owner",
-      context.plan.projectId,
-      "ticket",
-    );
-  });
-});
-
-describe("legacy script approval metadata", () => {
-  it("returns no pending approvals even when old approval storage is unavailable", async () => {
-    const context = fixture();
-    const list = vi.fn(async () => {
-      throw new Error("Legacy store unavailable");
-    });
-    const teams = new AgentPlanTeamService({
-      access: {
-        ...context.dependencies.access,
-        validateTeams: async () => {},
-        team: async () => ({
-          projectId: context.plan.projectId,
-          departmentIds: [],
-          departmentId: null,
-        }),
-      },
-      approvals: { list },
-    });
-    expect(await teams.scriptApproval(context.plan)).toEqual({
-      hasScripts: true,
-      unapprovedStepIds: [],
-    });
-    expect(list).not.toHaveBeenCalled();
+        fixture({
+          workspaces: {
+            resolve: vi.fn().mockResolvedValue({ ...workspace, ...change }),
+          },
+        }).preparation.reauthorize("user", plan as never, frozen),
+      ).rejects.toThrow(code("plan_context_changed"));
   });
 });

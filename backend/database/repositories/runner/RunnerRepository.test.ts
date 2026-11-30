@@ -153,3 +153,30 @@ it("wakes the cleanup of a reconnected runner and removes a runner", async () =>
   expect(execute.mock.calls[0]?.[1]).toEqual({ connection_id: "c1" });
   expect(execute.mock.calls[1]?.[1]).toEqual({ connection_id: "c1" });
 });
+
+it("reads no attempts without connections or attempt ids", async () => {
+  const { repository, database } = repositoryOf();
+
+  expect(await repository.planAttempts("r1", [], ["a1"])).toEqual([]);
+  expect(await repository.planAttempts("r1", ["c1"], [])).toEqual([]);
+  expect(database.query).not.toHaveBeenCalled();
+});
+
+it("reads live and archived attempts with their source", async () => {
+  const { repository, database } = repositoryOf([
+    ["c1", JSON.stringify(JOB), 0, 1],
+    ["c2", JSON.stringify(JOB), 1, 0],
+  ]);
+
+  expect(
+    await repository.planAttempts("r1", ["c1", "c2"], ["a1", "a2"]),
+  ).toEqual([
+    { connectionId: "c1", job: JOB, isArchived: false },
+    { connectionId: "c2", job: JOB, isArchived: true },
+  ]);
+  expect(database.query).toHaveBeenCalledWith(expect.any(String), {
+    run_id: "r1",
+    connection_ids: "c1,c2",
+    attempt_ids: "a1,a2",
+  });
+});

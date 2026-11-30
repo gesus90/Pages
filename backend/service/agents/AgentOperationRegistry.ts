@@ -5,7 +5,7 @@ type OperationKind = "check" | "login" | "write";
 /** Shares one operation lock across checks, login, logout and connection mutations. */
 export class AgentOperationRegistry {
   private readonly operations = new Map<string, OperationKind>();
-  private readonly executions = new Map<string, number>();
+  private readonly executions = new Map<string, Set<symbol>>();
 
   /** Acquires synchronously so competing requests cannot pass an asynchronous preflight. */
   public acquire(id: string, kind: OperationKind): () => void {
@@ -27,14 +27,13 @@ export class AgentOperationRegistry {
       throw new AgentError(
         current === "login" ? "login_in_progress" : "check_in_progress",
       );
-    this.executions.set(id, (this.executions.get(id) ?? 0) + 1);
-    let isReleased = false;
+    const token = Symbol(id);
+    const running = this.executions.get(id) ?? new Set<symbol>();
+    running.add(token);
+    this.executions.set(id, running);
     return () => {
-      if (isReleased) return;
-      isReleased = true;
-      const count = (this.executions.get(id) ?? 1) - 1;
-      if (count === 0) this.executions.delete(id);
-      else this.executions.set(id, count);
+      running.delete(token);
+      if (running.size === 0) this.executions.delete(id);
     };
   }
 

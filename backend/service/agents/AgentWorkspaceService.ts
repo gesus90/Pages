@@ -513,6 +513,16 @@ export class AgentWorkspaceService {
     return workspace;
   }
 
+  /** A registration the person may change; one they cannot see behaves like a missing one. */
+  private async findManagedWorkspace(
+    actor: AccountAccess,
+    id: string,
+  ): Promise<AgentWorkspace> {
+    const workspace = await this.find(id);
+    await this.requireManagedWorkspace(actor, workspace);
+    return workspace;
+  }
+
   private async authorized(
     userId: string,
     id: string,
@@ -581,8 +591,8 @@ export class AgentWorkspaceService {
     proposed: { readonly projectId: string },
   ): Promise<AgentWorkspace | null> {
     const actor = await this.account(userId);
-    const previous = id === null ? null : await this.find(id);
-    if (previous) await this.requireManagedWorkspace(actor, previous);
+    const previous =
+      id === null ? null : await this.findManagedWorkspace(actor, id);
     const project = await this.requireProject(actor, proposed.projectId);
     await this.requireManager(actor, project);
     await this.requireGitHub(project.id);

@@ -49,7 +49,14 @@ function characterEnd(text: string, offset: number): number {
     text.charCodeAt(offset + 1) === LINE_FEED
   )
     return offset + 2;
-  return (text.codePointAt(offset) ?? 0) > 0xffff ? offset + 2 : offset + 1;
+  const unit = text.charCodeAt(offset);
+  const following = text.charCodeAt(offset + 1);
+  const isPair =
+    unit >= 0xd800 &&
+    unit <= 0xdbff &&
+    following >= 0xdc00 &&
+    following <= 0xdfff;
+  return isPair ? offset + 2 : offset + 1;
 }
 
 function countCharacters(text: string, from: number, to: number): number {

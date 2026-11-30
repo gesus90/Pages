@@ -249,7 +249,10 @@ export type McpGroupCreateRequest = z.infer<typeof groupCreateSchema>;
 export type McpGroupUpdateRequest = z.infer<typeof groupUpdateSchema>;
 
 /** Parses untrusted input or rejects it with `invalid_request`. */
-function parse<Output>(schema: z.ZodType<Output>, input: unknown): Output {
+function parse<Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+): z.output<Schema> {
   const result = schema.safeParse(input);
   if (!result.success) throw new McpUserError("invalid_request");
   return result.data;

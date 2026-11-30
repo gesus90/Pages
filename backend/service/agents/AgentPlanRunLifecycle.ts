@@ -27,6 +27,47 @@ function waitingSince(run: AgentPlanRun): string {
     : new Date().toISOString();
 }
 
+function isWorkspaceWaitChanged(
+  view: AgentPlanRun,
+  acquired: boolean,
+  workspaceWait: AgentPlanRun["workspaceWait"] | null,
+): boolean {
+  return (
+    Boolean(view.isWaitingForWorkspace) !== !acquired ||
+    JSON.stringify(view.workspaceWait) !==
+      JSON.stringify(workspaceWait ?? undefined)
+  );
+}
+
+async function recordWorkspaceWait(
+  active: ActivePlanRun,
+  dependencies: EngineDependencies,
+  acquired: boolean,
+  workspaceWait: AgentPlanRun["workspaceWait"] | null,
+): Promise<void> {
+  if (!isWorkspaceWaitChanged(active.view, acquired, workspaceWait)) return;
+  active.view = {
+    ...active.view,
+    isWaitingForWorkspace: !acquired,
+    workspaceWait: workspaceWait ?? undefined,
+    workspaceWaitingSince: acquired ? undefined : waitingSince(active.view),
+  };
+  await dependencies.runs.update(active.view);
+  if (!acquired)
+    withLogContext({ ...active.logContext, runId: active.view.id }, () =>
+      logEvent({
+        level: "info",
+        event: "agent.workspace.waiting",
+        component: "AgentPlanRunEngine",
+        message: `Waiting for a workspace write resource: ${workspaceWait?.reason ?? "reserved"}`,
+        metadata: {
+          runId: active.view.id,
+          reason: workspaceWait?.reason ?? "reserved",
+        },
+      }),
+    );
+}
+
 /** Acquires all concrete writes before any scheduler node can dispatch. */
 export async function acquirePlanWriters(
   active: ActivePlanRun,
@@ -44,32 +85,7 @@ export async function acquirePlanWriters(
         active.view,
         planWritingWorkspaces(active.snapshot),
       );
-  if (
-    Boolean(active.view.isWaitingForWorkspace) !== !acquired ||
-    JSON.stringify(active.view.workspaceWait) !==
-      JSON.stringify(workspaceWait ?? undefined)
-  ) {
-    active.view = {
-      ...active.view,
-      isWaitingForWorkspace: !acquired,
-      workspaceWait: workspaceWait ?? undefined,
-      workspaceWaitingSince: acquired ? undefined : waitingSince(active.view),
-    };
-    await dependencies.runs.update(active.view);
-    if (!acquired)
-      withLogContext({ ...active.logContext, runId: active.view.id }, () =>
-        logEvent({
-          level: "info",
-          event: "agent.workspace.waiting",
-          component: "AgentPlanRunEngine",
-          message: `Waiting for a workspace write resource: ${workspaceWait?.reason ?? "reserved"}`,
-          metadata: {
-            runId: active.view.id,
-            reason: workspaceWait?.reason ?? "reserved",
-          },
-        }),
-      );
-  }
+  await recordWorkspaceWait(active, dependencies, acquired, workspaceWait);
   return acquired;
 }
 

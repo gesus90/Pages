@@ -109,7 +109,6 @@ export async function createProcessingCore(
     decisionModels: parts.decisionModels,
     workspaceCatalog: parts.workspaceCatalog,
     remoteExecution: parts.remoteExecution,
-    remoteTargets: parts.remoteTargets,
     scripts: parts.scriptPreparation,
     profiles: parts.profiles,
     parameters: parts.parameters,

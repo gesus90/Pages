@@ -145,3 +145,32 @@ it("commits the journal only after the existing writer checks succeed", async ()
   await locks.release(run, "user_requested", journal);
   expect(journal).toHaveBeenCalledTimes(1);
 });
+
+it("refuses a run that does not exist", async () => {
+  const { plans, release } = fixture();
+  await expect(
+    releasePlanWorkspaceLocks(
+      { ...plans, runs: { find: async () => null } },
+      "current-owner",
+      "missing-run",
+    ),
+  ).rejects.toMatchObject({ code: "plan_run_unavailable" });
+  expect(release).not.toHaveBeenCalled();
+});
+
+it("refuses to release without workspace locks", async () => {
+  const { plans } = fixture();
+  await expect(
+    releasePlanWorkspaceLocks(
+      { runs: plans.runs, access: plans.access },
+      "current-owner",
+      run.id,
+    ),
+  ).rejects.toMatchObject({ code: "plan_run_unavailable" });
+});
+
+it("releases without a plan binding and without a journal", async () => {
+  const { plans, release } = fixture();
+  await releasePlanWorkspaceLocks(plans, "current-owner", run.id);
+  expect(release).toHaveBeenCalledWith(run, "user_requested", undefined);
+});

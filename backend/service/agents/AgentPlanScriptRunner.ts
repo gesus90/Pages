@@ -4,10 +4,6 @@ import { AgentError } from "@/backend/error/AgentErrors";
 
 import { planPauseGate } from "./AgentPlanPauseGate";
 import {
-  resumePlanScripts,
-  suspendPlanScripts,
-} from "./AgentPlanScriptProcess";
-import {
   executeOwnedScript,
   settleUnstartedScript,
 } from "./AgentPlanScriptOwner";
@@ -48,16 +44,6 @@ export class AgentPlanScriptRunner {
     this.runner = runner;
   }
 
-  /** Holds active script process groups without losing their execution state. */
-  public suspend(runId: string): Set<string> {
-    return suspendPlanScripts(runId);
-  }
-
-  /** Continues active script process groups after a run resumes or stops. */
-  public resume(runId: string): void {
-    resumePlanScripts(runId);
-  }
-
   /** Persists an attempt before spawn and returns only after its owned resources have settled. */
   public async run(
     run: AgentPlanRun,
@@ -68,12 +54,13 @@ export class AgentPlanScriptRunner {
     const previous = run.steps.find(
       (step) => step.id === script.step.id,
     )?.script;
-    const isLegacyOwner =
-      snapshot.runnerProtocolVersion !== 1 &&
-      previous?.closeout === "pending" &&
-      !previous.runnerJob &&
-      !previous.runnerOwned;
-    if (!isLegacyOwner) return this.runner.run(run, snapshot, script, control);
+    if (
+      snapshot.runnerProtocolVersion === 1 ||
+      previous?.closeout !== "pending" ||
+      previous.runnerJob ||
+      previous.runnerOwned
+    )
+      return this.runner.run(run, snapshot, script, control);
     let record: AgentPlanScriptRun | undefined;
     try {
       script = await planStackScriptInput(script, {
@@ -86,7 +73,6 @@ export class AgentPlanScriptRunner {
       await this.preparation.reauthorize(run.userId, snapshot.plan, script);
       control.signal.throwIfAborted();
       record = previous;
-      if (!record) throw new AgentError("plan_context_changed");
       await control.save(record);
       const scope = record.temporaryScope;
       const resources = scriptRuntimeDirectory(record.instanceId, scope);

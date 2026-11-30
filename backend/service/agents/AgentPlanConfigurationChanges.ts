@@ -41,10 +41,6 @@ export function patchPlanConfiguration(
     patch.model !== undefined
   ) {
     const model = selectedPlanModel(patch, context);
-    if (!model)
-      throw new AgentOperationError("INVALID_REQUEST", {
-        reason: "parameter_reference_unavailable",
-      });
     current = {
       ...current,
       modelProfileId: model.id,

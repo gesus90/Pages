@@ -441,7 +441,7 @@ export class AgentPlanStepRunner {
           canSetStatus: step.step.completion === "todos",
         });
     const terms = { contract, reach, instruction };
-    if (mcp) await this.turnReports.open(node, prepared, terms);
+    await (mcp ? this.turnReports.open(node, prepared, terms) : undefined);
     const input = await buildPlanSessionInput(
       node,
       prepared,
@@ -470,7 +470,8 @@ export class AgentPlanStepRunner {
           node.control.signal,
           this.observer(node),
         );
-    if (!node.hasStarted) node.control.claimStart?.();
+    const claimStart = node.hasStarted ? undefined : node.control.claimStart;
+    claimStart?.();
     this.offerInstructions(node, groupKey, input, session);
     node.hasStarted = true;
     return finishStartedPlanSession(session, () =>

@@ -53,10 +53,8 @@ import type {
   AgentPlanRemoteExecution,
   RemotePlanStep,
 } from "./AgentPlanRemoteExecution";
-import type { AgentPlanRemoteTargets } from "./AgentPlanRemoteTargets";
 import type { AgentPlanWorkspaces } from "./AgentPlanWorkspaces";
 import type { AgentPlanIssue } from "@/definition/AgentPlanGraph";
-import type { AgentPlanRemoteTarget } from "@/definition/AgentPlanExecution";
 import type { AgentPlanGroup } from "@/definition/AgentPlanGroup";
 import type { AgentDefinitionChoice } from "@/definition/AgentAvailability";
 import type { AgentProfile } from "@/definition/AgentProfile";
@@ -81,7 +79,6 @@ import type {
 interface PreparationDependencies {
   readonly workspaceCatalog?: AgentPlanWorkspaces;
   readonly remoteExecution?: AgentPlanRemoteExecution;
-  readonly remoteTargets?: AgentPlanRemoteTargets;
   readonly profiles: Pick<AgentProfileService, "catalog" | "resolveDefinition">;
   readonly parameters: Pick<AgentParameterService, "prepare">;
   readonly tasks: Pick<AgentPlanTasks, "snapshot">;
@@ -102,7 +99,6 @@ interface StepPreparationContext {
   readonly loops: readonly AgentPlanLoop[];
   readonly tasks: readonly AgentPlanTaskSnapshot[];
   readonly catalog: readonly AgentDefinitionChoice[];
-  readonly remoteTargets: readonly AgentPlanRemoteTarget[];
 }
 
 /** Freezes the executable path; incomplete node configuration is deferred to dispatch. */
@@ -186,11 +182,8 @@ export class AgentPlanPreparation {
       issues: referenceIssues,
       failures,
     });
-    const remoteTargets =
-      (await this.dependencies.remoteTargets?.list(userId, plan.projectId)) ??
-      [];
     const scripts = [
-      ...((await this.prepareScripts(userId, flat, tasks, failures)) ?? []),
+      ...(await this.prepareScripts(userId, flat, tasks, failures)),
       ...remoteScriptSnapshots(remoteSteps, plan),
     ];
     for (const step of steps) {
@@ -215,7 +208,6 @@ export class AgentPlanPreparation {
           loops,
           tasks,
           catalog,
-          remoteTargets,
         }),
       );
       if (prepared) snapshots.push(prepared);
@@ -232,6 +224,9 @@ export class AgentPlanPreparation {
       {
         flat,
         failures,
+        groups,
+        scripts,
+        remoteSteps,
       },
     );
   }
@@ -241,9 +236,12 @@ export class AgentPlanPreparation {
     context: {
       readonly flat: AgentPlan;
       readonly failures: AgentPlanPreparationFailures;
+      readonly groups: readonly AgentPlanGroup[];
+      readonly scripts: readonly AgentPlanScriptSnapshot[];
+      readonly remoteSteps: readonly RemotePlanStep[];
     },
   ): Promise<AgentPlanSnapshot> {
-    for (const group of snapshot.groups ?? [])
+    for (const group of context.groups)
       await context.failures.capture(group.id, async () =>
         validateGroupRuntimes([group], snapshot.steps),
       );
@@ -251,7 +249,7 @@ export class AgentPlanPreparation {
       validatePlanWorkingCopies(
         context.flat,
         snapshot.steps.filter((step) => !step.remoteTarget),
-        (snapshot.scripts ?? []).filter(
+        context.scripts.filter(
           (script) => script.step.executionTarget?.kind !== "remote",
         ),
       ),
@@ -259,7 +257,7 @@ export class AgentPlanPreparation {
     await context.failures.capture([], async () =>
       validateRemoteWorkingCopies(
         context.flat,
-        snapshot.remoteSteps ?? [],
+        context.remoteSteps,
         snapshot.steps,
       ),
     );
@@ -384,8 +382,7 @@ export class AgentPlanPreparation {
     step: AgentPlanStep,
     context: StepPreparationContext,
   ): Promise<AgentPlanStepSnapshot> {
-    const { plan, flat, groups, loops, tasks, catalog, remoteTargets } =
-      context;
+    const { plan, flat, groups, loops, tasks, catalog } = context;
     const resolved = await this.dependencies.profiles.resolveDefinition(
       userId,
       {
@@ -422,17 +419,7 @@ export class AgentPlanPreparation {
       const node = flat.nodes.find((entry) => entry.id === binding.nodeId);
       return node?.type === "task" ? [node.taskId] : [];
     });
-    const target = step.executionTarget;
-    const remoteTarget =
-      target?.kind === "remote"
-        ? remoteTargets.find(
-            (entry) => entry.workspaceId === target.workspaceId,
-          )
-        : undefined;
-    if (target?.kind === "remote" && !remoteTarget)
-      throw new AgentError("plan_access_denied");
     return {
-      ...(remoteTarget ? { remoteTarget } : {}),
       step,
       groupId: groups.find((group) =>
         planGroupAgents(group).some((entry) => entry.id === step.id),
@@ -459,7 +446,7 @@ export class AgentPlanPreparation {
     plan: AgentPlan,
     tasks: readonly AgentPlanTaskSnapshot[],
     failures: AgentPlanPreparationFailures,
-  ): Promise<readonly AgentPlanScriptSnapshot[] | undefined> {
+  ): Promise<readonly AgentPlanScriptSnapshot[]> {
     const scripts: AgentPlanScriptSnapshot[] = [];
     for (const node of plan.nodes.filter(isEnabledScriptRuntimeNode)) {
       const prepared = await failures.capture(node.id, async () => {

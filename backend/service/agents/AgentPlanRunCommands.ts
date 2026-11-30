@@ -174,7 +174,6 @@ export class AgentPlanRunCommands {
         };
         await this.dependencies.runs.update(active.view);
       }
-      this.dependencies.scripts?.resume?.(id);
       for (const controller of active.controllers.values()) controller.abort();
     });
     this.schedulePump();

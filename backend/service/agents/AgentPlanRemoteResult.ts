@@ -6,7 +6,10 @@ import { readPlanNode } from "@/backend/agents/AgentPlanInput";
 import { readPlanContract } from "@/backend/agents/AgentPlanSessionInput";
 import { planContentDigest } from "@/backend/agents/AgentPlanContentDigest";
 import type { RemotePlanStep } from "./AgentPlanRemoteExecution";
-import type { AgentPlanStepResult } from "@/definition/AgentPlan";
+import type {
+  AgentPlanNode,
+  AgentPlanStepResult,
+} from "@/definition/AgentPlan";
 import type { AgentPlanSessionRecord } from "@/definition/AgentPlanSession";
 import type { RunnerExecution } from "@/definition/RunnerExecution";
 
@@ -16,7 +19,8 @@ export function recordRemoteAgentResult(
   command: RunnerExecution | undefined,
   result: AgentPlanStepResult,
 ): AgentPlanStepResult {
-  if (command?.program.kind !== "cli") return result;
+  const program = command?.program;
+  if (command === undefined || program?.kind !== "cli") return result;
   const target = result.execution?.target;
   if (target?.kind !== "remote")
     throw new Error("Remote CLI execution missing");
@@ -31,7 +35,7 @@ export function recordRemoteAgentResult(
   if (step.type !== "agent") throw new Error("Remote CLI node missing");
   const acceptanceContract = pinnedContract(pinned);
   return remoteAgentResult(
-    { step, target, command, acceptanceContract },
+    { step, target, command, program, acceptanceContract },
     result,
   );
 }
@@ -47,7 +51,9 @@ function pinnedContract(pinned: unknown): ReturnType<typeof readPlanContract> {
 
 /** Stores the ordinary diagnostic report for a one-shot remote CLI session. */
 function remoteAgentResult(
-  remote: Pick<RemotePlanStep, "step" | "target" | "command"> & {
+  remote: Pick<RemotePlanStep, "target" | "command"> & {
+    readonly step: Extract<AgentPlanNode, { type: "agent" }>;
+    readonly program: Extract<RunnerExecution["program"], { kind: "cli" }>;
     readonly acceptanceContract: ReturnType<typeof readPlanContract>;
   },
   result: AgentPlanStepResult,
@@ -55,8 +61,7 @@ function remoteAgentResult(
   const progress = result.remote;
   if (!progress) return result;
   const node = remote.step;
-  const program = remote.command.program;
-  if (node.type !== "agent" || program.kind !== "cli") return result;
+  const program = remote.program;
   if (!program.route.tool) return result;
   const runner = RUNNER_TOOL_PROVIDERS[program.route.tool];
   const options = agentRunOptionsFor(runner, node.configuration?.template.run);

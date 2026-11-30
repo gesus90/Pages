@@ -5,15 +5,17 @@ export async function waitForTurn(
   ready: Promise<void>,
   signal: AbortSignal,
 ): Promise<void> {
-  let stop: () => void = () => undefined;
+  const cleanup = new AbortController();
   const stopped = new Promise<void>((resolve) => {
-    stop = () => resolve();
-    signal.addEventListener("abort", stop, { once: true });
+    signal.addEventListener("abort", () => resolve(), {
+      once: true,
+      signal: cleanup.signal,
+    });
   });
   try {
     if (!signal.aborted) await Promise.race([ready, stopped]);
   } finally {
-    signal.removeEventListener("abort", stop);
+    cleanup.abort();
   }
   if (signal.aborted) throw new AgentPlanCancelledError();
 }

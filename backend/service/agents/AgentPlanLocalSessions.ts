@@ -118,10 +118,17 @@ export async function restoreLocalStepSessions(
   dependencies: RestoreDependencies,
 ): Promise<void> {
   const nodes: NodeRun[] = [];
+  const instances = new Map<string, InstanceNodes>();
   for (const result of allPlanRunResults(run)) {
-    const node = restoreNode(result, run, snapshot, dependencies);
-    if (!node) continue;
+    const restored = restoreNode(result, run, snapshot, dependencies);
+    if (!restored) continue;
+    const { node, record } = restored;
     nodes.push(node);
+    const known = instances.get(record.instanceId);
+    if (known) {
+      known.nodes.push(node);
+      known.newest = node;
+    } else instances.set(record.instanceId, { nodes: [node], newest: node });
     if (node.sessionGroup && result.status === "succeeded") {
       const key = `${run.id}/${node.sessionGroup}`;
       dependencies.retained.set(key, [
@@ -130,7 +137,7 @@ export async function restoreLocalStepSessions(
       ]);
     }
   }
-  await restoreHolders(nodes, dependencies);
+  await restoreHolders(instances, dependencies);
   for (const node of nodes) {
     if (node.sessionGroup && node.step.groupId)
       dependencies.offer(node, `${run.id}/${node.sessionGroup}`, () =>
@@ -139,12 +146,18 @@ export async function restoreLocalStepSessions(
   }
 }
 
+/** The restored nodes of one native owner; the newest is the fallback holder. */
+interface InstanceNodes {
+  readonly nodes: NodeRun[];
+  newest: NodeRun;
+}
+
 function restoreNode(
   result: AgentPlanStepResult,
   run: AgentPlanRun,
   snapshot: AgentPlanSnapshot,
   dependencies: RestoreDependencies,
-): NodeRun | null {
+): { readonly node: NodeRun; readonly record: AgentPlanSessionRecord } | null {
   const record = result.session;
   if (record?.runnerJob) return null;
   const step = snapshot.steps.find(
@@ -163,7 +176,7 @@ function restoreNode(
   });
   node.record = record;
   node.hasStarted = record.startedAt !== null;
-  return node;
+  return { node, record };
 }
 
 function isRestorableLocalStep(
@@ -176,22 +189,16 @@ function isRestorableLocalStep(
 }
 
 async function restoreHolders(
-  nodes: readonly NodeRun[],
+  instances: ReadonlyMap<string, InstanceNodes>,
   dependencies: RestoreDependencies,
 ): Promise<void> {
   if (!dependencies.local) return;
-  const instances = new Set(
-    nodes.flatMap((node) => (node.record ? [node.record.instanceId] : [])),
-  );
-  for (const instanceId of instances) {
+  for (const [instanceId, group] of instances) {
     const launch = await dependencies.local.sharedInput(instanceId);
-    const candidates = nodes.filter(
-      (node) => node.record?.instanceId === instanceId,
-    );
     const current =
-      candidates.find((node) => node.record?.attemptId === launch.attemptId) ??
-      candidates.at(-1);
-    if (current) await restoreHolder(current, dependencies);
+      group.nodes.find((node) => node.record?.attemptId === launch.attemptId) ??
+      group.newest;
+    await restoreHolder(current, dependencies);
   }
 }
 

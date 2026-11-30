@@ -35,9 +35,7 @@ export function continueRemotePlanExecution(
 ): { readonly run: AgentPlanRun; readonly snapshot: AgentPlanSnapshot } {
   if (!snapshot.remoteSteps?.length && !previous.remoteSteps?.length)
     return { run, snapshot };
-  const captured = capturePlanExecution(run, snapshot);
-  const basis = captured.snapshot.execution;
-  if (!basis) throw new Error("Remote continuation execution missing");
+  const { captured, basis } = captureWithBasis(run, snapshot);
   const steps = captured.run.steps.map((step) => {
     const original = run.steps.find((entry) => entry.id === step.id);
     if (original?.status === "succeeded" || original?.status === "running")
@@ -63,6 +61,19 @@ export function capturePlanExecution(
   run: AgentPlanRun,
   source: AgentPlanSnapshot,
 ): { readonly run: AgentPlanRun; readonly snapshot: AgentPlanSnapshot } {
+  return captureWithBasis(run, source).captured;
+}
+
+function captureWithBasis(
+  run: AgentPlanRun,
+  source: AgentPlanSnapshot,
+): {
+  readonly captured: {
+    readonly run: AgentPlanRun;
+    readonly snapshot: AgentPlanSnapshot;
+  };
+  readonly basis: NonNullable<AgentPlanSnapshot["execution"]>;
+} {
   const snapshot = structuredClone(source);
   const runnerIds = new Set(
     snapshot.remoteSteps?.map((entry) => entry.step.id),
@@ -77,23 +88,24 @@ export function capturePlanExecution(
   for (const remote of snapshot.remoteSteps ?? [])
     executions.push(remoteExecutionEntry(run, remote));
   const preserved = retainedExecutions(run, executions);
+  const basis = {
+    schemaVersion: 1 as const,
+    planId: run.planId,
+    runId: run.id,
+    planRevision: run.planRevision,
+    steps: preserved,
+  };
   return {
-    snapshot: {
-      ...snapshot,
-      execution: {
-        schemaVersion: 1,
-        planId: run.planId,
-        runId: run.id,
-        planRevision: run.planRevision,
-        steps: preserved,
+    basis,
+    captured: {
+      snapshot: { ...snapshot, execution: basis },
+      run: {
+        ...run,
+        steps: run.steps.map((step) => {
+          const execution = preserved.find((entry) => entry.stepId === step.id);
+          return execution ? { ...step, execution } : step;
+        }),
       },
-    },
-    run: {
-      ...run,
-      steps: run.steps.map((step) => {
-        const execution = preserved.find((entry) => entry.stepId === step.id);
-        return execution ? { ...step, execution } : step;
-      }),
     },
   };
 }

@@ -452,6 +452,20 @@ function selectPersonalCandidate(
   return chosen;
 }
 
+async function resolveLivePlanAssignment(
+  dependencies: ProfileDependencies,
+  viewer: AgentViewer,
+  selection: Parameters<typeof resolveAgentAssignmentFor>[2],
+): Promise<ResolvedAgentAssignment> {
+  const assignment = await resolveAgentAssignmentFor(
+    dependencies.connections,
+    viewer,
+    selection,
+  );
+  await requirePlanConsumerModel(dependencies.connections, assignment);
+  return assignment;
+}
+
 async function resolveDirectPlanModel(
   dependencies: ProfileDependencies,
   viewer: AgentViewer,
@@ -473,13 +487,11 @@ async function resolveDirectPlanModel(
   );
   const assignment =
     simulation ??
-    (await resolveAgentAssignmentFor(dependencies.connections, viewer, {
+    (await resolveLivePlanAssignment(dependencies, viewer, {
       connectionId: configuration.connectionId,
       model: configuration.model,
       reasoningEffort: configuration.reasoningEffort,
     }));
-  if (simulation === null)
-    await requirePlanConsumerModel(dependencies.connections, assignment);
   if (assignment.connection.provider !== configuration.provider)
     throw new AgentError("plan_context_changed");
   return {

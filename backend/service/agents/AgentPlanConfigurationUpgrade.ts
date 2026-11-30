@@ -9,6 +9,8 @@ import type { AgentProfileRepository } from "@/backend/database/repositories/age
 import type { AgentPlanNode } from "@/definition/AgentPlan";
 import type { AgentProfile } from "@/definition/AgentProfile";
 
+type AgentNode = Extract<AgentPlanNode, { type: "agent" }>;
+
 interface UpgradeDependencies {
   readonly plans: Pick<AgentPlanRepository, "list" | "save">;
   readonly profiles: Pick<AgentProfileRepository, "list">;
@@ -65,6 +67,14 @@ async function pinLegacyNode(
     return pinGroupMembers(node, profiles, connections);
   if (node.type === "loop") return pinLoopSteps(node, profiles, connections);
   if (node.type !== "agent") return node;
+  return pinAgentNode(node, profiles, connections);
+}
+
+async function pinAgentNode(
+  node: AgentNode,
+  profiles: readonly AgentProfile[],
+  connections: UpgradeDependencies["connections"],
+): Promise<AgentNode> {
   if (node.configuration) return directReference(node, profiles, connections);
   const source = profiles.find((profile) => profile.id === node.agentId);
   if (!source) return node;
@@ -77,16 +87,10 @@ async function pinGroupMembers(
   connections: UpgradeDependencies["connections"],
 ): Promise<AgentPlanNode> {
   const steps = await Promise.all(
-    node.steps.map(async (step) => {
-      const upgraded = await pinLegacyNode(step, profiles, connections);
-      return upgraded.type === "agent" ? upgraded : step;
-    }),
+    node.steps.map((step) => pinAgentNode(step, profiles, connections)),
   );
   const loops = await Promise.all(
-    (node.loops ?? []).map(async (loop) => {
-      const upgraded = await pinLegacyNode(loop, profiles, connections);
-      return upgraded.type === "loop" ? upgraded : loop;
-    }),
+    (node.loops ?? []).map((loop) => pinLoopSteps(loop, profiles, connections)),
   );
   return steps.some((step, index) => step !== node.steps[index]) ||
     loops.some((loop, index) => loop !== node.loops?.[index])
@@ -98,7 +102,7 @@ async function pinLoopSteps(
   node: Extract<AgentPlanNode, { type: "loop" }>,
   profiles: readonly AgentProfile[],
   connections: UpgradeDependencies["connections"],
-): Promise<AgentPlanNode> {
+): Promise<Extract<AgentPlanNode, { type: "loop" }>> {
   const steps = await Promise.all(
     node.steps.map(async (step) => {
       const upgraded = await pinLegacyNode(step, profiles, connections);
@@ -113,11 +117,11 @@ async function pinLoopSteps(
 }
 
 async function pinProfileNode(
-  node: Extract<AgentPlanNode, { type: "agent" }>,
+  node: AgentNode,
   source: AgentProfile,
   profiles: readonly AgentProfile[],
   connections: UpgradeDependencies["connections"],
-): Promise<AgentPlanNode> {
+): Promise<AgentNode> {
   const configuration =
     source.configuration ?? configurationForTargets(source.targets);
   const connection = await connections.find(source.connectionId);
@@ -145,10 +149,10 @@ async function pinProfileNode(
 }
 
 async function directReference(
-  node: Extract<AgentPlanNode, { type: "agent" }>,
+  node: AgentNode,
   profiles: readonly AgentProfile[],
   connections: UpgradeDependencies["connections"],
-): Promise<AgentPlanNode> {
+): Promise<AgentNode> {
   const configuration = node.configuration;
   if (!configuration || configuration.connectionId) return node;
   const source = profiles.find(

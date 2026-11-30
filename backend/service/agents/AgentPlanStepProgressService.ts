@@ -360,28 +360,28 @@ export class AgentPlanStepProgressService {
         ? await this.progress.find(scope.sourceRunId, scope.stepId)
         : null);
     const earlier = readTodoState(stored);
+    const earlierContract = earlier.contract;
     const sameTickets =
-      JSON.stringify(earlier.contract?.tickets.map((ticket) => ticket.id)) ===
-      JSON.stringify(contract.tickets.map((ticket) => ticket.id));
-    const keepsPreviousState = earlier.scope === scope.iteration && sameTickets;
+      earlierContract !== null &&
+      JSON.stringify(earlierContract.tickets.map((ticket) => ticket.id)) ===
+        JSON.stringify(contract.tickets.map((ticket) => ticket.id));
+    // A same-iteration restart with the same tickets keeps the stored work.
+    const kept =
+      earlier.scope === scope.iteration && sameTickets ? stored : null;
     let current = contract;
-    if (keepsPreviousState) {
-      const previous = stored
-        ? await this.current(stored, earlier.contract ?? contract)
-        : contract;
+    if (kept && earlierContract) {
+      const previous = await this.current(kept, earlierContract);
       current = retainTodoState(contract, { ...earlier, contract: previous });
     }
     const previousStatuses = new Map(
-      keepsPreviousState
-        ? earlier.todos.map((todo) => [todo.id, todo.status] as const)
-        : [],
+      kept ? earlier.todos.map((todo) => [todo.id, todo.status] as const) : [],
     );
     await this.progress.save({
       runId: scope.runId,
       stepId: scope.stepId,
       attemptId: scope.attemptId,
-      activity: keepsPreviousState ? (stored?.activity ?? null) : null,
-      updatedAt: keepsPreviousState && stored ? stored.updatedAt : this.clock(),
+      activity: kept?.activity ?? null,
+      updatedAt: kept ? kept.updatedAt : this.clock(),
       todosJson: JSON.stringify({
         scope: scope.iteration,
         contract: current,

@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {
     view: vi.fn(),
     output: vi.fn(),
     progress: vi.fn(),
+    planProgress: vi.fn(),
     availability: vi.fn(),
     isCurrent: vi.fn(),
     compatible: vi.fn(),
@@ -137,6 +138,7 @@ vi.mock("./RunnerOutputCapabilities", () => ({
 }));
 vi.mock("./RunnerServiceSupport", () => ({
   readRunnerProgress: mocks.progress,
+  readRunnerPlanProgress: mocks.planProgress,
   readRunnerAvailability: mocks.availability,
 }));
 vi.mock("./RunnerCatalog", () => ({
@@ -560,5 +562,27 @@ describe("authorization delegation", () => {
     ).resolves.toEqual(job());
     expect(mocks.identity.authorize).toHaveBeenCalledWith("u", "c1");
     expect(mocks.identity.authenticate).toHaveBeenCalledWith("c1", "secret");
+  });
+});
+
+describe("plan progress and pending history", () => {
+  it("reads many attempts in one call", async () => {
+    const harness = build();
+    const jobs = new Map();
+    mocks.planProgress.mockResolvedValue(jobs);
+
+    await expect(harness.service.planProgress("r", [])).resolves.toBe(jobs);
+    expect(mocks.planProgress).toHaveBeenCalledWith(
+      harness.repository,
+      "r",
+      [],
+    );
+  });
+
+  it("reports pending history of the event service or zero without it", async () => {
+    await expect(build().service.historyPending("j")).resolves.toBe(4);
+    await expect(
+      build({ hasEvents: false }).service.historyPending("j"),
+    ).resolves.toBe(0);
   });
 });

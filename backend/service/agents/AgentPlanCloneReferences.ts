@@ -8,6 +8,7 @@ import {
 
 import type { AgentPlanExecutionTarget } from "@/definition/AgentPlanExecution";
 import type { AgentPlanEntryInput } from "@/definition/AgentPlanJump";
+import type { AgentPlanLoop } from "@/definition/AgentPlanLoop";
 import type { AgentPlanScript } from "@/definition/AgentPlanScript";
 import type {
   AgentPlanInput,
@@ -178,14 +179,17 @@ export class AgentPlanCloneReferences {
   private async agent(original: AgentPlanStep): Promise<AgentPlanStep> {
     const step = this.executionTarget(original);
     const source = this.agents.find((entry) => entry.id === step.agentId);
-    let configuration =
+    const saved =
       step.configuration ??
       (source ? copyPlanConfiguration(source) : undefined);
-    const isAllowed = await this.canUseAgent(step, configuration, source);
-    if (!isAllowed) {
+    const isAllowed =
+      saved !== undefined && (await this.canUseAgent(step, saved, source));
+    let selected: AgentPlanConfiguration;
+    if (saved && isAllowed) selected = saved;
+    else {
       this.mark(step.id);
-      configuration = configuration
-        ? this.emptyModel(configuration)
+      selected = saved
+        ? this.emptyModel(saved)
         : {
             name: "",
             revision: 1,
@@ -200,17 +204,16 @@ export class AgentPlanCloneReferences {
             },
           };
     }
-    if (configuration)
-      configuration = {
-        ...configuration,
-        template: {
-          ...configuration.template,
-          parameters: await this.parameters(
-            configuration.template.parameters,
-            step.id,
-          ),
-        },
-      };
+    const configuration: AgentPlanConfiguration = {
+      ...selected,
+      template: {
+        ...selected.template,
+        parameters: await this.parameters(
+          selected.template.parameters,
+          step.id,
+        ),
+      },
+    };
     let selectionRequired = step.selectionRequired;
     if (!isAllowed) selectionRequired = step.configuration ? "model" : "agent";
     return {
@@ -218,17 +221,16 @@ export class AgentPlanCloneReferences {
       selectionRequired,
       agentId: isAllowed ? step.agentId : "",
       personalAgentId: isAllowed ? step.personalAgentId : null,
-      ...(configuration ? { configuration } : {}),
+      configuration,
       bindings: await this.bindings(step.bindings, step.id),
     };
   }
 
   private async canUseAgent(
     step: AgentPlanStep,
-    configuration: AgentPlanConfiguration | undefined,
+    configuration: AgentPlanConfiguration,
     source: AgentDefinitionChoice | undefined,
   ): Promise<boolean> {
-    if (!configuration) return source !== undefined;
     const models = planTargetModels(
       this.models,
       step.executionTarget ?? this.planTarget,
@@ -319,10 +321,15 @@ export class AgentPlanCloneReferences {
         inputs: await this.entryInputs(node.inputs, node.id),
         bindings: await this.bindings(node.bindings, node.id),
       };
-    if (node.type === "signal" || (node.type === "end" && node.bindings))
+    if (node.type === "signal")
       return {
         ...node,
-        bindings: await this.bindings(node.bindings ?? {}, node.id),
+        bindings: await this.bindings(node.bindings, node.id),
+      };
+    if (node.type === "end" && node.bindings)
+      return {
+        ...node,
+        bindings: await this.bindings(node.bindings, node.id),
       };
     return null;
   }
@@ -330,22 +337,24 @@ export class AgentPlanCloneReferences {
   private async node(node: AgentPlanNode): Promise<AgentPlanNode> {
     if (node.type === "agent") return this.agent(node);
     if (node.type === "group") return this.group(node);
-    if (node.type === "loop") {
-      const steps: (typeof node.steps)[number][] = [];
-      for (const step of node.steps) {
-        if (step.type === "agent") steps.push(await this.agent(step));
-        else if (step.type === "group") steps.push(await this.group(step));
-        else steps.push(await this.script(step));
-      }
-      const decisions = await this.decisions(node.decisions);
-      return {
-        ...node,
-        steps,
-        decisions,
-        bindings: await this.bindings(node.bindings, node.id),
-      };
-    }
+    if (node.type === "loop") return this.loop(node);
     return (await this.call(node)) ?? this.leaf(node);
+  }
+
+  private async loop(node: AgentPlanLoop): Promise<AgentPlanLoop> {
+    const steps: AgentPlanLoop["steps"][number][] = [];
+    for (const step of node.steps) {
+      if (step.type === "agent") steps.push(await this.agent(step));
+      else if (step.type === "group") steps.push(await this.group(step));
+      else steps.push(await this.script(step));
+    }
+    const decisions = await this.decisions(node.decisions);
+    return {
+      ...node,
+      steps,
+      decisions,
+      bindings: await this.bindings(node.bindings, node.id),
+    };
   }
 
   private async group(
@@ -355,8 +364,7 @@ export class AgentPlanCloneReferences {
     for (const step of node.steps) steps.push(await this.agent(step));
     const loops: NonNullable<typeof node.loops>[number][] = [];
     for (const loop of node.loops ?? []) {
-      const copied = await this.node(loop);
-      if (copied.type === "loop") loops.push(copied);
+      loops.push(await this.loop(loop));
     }
     const parameters: (typeof node.parameters)[number][] = [];
     for (const parameter of node.parameters)

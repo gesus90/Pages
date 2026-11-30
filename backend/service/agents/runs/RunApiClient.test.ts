@@ -37,6 +37,7 @@ vi.mock("@/definition/RunnerOpenRouter", async (importOriginal) => ({
 const readers = {
   catalog: vi.fn(),
   progress: vi.fn(),
+  planProgress: vi.fn(),
   historyPending: vi.fn(),
 };
 const client = new RunApiClient(
@@ -214,6 +215,15 @@ describe("RunApiClient operations", () => {
     expect(await client.catalog("c")).toBe(catalog);
     expect(await client.progress("c", "r", "a")).toBe(job);
     expect(await client.historyPending("j")).toBe(4);
+  });
+
+  it("reads the progress of many attempts in one read", async () => {
+    const jobs = new Map<string, RunnerJob>();
+    const attempts = [{ connectionId: "c", attemptId: "a" }];
+    readers.planProgress.mockResolvedValue(jobs);
+
+    expect(await client.planProgress("r", attempts as never)).toBe(jobs);
+    expect(readers.planProgress).toHaveBeenCalledWith("r", attempts);
   });
 
   it("dispatches jobs with an exact binding only", async () => {

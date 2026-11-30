@@ -249,15 +249,20 @@ export class AgentPlanGroupSessions {
    */
   public reserve(key: string): GroupTurnSlot {
     const previous = this.queues.get(key) ?? Promise.resolve();
-    let release: () => void = () => undefined;
+    const resolvers: (() => void)[] = [];
     const settled = new Promise<void>((resolve) => {
-      release = resolve;
+      resolvers.push(resolve);
     });
     this.queues.set(
       key,
       previous.then(() => settled),
     );
-    return { ready: previous, release };
+    return {
+      ready: previous,
+      release: () => {
+        for (const resolve of resolvers) resolve();
+      },
+    };
   }
 
   /**

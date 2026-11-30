@@ -15,6 +15,7 @@ import {
 
 import { AgentWikiReadService } from "./AgentWikiReadService";
 import { createAgentWikiAccess } from "./AgentWikiAccess";
+import type { AgentTicketNavigationReadOperation } from "@/definition/AgentTicketNavigation";
 import {
   isAgentTicketLinkOperation,
   isAgentTicketNavigationRead,
@@ -394,7 +395,9 @@ export class AgentOperationRouter {
     if (!isPlanning) return null;
     const { planning } = this.dependencies;
     if (!planning) throw new AgentOperationError("INVALID_REQUEST");
-    if (isNavigation)
+    if (isAgentTicketLinkOperation(operation))
+      return planning.links.apply(identity, operation, parameters);
+    if (isAgentTicketNavigationRead(operation))
       return dispatchAgentTicketNavigation(
         planning,
         identity,
@@ -535,12 +538,9 @@ export class AgentOperationRouter {
 async function dispatchAgentTicketNavigation(
   planning: AgentPlanningServices,
   identity: AgentIdentity,
-  operation: unknown,
+  operation: AgentTicketNavigationReadOperation,
   parameters: unknown,
-): Promise<PagesAgentReadResponse | PagesAgentWriteResponse | null> {
-  if (isAgentTicketLinkOperation(operation))
-    return planning.links.apply(identity, operation, parameters);
-  if (!isAgentTicketNavigationRead(operation)) return null;
+): Promise<PagesAgentReadResponse> {
   const reads = {
     "tickets.search": () => planning.search.search(identity, parameters),
     "tickets.tree.read": () => planning.tree.read(identity, parameters),

@@ -147,7 +147,10 @@ export type McpAgentArchiveRequest = z.infer<typeof archiveSchema>;
 export type McpAgentActivityRequest = z.infer<typeof activitySchema>;
 
 /** Parses untrusted input or rejects it with `invalid_request`; the input is never quoted. */
-function parse<Output>(schema: z.ZodType<Output>, input: unknown): Output {
+function parse<Schema extends z.ZodType>(
+  schema: Schema,
+  input: unknown,
+): z.output<Schema> {
   const result = schema.safeParse(input);
   if (!result.success) throw new McpAgentError("invalid_request");
   return result.data;

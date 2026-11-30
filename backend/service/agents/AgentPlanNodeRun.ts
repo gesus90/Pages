@@ -46,7 +46,7 @@ export function createNodeRun(
     snapshot,
     step,
     control,
-    record: retry ? (previous ?? null) : null,
+    record: retry && previous ? previous : null,
     hasStarted: false,
     todoReturns: previousTodoReturns(control, previous, loop),
     retry,

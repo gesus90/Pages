@@ -52,12 +52,7 @@ export async function runPlanTodoTurns(
   for (;;) {
     if (!turn) return null;
     await node.control.waitUntilResumed?.();
-    if (
-      node.step.provider === "codex_cli" &&
-      node.control.signal.aborted &&
-      turn.failure === null
-    )
-      turn = { ...turn, failure: "cancelled" };
+    turn = withCodexCancellation(node, turn);
     if (node.record) node.record = withTurn(node.record, turn);
     await dependencies.sessions?.settle(node.record, turn);
     const result = await dependencies.reports.assess(node, turn, terms, {
@@ -71,7 +66,8 @@ export async function runPlanTodoTurns(
     const open = openTodos(assessed);
     if (
       !assessed ||
-      !canContinueTodos({ node, session, turn, assessed }, open.length)
+      !canContinueSession(session) ||
+      !canContinueTodos({ node, turn, assessed }, open.length)
     )
       return { ...result, turn };
     const remaining = open
@@ -95,14 +91,22 @@ export async function runPlanTodoTurns(
     terms = { ...terms, contract: assessed.contract };
     turn = await controlledTurn(
       node,
-      nextTodoTurn(
-        { ...input, terms },
-        dependencies,
-        open.map((todo) => todo.id),
-      ),
+      nextTodoTurn({ ...input, session, terms }, dependencies, open),
       dependencies,
     );
   }
+}
+
+/** A Codex turn that Stop interrupted without a failure of its own is recorded as cancelled. */
+function withCodexCancellation(
+  node: NodeRun,
+  turn: PlanSessionTurn,
+): PlanSessionTurn {
+  const isInterrupted =
+    node.step.provider === "codex_cli" &&
+    node.control.signal.aborted &&
+    turn.failure === null;
+  return isInterrupted ? { ...turn, failure: "cancelled" } : turn;
 }
 
 async function controlledTurn(
@@ -117,10 +121,17 @@ async function controlledTurn(
   );
 }
 
+type ContinuableSession = PlanSession & Required<Pick<PlanSession, "next">>;
+
+function canContinueSession(
+  session: PlanSession,
+): session is ContinuableSession {
+  return session.next !== undefined;
+}
+
 function canContinueTodos(
   input: {
     readonly node: NodeRun;
-    readonly session: PlanSession;
     readonly turn: PlanSessionTurn;
     readonly assessed: NonNullable<PlanTurnAssessment["assessed"]>;
   },
@@ -128,7 +139,6 @@ function canContinueTodos(
 ): boolean {
   return (
     count > 0 &&
-    input.session.next !== undefined &&
     !input.node.control.signal.aborted &&
     input.turn.permissionDenials === 0 &&
     !input.assessed.acceptance.issues.includes("business_blocked") &&
@@ -138,12 +148,11 @@ function canContinueTodos(
 }
 
 async function nextTodoTurn(
-  input: ContinuationInput,
+  input: ContinuationInput & { readonly session: ContinuableSession },
   dependencies: ContinuationDependencies,
-  open: readonly string[],
+  open: readonly { readonly id: string; readonly text: string }[],
 ): Promise<PlanSessionTurn> {
   const { node, session, terms, usesMcp } = input;
-  if (!session.next) throw new Error("Session continuation unavailable");
   const prepared = await dependencies.start.prepare(
     node.run,
     node.snapshot,
@@ -155,7 +164,7 @@ async function nextTodoTurn(
       ...terms.contract,
       todos: terms.contract.todos.map((todo) => ({
         ...todo,
-        checked: !open.includes(todo.id),
+        checked: !open.some((entry) => entry.id === todo.id),
       })),
     },
     usesMcp,
@@ -168,7 +177,7 @@ async function nextTodoTurn(
   });
   const nextInput = {
     ...prepared.input,
-    prompt: `Der Schritt ist noch nicht fertig. Arbeite die offenen TODOs ab. Bereits erledigte TODOs bleiben erledigt.\n${open.map((id) => `- ${id}: ${terms.contract.todos.find((todo) => todo.id === id)?.text ?? ""}`).join("\n")}\n\n${assignment}`,
+    prompt: `Der Schritt ist noch nicht fertig. Arbeite die offenen TODOs ab. Bereits erledigte TODOs bleiben erledigt.\n${open.map((todo) => `- ${todo.id}: ${todo.text}`).join("\n")}\n\n${assignment}`,
     recording: node.record
       ? (sessionStart(node, node.record.instanceId) ?? undefined)
       : undefined,

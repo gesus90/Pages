@@ -54,17 +54,21 @@ function requireWritableGateProvider(
     throw new AgentError("plan_work_gate_unavailable");
 }
 
-function writableGateStep(snapshot: AgentPlanSnapshot, stepId: string): void {
+function writableGateStep(
+  snapshot: AgentPlanSnapshot,
+  stepId: string,
+): readonly string[] {
   const local = snapshot.steps.find((entry) => entry.step.id === stepId);
   const step = local?.step ?? planWorkStep({ ...snapshot }, stepId);
   if (!step || step.completion !== "todos")
     throw new AgentError("plan_work_gate_unavailable");
-  if (!readPlanStepTickets(snapshot)[stepId]?.length)
-    throw new AgentError("plan_work_gate_unavailable");
+  const ids = readPlanStepTickets(snapshot)[stepId];
+  if (!ids?.length) throw new AgentError("plan_work_gate_unavailable");
   requireWritableGateProvider(
     local?.provider ?? step.configuration?.provider,
     local?.template.run ?? step.configuration?.template.run,
   );
+  return ids;
 }
 
 function requireCurrentWork(
@@ -83,6 +87,18 @@ function requireCurrentWork(
       JSON.stringify(view.record.scope) !== JSON.stringify(request.scope))
   )
     throw new AgentOperationError("CONFLICT");
+}
+
+function requireTicketOfStep(
+  context: PlanWorkContext,
+  ticket: { id: string; projectId: string; archivedAt: string | null },
+): void {
+  if (
+    !context.ticketIds.includes(ticket.id) ||
+    ticket.projectId !== context.projectId ||
+    ticket.archivedAt !== null
+  )
+    throw new AgentOperationError("FORBIDDEN");
 }
 
 /** Server-owned scope and evidence checks shared by local and remote execution. */
@@ -155,7 +171,7 @@ export class AgentPlanWorkGate {
       const issues = this.issues(candidate);
       if (record.confirmed && issues.length)
         throw new AgentOperationError("CONFLICT");
-      if (request.action === "scope") this.validateScope(candidate);
+      if (request.action === "scope") this.validateScope(candidate, record);
       await repository.insert(
         { ...context.key, ticketId: view.ticketId },
         record,
@@ -171,8 +187,7 @@ export class AgentPlanWorkGate {
     stepId: string,
   ): Promise<void> {
     if (!planWorkStep({ ...snapshot }, stepId)?.completionGate) return;
-    writableGateStep(snapshot, stepId);
-    const ids = readPlanStepTickets(snapshot)[stepId] ?? [];
+    const ids = writableGateStep(snapshot, stepId);
     const actor = await this.actor(userId);
     await this.database.transaction(async (transaction) => {
       const context = createAgentTaskContext(
@@ -259,7 +274,9 @@ export class AgentPlanWorkGate {
                   completion: "todos",
                   completionGate: {
                     version: 1,
-                    requiredChecks: views[0]?.requiredChecks ?? [],
+                    requiredChecks: [
+                      ...new Set(views.flatMap((view) => view.requiredChecks)),
+                    ],
                   },
                   todos: numbered,
                   criteria: [],
@@ -333,7 +350,12 @@ export class AgentPlanWorkGate {
           steps.push(step);
           continue;
         }
-        steps.push(await this.progress(transaction, actor, basis, step));
+        steps.push(
+          await this.progress(transaction, actor, basis, {
+            ...step,
+            progress: step.progress,
+          }),
+        );
       }
       return { ...run, steps };
     });
@@ -405,12 +427,7 @@ export class AgentPlanWorkGate {
     const ticket = context.ticketIds.includes(reference)
       ? await tasks.getById(actor, reference)
       : await tasks.getByKey(actor, reference);
-    if (
-      !context.ticketIds.includes(ticket.id) ||
-      ticket.projectId !== context.projectId ||
-      ticket.archivedAt !== null
-    )
-      throw new AgentOperationError("FORBIDDEN");
+    requireTicketOfStep(context, ticket);
     const checklist = materializeTicketChecklist(
       ticket.description,
       await tasks.findChecklistItems(actor, ticket.id),
@@ -450,9 +467,10 @@ export class AgentPlanWorkGate {
       readonly run: AgentPlanRun;
       readonly snapshot: Record<string, unknown>;
     },
-    step: AgentPlanStepResult,
+    step: AgentPlanStepResult & {
+      readonly progress: NonNullable<AgentPlanStepResult["progress"]>;
+    },
   ): Promise<AgentPlanStepResult> {
-    if (!step.progress) return step;
     try {
       const context = planWorkContext(basis, step.id);
       const work: AgentPlanWorkView[] = [];
@@ -487,8 +505,11 @@ export class AgentPlanWorkGate {
     }
   }
 
-  private validateScope(view: AgentPlanWorkView): void {
-    const scope = view.record?.scope ?? [];
+  private validateScope(
+    view: AgentPlanWorkView,
+    record: AgentPlanWorkRecord,
+  ): void {
+    const { scope } = record;
     if (
       !scope.some((item) => item.relevant) ||
       scope.length !== view.items.length ||

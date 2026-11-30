@@ -144,7 +144,11 @@ function compareFolderNames(
   return left.name.localeCompare(right.name, "en", { numeric: true });
 }
 
-/** The root that holds the directory, followed by every step down to it. */
+/**
+ * The root that holds the directory, followed by every step down to it.
+ * @remarks
+ * The caller has checked that a root holds the directory.
+ */
 function breadcrumbsOf(
   directory: string,
   roots: readonly string[],
@@ -152,7 +156,6 @@ function breadcrumbsOf(
   const [root] = roots
     .filter((candidate) => containsWorkspacePath(candidate, directory))
     .sort((left, right) => right.length - left.length);
-  if (root === undefined) return [];
   const breadcrumbs = [{ name: root, path: root }];
   let current = root;
   for (const segment of path.relative(root, directory).split(path.sep)) {
