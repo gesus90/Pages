@@ -1,3 +1,4 @@
+import { readAgentObject } from "@/backend/agents/AgentPayload";
 import { logEvent } from "@/backend/logging/Logger";
 import { AGENT_PROVIDERS } from "@/definition/AgentConnection";
 
@@ -31,13 +32,24 @@ export interface SpeechAudioSink {
   readonly block: (audio: Buffer) => void;
 }
 
+/** Safe failure codes shared by voice previews and call audio. */
+export type SpeechSynthesisFailureCode =
+  | "provider_failed"
+  | "provider_unreachable"
+  | "provider_rejected"
+  | "voice_unavailable";
+
+interface SpeechFailure {
+  readonly ok: false;
+  readonly code: SpeechSynthesisFailureCode;
+}
+
+type SpeechRejection =
+  | Exclude<SpeechSynthesisFailureCode, "provider_unreachable">
+  | "speed_unsupported";
+
 /** What a streamed request gave; the audio itself went to the sink. */
-export type SpeechStreamOutcome =
-  | { readonly ok: true }
-  | {
-      readonly ok: false;
-      readonly code: "provider_failed" | "provider_unreachable";
-    };
+export type SpeechStreamOutcome = { readonly ok: true } | SpeechFailure;
 
 /** One speech output request to OpenRouter. */
 export interface SpeechSynthesisRequest {
@@ -63,10 +75,7 @@ export type SpeechSynthesisOutcome =
        */
       readonly isSpeedApplied: boolean;
     }
-  | {
-      readonly ok: false;
-      readonly code: "provider_failed" | "provider_unreachable";
-    };
+  | SpeechFailure;
 
 /** One attempt of a request: the format and whether the speed is sent. */
 interface SpeechAttempt {
@@ -82,13 +91,12 @@ const REQUEST_TIMEOUT_MS = 60_000;
 
 /** The largest audio Pages reads: about ten minutes of 24 kHz PCM. */
 const MAXIMUM_AUDIO_BYTES = 32 * 1024 * 1024;
+const MAXIMUM_ERROR_BYTES = 8 * 1024;
 
 /** The largest block a stream hands on, so a large provider chunk does not hold the first sound back. */
 const MAXIMUM_BLOCK_BYTES = 9_600;
 
 const COMPONENT = "SpeechSynthesisClient";
-
-type SpeechFailure = Extract<SpeechSynthesisOutcome, { ok: false }>;
 
 const FAILED: SpeechFailure = { ok: false, code: "provider_failed" };
 const UNREACHABLE: SpeechFailure = {
@@ -97,13 +105,8 @@ const UNREACHABLE: SpeechFailure = {
 };
 
 /**
- * The attempts of one request, in order.
- *
- * @remarks
- * OpenRouter answers in raw PCM by default, but some models take only `pcm`
- * (Gemini, HeyGen) and others only `mp3` (MiniMax); a model that does not
- * take `speed` answers a speed other than 1.0 with `400`. Every refusal with
- * `400` costs nothing, so the next attempt drops what was refused.
+ * Tries streaming PCM first, then MP3 for models that require it. Models
+ * that reject a custom speed get the same formats at their default speed.
  */
 function attempts(speed: number): readonly SpeechAttempt[] {
   const plain: readonly SpeechAttempt[] = [
@@ -131,7 +134,10 @@ function requestBody(
   });
 }
 
-async function readAudio(response: Response): Promise<Buffer | null> {
+async function readBody(
+  response: Response,
+  maximumBytes: number,
+): Promise<Buffer | null> {
   if (!response.body) return null;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -143,7 +149,7 @@ async function readAudio(response: Response): Promise<Buffer | null> {
       chunk = await reader.read()
     ) {
       bytes += chunk.value.byteLength;
-      if (bytes > MAXIMUM_AUDIO_BYTES) return null;
+      if (bytes > maximumBytes) return null;
       chunks.push(chunk.value);
     }
   } finally {
@@ -151,6 +157,38 @@ async function readAudio(response: Response): Promise<Buffer | null> {
     reader.releaseLock();
   }
   return bytes === 0 ? null : Buffer.concat(chunks);
+}
+
+async function classifyRejection(
+  response: Response,
+  input: SpeechSynthesisRequest,
+  attempt: SpeechAttempt,
+): Promise<SpeechRejection> {
+  try {
+    const body = await readBody(response, MAXIMUM_ERROR_BYTES);
+    if (body === null) return "provider_failed";
+    const payload: unknown = JSON.parse(body.toString("utf8"));
+    const error = readAgentObject(readAgentObject(payload).error);
+    if (typeof error.message !== "string") return "provider_failed";
+    // Fish Audio looks up the supplied voice as a reference in its own library.
+    if (
+      input.voice !== null &&
+      input.model.startsWith("fish-audio/") &&
+      /\breference not found\b/iu.test(error.message)
+    )
+      return "voice_unavailable";
+    if (
+      attempt.sendsSpeed &&
+      /\bspeed(?: parameter| control| adjustment)? (?:is )?(?:not supported|unsupported)\b/iu.test(
+        error.message,
+      )
+    )
+      return "speed_unsupported";
+    return "provider_rejected";
+  } catch {
+    input.signal.throwIfAborted();
+    return "provider_failed";
+  }
 }
 
 // The response names its format; raw PCM becomes a WAV file a browser plays.
@@ -229,16 +267,13 @@ async function streamPcm(
 
 /**
  * Turns a text into speech through OpenRouter.
- *
  * @remarks
  * `POST https://openrouter.ai/api/v1/audio/speech` with `model`, `input`,
  * `voice`, `response_format` and, for a speed other than 1.0, `speed`
  * (https://openrouter.ai/docs/api/api-reference/tts/create-speech). The
  * answer is the raw audio. The key travels only in the header, redirects are
- * refused, and neither the text, the audio, the key nor an error body is
- * logged; only the HTTP status and the outcome are. The transport is
- * injected, so a test or a development run answers without a key and
- * without cost.
+ * refused. Diagnostics contain the HTTP status and a Pages failure code.
+ * The transport can be injected for development.
  */
 export class SpeechSynthesisClient {
   private readonly request: typeof fetch;
@@ -299,7 +334,6 @@ export class SpeechSynthesisClient {
     }
   }
 
-  // Every refusal with 400 costs nothing, so the next attempt drops what was refused.
   private async accepted(
     input: SpeechSynthesisRequest,
   ): Promise<
@@ -310,21 +344,28 @@ export class SpeechSynthesisClient {
       input.signal,
       AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     ]);
+    let refusal = FAILED;
+    let isSpeedUnsupported = false;
     for (const attempt of attempts(input.speed)) {
+      if (attempt.sendsSpeed && isSpeedUnsupported) continue;
       const response = await this.send(input, attempt, signal);
       if (response === null) return UNREACHABLE;
-      this.log(response.status);
       if (response.status === 400) {
-        await response.body?.cancel();
+        const reason = await classifyRejection(response, input, attempt);
+        this.log(response.status, reason);
+        if (reason === "voice_unavailable") return { ok: false, code: reason };
+        if (reason === "speed_unsupported") isSpeedUnsupported = true;
+        else refusal = { ok: false, code: reason };
         continue;
       }
+      this.log(response.status);
       if (!response.ok) {
         await response.body?.cancel();
         return FAILED;
       }
       return { response, attempt };
     }
-    return FAILED;
+    return refusal;
   }
 
   private async send(
@@ -362,7 +403,7 @@ export class SpeechSynthesisClient {
     }
     let audio: Buffer | null;
     try {
-      audio = await readAudio(response);
+      audio = await readBody(response, MAXIMUM_AUDIO_BYTES);
     } catch {
       input.signal.throwIfAborted();
       return UNREACHABLE;
@@ -379,14 +420,14 @@ export class SpeechSynthesisClient {
     };
   }
 
-  private log(statusCode: number | null): void {
+  private log(statusCode: number | null, code?: SpeechRejection): void {
     const isOk = statusCode !== null && statusCode >= 200 && statusCode < 300;
     logEvent({
       level: isOk ? "debug" : "warn",
       event: "speech.synthesis.response",
       component: COMPONENT,
       message: "Speech output provider answered",
-      metadata: { provider: "openrouter", statusCode },
+      metadata: { provider: "openrouter", statusCode, code },
     });
   }
 }

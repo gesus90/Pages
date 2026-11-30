@@ -119,8 +119,15 @@ Markdown.
 Unter Einstellungen → Agents nennen die Karten der Spracherkennung und der
 Sprachausgabe für das gewählte Modell, ob der Direktanruf live oder nur
 gepuffert läuft. Im Anruf markiert die Leiste einen gepufferten Schritt mit
-„Gepuffert“. Ein Modell, das das Tempo ablehnt, spricht im Live-Weg mit
-Wiedergaberate; die Tonhöhe ändert sich dann mit.
+„Gepuffert“. Lehnt das Modell das gewählte Tempo ausdrücklich ab, fordert Pages
+die Phrase mit derselben Stimme direkt im Standardtempo an. Der Player übernimmt
+das gewählte Tempo. Im Live-Weg ändert sich dabei auch die Tonhöhe.
+
+Lehnt der Sprachanbieter die Anfrage ab, zeigt die Anrufleiste den Fehler.
+Meldet Fish Audio eine fehlende Stimmreferenz, beenden Vorschau und Anruf die
+Synthese dieser Antwort. Im Agent-Profil lässt sich die Stimmen-ID für das Modell
+korrigieren oder das Feld für die Standardstimme leeren. Die Textantwort steht
+weiter im Direktchat.
 
 ## Messung
 

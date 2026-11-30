@@ -178,7 +178,14 @@ function BarText({
   return (
     <div className="min-w-0 flex-1">
       <p className="truncate text-sm leading-5 font-bold">{title}</p>
-      <p className="truncate text-xs leading-4 text-foreground/75">{line}</p>
+      <p
+        className={cn(
+          "text-xs leading-4 text-foreground/75",
+          audio.agent?.failure ? "break-words" : "truncate",
+        )}
+      >
+        {line}
+      </p>
     </div>
   );
 }
@@ -258,7 +265,7 @@ export function AudioCallBar({
       data-call-gaps={jsonAttribute(agent?.gaps)}
       data-call-interruptions={jsonAttribute(agent?.interruptions)}
       className={cn(
-        "-mt-1 flex h-14 shrink-0 items-center gap-3 rounded-2xl border pr-3 pl-4",
+        "-mt-1 flex min-h-14 shrink-0 items-center gap-3 rounded-2xl border py-2 pr-3 pl-4",
         problem === null
           ? "border-primary bg-primary-subtle"
           : "border-warning bg-[color-mix(in_srgb,var(--color-warning)_12%,var(--color-surface))]",

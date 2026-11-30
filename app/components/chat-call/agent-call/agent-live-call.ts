@@ -320,6 +320,7 @@ export class AgentLiveCall {
     this.firstPartials.delete(turnNumber);
     const turn = this.running;
     if (turn?.number !== turnNumber) return;
+    turn.isDone = true;
     this.player.finishAnswer(turnNumber);
     if (!turn.hasPhrase) {
       this.running = null;

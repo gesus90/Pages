@@ -15,6 +15,7 @@ import type { InstanceSecretCipher } from "@/backend/security/InstanceSecretCiph
 import type { AgentVoiceSampleLanguage } from "@/definition/SpeechSynthesis";
 import type {
   SpeechSynthesisClient,
+  SpeechSynthesisFailureCode,
   SynthesizedAudioType,
 } from "./SpeechSynthesisClient";
 import type { SpeechSynthesisModelEntry } from "./SpeechSynthesisModels";
@@ -52,7 +53,7 @@ export interface SpeechSynthesisSample {
 
 /** Why there is no sample. */
 export type SpeechSynthesisPreviewError =
-  "not_configured" | "provider_failed" | "provider_unreachable";
+  "not_configured" | SpeechSynthesisFailureCode;
 
 /** What a sample request gave. */
 export type SpeechSynthesisPreviewOutcome =

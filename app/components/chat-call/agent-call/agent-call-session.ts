@@ -332,9 +332,11 @@ export class AgentCallSession {
   }
 
   private failTurn(turn: RunningTurn, code: AgentCallFailure): void {
-    if (this.running === turn && !turn.hasSentence) this.running = null;
+    turn.isDone = true;
+    const isPlaying = this.player?.isPlaying === true;
+    if (this.running === turn && !isPlaying) this.running = null;
     this.update({
-      activity: this.player?.isPlaying === true ? "speaking" : "listening",
+      activity: isPlaying ? "speaking" : "listening",
       failure: code,
     });
   }

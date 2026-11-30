@@ -51,6 +51,8 @@ const previewRequestSchema = z
 
 const ERROR_STATUS: Readonly<Record<SpeechSynthesisPreviewError, number>> = {
   not_configured: 409,
+  voice_unavailable: 422,
+  provider_rejected: 502,
   provider_failed: 502,
   provider_unreachable: 503,
 };

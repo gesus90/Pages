@@ -37,6 +37,8 @@ export type AgentCallFailure =
   | "recognition_failed"
   | "synthesis_not_configured"
   | "synthesis_failed"
+  | "synthesis_rejected"
+  | "synthesis_voice_unavailable"
   | "agent_unavailable"
   | "agent_busy"
   | "invalid";

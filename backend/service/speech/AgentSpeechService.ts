@@ -10,6 +10,7 @@ import type { AgentCallPath } from "@/definition/AgentCall";
 import type {
   SpeechStreamFormat,
   SpeechSynthesisClient,
+  SpeechSynthesisFailureCode,
   SynthesizedAudioType,
 } from "./SpeechSynthesisClient";
 import type { SpeechSynthesisModelEntry } from "./SpeechSynthesisModels";
@@ -81,8 +82,7 @@ export type AgentSpeechOutcome =
     }
   | {
       readonly ok: false;
-      readonly code:
-        "not_configured" | "provider_failed" | "provider_unreachable";
+      readonly code: "not_configured" | SpeechSynthesisFailureCode;
     };
 
 const COMPONENT = "AgentSpeechService";

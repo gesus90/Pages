@@ -2,6 +2,7 @@ import { logCaughtError } from "@/backend/logging/Logger";
 
 import { AnswerSentenceSplitter } from "./AgentCallSentences";
 
+import type { AgentSpeechStreamOutcome } from "@/backend/service/speech/AgentSpeechService";
 import type {
   AgentCallEvent,
   AgentCallFailure,
@@ -31,13 +32,7 @@ export interface AgentCallPhrase {
 }
 
 /** What speaking one phrase gave. */
-export type AgentCallPhraseOutcome =
-  | { readonly ok: true }
-  | {
-      readonly ok: false;
-      readonly code:
-        "not_configured" | "provider_failed" | "provider_unreachable";
-    };
+export type AgentCallPhraseOutcome = AgentSpeechStreamOutcome;
 
 /** What a running turn needs from its call. */
 export interface AgentCallTurnOptions {
@@ -57,6 +52,14 @@ export interface AgentCallTurnOptions {
 
 /** How long a turn waits for the end of a job it has stopped, in milliseconds. */
 const SETTLE_TIMEOUT_MS = 15_000;
+
+const SYNTHESIS_FAILURES = {
+  not_configured: "synthesis_not_configured",
+  provider_failed: "synthesis_failed",
+  provider_unreachable: "synthesis_failed",
+  provider_rejected: "synthesis_rejected",
+  voice_unavailable: "synthesis_voice_unavailable",
+} as const;
 
 interface Segment {
   readonly id: number;
@@ -239,15 +242,13 @@ export class AgentCallTurn implements AnswerTap {
         },
       });
     } catch (error: unknown) {
-      if (!signal.aborted) logCaughtError("AgentCallTurn", error);
-      return;
+      if (signal.aborted) return;
+      logCaughtError("AgentCallTurn", error);
+      outcome = { ok: false, code: "provider_failed" };
     }
     if (signal.aborted) return;
     if (!outcome.ok) {
-      this.failure =
-        outcome.code === "not_configured"
-          ? "synthesis_not_configured"
-          : "synthesis_failed";
+      this.failure = SYNTHESIS_FAILURES[outcome.code];
       this.options.emit({ type: "failed", code: this.failure });
       return;
     }
