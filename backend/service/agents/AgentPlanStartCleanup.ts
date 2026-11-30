@@ -1,9 +1,14 @@
+import {
+  removePlanTemporaryRun,
+  temporaryPlanRunIds,
+} from "@/backend/agents/PlanRunTemporaryDirectory";
 import { forceOwnedNamespace } from "@/backend/agents/cli/CliOwnedNamespace";
 import { endTaggedProcesses } from "@/backend/agents/cli/CliProcessScan";
 import { settleManagedLocalOwner } from "@/backend/agents/local/LocalOwnerControl";
 import { runnerAttemptKey } from "@/backend/service/runner/RunnerServiceSupport";
 import { allPlanRunResults } from "@/definition/AgentPlanLoopResults";
 import { isRemoteCloseoutUnconfirmed } from "@/definition/AgentPlanRemoteCloseout";
+import { isActivePlanRun } from "@/definition/AgentPlanRunState";
 import { logCaughtError } from "@/backend/logging/Logger";
 
 import { endInterruptedSession } from "./AgentPlanRecovery";
@@ -309,4 +314,54 @@ async function localProcess(
     kind: step.script ? "local_script" : "local_session",
     confirmed,
   };
+}
+
+/** What a fresh start needs to clean the temporary job data of the earlier runs of its plan. */
+export interface PlanStartScratchRequest {
+  /** Only earlier runs of this plan are cleaned; other plans and their sessions stay untouched. */
+  readonly planId: string;
+  /** The run the fresh start admits; its own scratch is never touched. */
+  readonly startedRunId: string;
+  readonly find: (runId: string) => Promise<AgentPlanRun | null>;
+  readonly localOwners: (runId: string) => Promise<readonly string[]>;
+  readonly remote?: StartCleanupRemote;
+}
+
+/** Earlier runs whose temporary job data was removed, and those that kept it for lack of a confirmed process end. */
+export interface PlanStartScratchOutcome {
+  readonly removedRunIds: readonly string[];
+  readonly unconfirmedRunIds: readonly string[];
+}
+
+/**
+ * Removes the temporary job data of earlier, ended runs of one plan once their process end is confirmed.
+ * @remarks
+ * Reuses the process cleanup of a start takeover, so local sessions, scripts
+ * and remote jobs count as ended only on proof. A run without a stored record,
+ * a run of another plan and a run that still holds the plan are left alone;
+ * reports and saved results live in the database and are never touched.
+ */
+export async function cleanupPlanStartScratch(
+  request: PlanStartScratchRequest,
+): Promise<PlanStartScratchOutcome> {
+  const removedRunIds: string[] = [];
+  const unconfirmedRunIds: string[] = [];
+  for (const runId of await temporaryPlanRunIds()) {
+    if (runId === request.startedRunId) continue;
+    const run = await request.find(runId);
+    if (!run || run.planId !== request.planId || isActivePlanRun(run.status))
+      continue;
+    const processes = await cleanupPlanStartOwner(
+      run,
+      await request.localOwners(runId),
+      request.remote,
+    );
+    if (!processes.every((process) => process.confirmed)) {
+      unconfirmedRunIds.push(runId);
+      continue;
+    }
+    await removePlanTemporaryRun(runId);
+    removedRunIds.push(runId);
+  }
+  return { removedRunIds, unconfirmedRunIds };
 }

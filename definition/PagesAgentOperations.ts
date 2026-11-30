@@ -372,6 +372,7 @@ export const AGENT_REJECTION_REASONS = [
   "plan_payload_corrupt",
   "plan_history_unavailable",
   "plan_start_rejection_record_failed",
+  "plan_start_cleanup_unconfirmed",
   "plan_remote_unavailable",
   "plan_runner_payload_update_required",
   "plan_context_changed",

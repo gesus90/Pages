@@ -1,7 +1,9 @@
 import path from "node:path";
 
 import { registerShutdownTask } from "@/backend/runtime/ProcessLifecycle";
+import { planTemporaryRoot } from "@/backend/agents/PlanRunTemporaryDirectory";
 import { AgentEnvironmentRepository } from "@/backend/database/repositories/agent/AgentEnvironmentRepository";
+import { AgentPlanRunRepository } from "@/backend/database/repositories/agent/AgentPlanRunRepository";
 import { StorageMaintenanceRepository } from "@/backend/database/repositories/storage/StorageMaintenanceRepository";
 import { StorageMaintenance } from "@/backend/storage/StorageMaintenance";
 import { PagesEventPublisher } from "@/backend/service/events/PagesEventPublisher";
@@ -15,6 +17,10 @@ import { canProcessRuns } from "@/backend/runtime/RunsMode";
 import { AgentConnectionRepository } from "@/backend/database/repositories/AgentConnectionRepository";
 import { InstanceSecretCipher } from "@/backend/security/InstanceSecretCipher";
 import { AgentOperationRegistry } from "@/backend/service/agents/AgentOperationRegistry";
+import {
+  isPlanTemporaryDirectoryReclaimable,
+  retainedTemporaryIds,
+} from "@/backend/service/agents/AgentPlanTemporaryCleanup";
 import { AuthorizationRepository } from "@/backend/database/repositories/AuthorizationRepository";
 import { UserGroupRepository } from "@/backend/database/repositories/UserGroupRepository";
 import { AgentConnectionAccess } from "@/backend/service/agents/AgentConnectionAccess";
@@ -203,6 +209,7 @@ export function startEnvironmentMaintenance(
   const repository = new AgentEnvironmentRepository(database);
   const files = new AgentEnvironmentMaintenance(directory, repository);
   const config = configPath ? new ConfigFile(configPath) : null;
+  const runs = new AgentPlanRunRepository(database);
   const storage = new StorageMaintenance({
     dataDirectory: directory,
     pagesDirectory: configPath
@@ -213,6 +220,16 @@ export function startEnvironmentMaintenance(
     events: resources.events ?? new PagesEventPublisher(database),
     readWarningBytes: async () => (await config?.read())?.storageWarningBytes,
     readRetentionDays: async () => (await config?.read())?.storageRetentionDays,
+    retainedIds: async () => retainedTemporaryIds(await runs.unfinished()),
+    runScratch: {
+      root: planTemporaryRoot(),
+      isRemovable: (runId, abandonedBefore) =>
+        isPlanTemporaryDirectoryReclaimable(
+          (id) => runs.find(id),
+          runId,
+          abandonedBefore,
+        ),
+    },
   });
   const scheduler = new WikiMaintenanceScheduler(
     {

@@ -117,6 +117,8 @@ export const AGENT_ERROR_MESSAGES = {
     "The stored record of this run is damaged and cannot be read.",
   plan_start_rejection_record_failed:
     "The start was refused, but its diagnostic could not be stored. Check database availability before trying again.",
+  plan_start_cleanup_unconfirmed:
+    "The temporary job data of an earlier run of this plan cannot be removed yet, because the end of its processes is not confirmed. Nothing was started. Wait a moment or stop the remaining processes, then start again.",
   plan_continuation_deleted: "Continuation point deleted – restart required.",
   plan_completed_changed:
     "This change requires completed work to run again. Stop and start a new run.",

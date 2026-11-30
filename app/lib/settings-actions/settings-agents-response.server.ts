@@ -87,6 +87,7 @@ const ERROR_STATUS: Partial<Record<AgentErrorCode, number>> = {
   plan_running: 409,
   plan_resources_held: 409,
   plan_run_unavailable: 409,
+  plan_start_cleanup_unconfirmed: 409,
   plan_pause_required: 409,
   plan_continuation_deleted: 409,
   plan_completed_changed: 409,

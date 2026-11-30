@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import { AgentPlanStartCleanupError } from "@/backend/error/AgentPlanStartCleanupError";
 import { logEvent, withLogContext } from "@/backend/logging/Logger";
 import { isActivePlanRun } from "@/definition/AgentPlanRunState";
 
 import {
   attemptPlanStartCleanup,
   cleanupPlanStartOwner,
+  cleanupPlanStartScratch,
 } from "./AgentPlanStartCleanup";
 import { planWritingWorkspaces } from "./AgentPlanContinuation";
 import { sanitizeArtifactText } from "./AgentPlanOutput";
@@ -21,12 +23,15 @@ import type { LocalSessions } from "@/backend/agents/local/LocalSessions";
 import type { AcpResourceScheduler } from "./AcpResourceScheduler";
 import type { AgentPlanRemoteExecution } from "./AgentPlanRemoteExecution";
 import type { AgentPlanSnapshot } from "./AgentPlanSnapshot";
+import type { PlanStartScratchOutcome } from "./AgentPlanStartCleanup";
 
 interface StartResourceDependencies {
+  /** Without `find` a fresh start cannot read earlier runs, so it leaves their temporary job data alone. */
   readonly repository: Pick<
     AgentPlanStartResourceRepository,
     "conflicts" | "localOwners" | "retire" | "complete"
-  >;
+  > &
+    Partial<Pick<AgentPlanStartResourceRepository, "find">>;
   readonly remote?: Pick<AgentPlanRemoteExecution, "cleanupPass">;
   readonly localSessions?: Pick<LocalSessions, "forgetForcedRun">;
   readonly resources?: Pick<AcpResourceScheduler, "forceReleaseRun">;
@@ -131,8 +136,24 @@ export class AgentPlanStartResources {
     );
   }
 
-  /** Performs the same takeover for an authorized API start without transferring its private snapshot. */
+  /**
+   * Performs the same takeover for an authorized API start without transferring its private snapshot.
+   * @throws {AgentPlanStartCleanupError} When an earlier run of the plan still has temporary job data and its process end is not confirmed.
+   * @remarks
+   * The first step of the fresh run is only dispatched after this returns, so it
+   * starts after the old jobs are confirmed ended and their temporary data is gone.
+   */
   public async releaseResources(
+    run: AgentPlanResourceStart,
+    keys: readonly string[],
+    fence: PlanStartFence,
+  ): Promise<readonly string[]> {
+    const warnings = await this.retireSource(run, keys, fence);
+    await this.cleanOldJobData(run, keys);
+    return warnings;
+  }
+
+  private async retireSource(
     run: AgentPlanResourceStart,
     keys: readonly string[],
     fence: PlanStartFence,
@@ -183,6 +204,65 @@ export class AgentPlanStartResources {
       if (!confirmed) warnings.push(owner.run.id);
     }
     return warnings;
+  }
+
+  private async cleanOldJobData(
+    run: AgentPlanResourceStart,
+    keys: readonly string[],
+  ): Promise<void> {
+    const { repository, remote } = this.dependencies;
+    const find = repository.find?.bind(repository);
+    if (!find) return;
+    // Another holder of the plan or of a needed resource makes admission refuse
+    // this start, and a refused start deletes nothing.
+    const owners = await repository.conflicts(
+      run.planId,
+      keys,
+      run.sourceRunId,
+    );
+    if (
+      owners.some(
+        ({ run: owner }) => owner.id !== run.sourceRunId && owner.id !== run.id,
+      )
+    )
+      return;
+    const outcome = await cleanupPlanStartScratch({
+      planId: run.planId,
+      startedRunId: run.id,
+      find,
+      localOwners: (runId) => repository.localOwners(runId),
+      remote,
+    });
+    this.journalScratch(run, outcome);
+    if (outcome.unconfirmedRunIds.length > 0)
+      throw new AgentPlanStartCleanupError(outcome.unconfirmedRunIds);
+  }
+
+  private journalScratch(
+    run: AgentPlanResourceStart,
+    outcome: PlanStartScratchOutcome,
+  ): void {
+    const { removedRunIds, unconfirmedRunIds } = outcome;
+    if (removedRunIds.length + unconfirmedRunIds.length === 0) return;
+    withLogContext({ runId: run.id }, () =>
+      logEvent({
+        level: unconfirmedRunIds.length > 0 ? "warn" : "info",
+        event: "agent.run.temporary_data_cleanup",
+        component: "AgentPlanStartResources",
+        message:
+          unconfirmedRunIds.length > 0
+            ? "A fresh start waits: an earlier run's process end is not confirmed, so its temporary job data stays"
+            : "A fresh start removed the temporary job data of earlier runs",
+        metadata: {
+          userId: run.userId,
+          deleted: removedRunIds.length,
+          pending: unconfirmedRunIds.length,
+          ...(unconfirmedRunIds[0]
+            ? { blockedRunId: unconfirmedRunIds[0] }
+            : {}),
+        },
+      }),
+    );
   }
 
   private async releaseRuntime(runId: string): Promise<boolean> {

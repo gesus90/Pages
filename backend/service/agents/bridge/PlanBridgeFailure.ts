@@ -73,6 +73,7 @@ const REJECTION_REASONS: Readonly<
   plan_payload_corrupt: true,
   plan_history_unavailable: true,
   plan_start_rejection_record_failed: true,
+  plan_start_cleanup_unconfirmed: true,
   plan_remote_unavailable: true,
   plan_runner_payload_update_required: true,
   plan_context_changed: true,

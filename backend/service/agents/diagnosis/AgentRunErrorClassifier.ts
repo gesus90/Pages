@@ -87,6 +87,7 @@ const EXACT_CODES: Readonly<Record<AgentRunErrorClass, ReadonlySet<string>>> = {
     "plan_running",
     "plan_resources_held",
     "plan_run_unavailable",
+    "plan_start_cleanup_unconfirmed",
     "requestBusy",
     "acp_worker_limit",
   ]),

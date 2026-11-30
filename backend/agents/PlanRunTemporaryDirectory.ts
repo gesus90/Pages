@@ -79,13 +79,30 @@ export async function removePlanTemporaryRun(runId: string): Promise<void> {
   });
 }
 
-/** Lists scratch owners for startup reconciliation; missing roots require no cleanup. */
+/**
+ * The run identifier a scratch folder name stands for.
+ * @param name - The entry name below the scratch root.
+ * @returns The identifier, or `null` for a name Pages itself did not write, which is a foreign path.
+ */
+export function planTemporaryRunId(name: string): string | null {
+  try {
+    const runId = decodeURIComponent(name);
+    return encodeURIComponent(runId) === name ? runId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lists scratch owners for startup reconciliation; missing roots require no cleanup, foreign entries are skipped. */
 export async function temporaryPlanRunIds(): Promise<readonly string[]> {
   try {
     const entries = await readdir(planTemporaryRoot(), { withFileTypes: true });
     return entries
       .filter((entry) => entry.isDirectory())
-      .map((entry) => decodeURIComponent(entry.name));
+      .flatMap((entry) => {
+        const runId = planTemporaryRunId(entry.name);
+        return runId === null ? [] : [runId];
+      });
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return [];

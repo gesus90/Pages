@@ -80,6 +80,7 @@ const ERROR_CLASSES: Readonly<Record<AgentErrorCode, AgentPlanBlockerClass>> = {
   plan_run_unavailable: "open",
   plan_run_unreadable: "open",
   plan_start_rejection_record_failed: "infrastructure",
+  plan_start_cleanup_unconfirmed: "harm",
   plan_continuation_deleted: "open",
   plan_completed_changed: "open",
   plan_skipped_step_enabled: "open",

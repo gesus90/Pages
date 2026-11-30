@@ -105,6 +105,20 @@ export class AgentPlanStartResourceRepository {
     return conflicts;
   }
 
+  /** Reads one run record for the cleanup of its temporary job data; `null` when no record exists. */
+  public async find(runId: string): Promise<AgentPlanRun | null> {
+    const [row] = await this.database.query(
+      `
+      SELECT view_json
+      FROM agent_plan_runs
+      WHERE id = $id;
+    `,
+      { id: runId },
+    );
+    if (!row) return null;
+    return readPlanRun(JSON.parse(readTextColumn(row, 0, "view_json")));
+  }
+
   /** Reads every unreleased native owner, including owners missing from a historical step view. */
   public async localOwners(runId: string): Promise<readonly string[]> {
     const rows = await this.database.query(

@@ -31,8 +31,12 @@ jobs:
       - name: Check
         run: pnpm run check
 
+      # Blocks of 200 files exceeded the 2 GiB default heap of one ESLint
+      # process; 100 files per block and a 3 GiB heap stay well inside the
+      # memory of the GitHub runner. The run covers every lintable file.
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
-          PAGES_LINT_BLOCK_SIZE: "200"
+          PAGES_LINT_BLOCK_SIZE: "100"
+          PAGES_LINT_MAX_OLD_SPACE_SIZE: "3072"
         run: pnpm run lint

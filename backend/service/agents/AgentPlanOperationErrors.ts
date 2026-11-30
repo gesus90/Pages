@@ -56,6 +56,7 @@ const PLAN_REASONS: Readonly<Partial<Record<AgentErrorCode, Reason>>> = {
   plan_payload_corrupt: "plan_payload_corrupt",
   plan_history_unavailable: "plan_history_unavailable",
   plan_start_rejection_record_failed: "plan_start_rejection_record_failed",
+  plan_start_cleanup_unconfirmed: "plan_start_cleanup_unconfirmed",
   plan_remote_unavailable: "plan_remote_unavailable",
   plan_runner_payload_update_required: "plan_runner_payload_update_required",
   plan_workspace_conflict: "plan_workspace_conflict",

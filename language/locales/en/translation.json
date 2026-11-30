@@ -943,6 +943,7 @@
         "plan_run_unavailable": "This plan already has an active or paused run; stop it before starting again. Or the selected run is no longer active.",
         "plan_run_unreadable": "The stored record of this run is damaged and cannot be read.",
         "plan_start_rejection_record_failed": "The start was refused, but its diagnosis could not be saved. Check database availability before trying again.",
+        "plan_start_cleanup_unconfirmed": "The temporary job data of an earlier run of this plan cannot be removed yet because the end of its processes is not confirmed. Nothing was started. Wait a moment or stop the remaining processes, then start again.",
         "plan_run_option_unsupported": "The runner cannot enforce the run options of this agent, such as read-only access with commands. Change the run options.",
         "plan_mcp_unavailable": "The agent of the node cannot reach the Pages tools of its step.",
         "plan_work_gate_failed": "Current ticket work is not confirmed. Complete relevant TODOs and confirm actual evidence for every required check before completion or a successor can start.",
