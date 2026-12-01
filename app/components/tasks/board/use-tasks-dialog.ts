@@ -7,10 +7,12 @@ import {
   useSearchParams,
 } from "react-router";
 
+import { isCreateTicketRequest } from "@/app/lib/task-overlay-navigation";
 import { WORK_ITEM_CHILD_TYPE, WORK_ITEM_TYPE } from "@/definition/Task";
 
 import type { action } from "@/app/routes/tasks-server";
 import type { WorkItemDetail, WorkItemType } from "@/definition/Task";
+import type { Dispatch, SetStateAction } from "react";
 
 /** What the create and edit dialog starts with, and which ticket is selected. */
 interface TasksDialogState {
@@ -104,10 +106,46 @@ function useTaskDetailNavigation(onSelect: (key: string) => void): {
 }
 
 /**
+ * Opens the dialog for a new ticket when a link to the tasks page asked for it.
+ * @remarks
+ * The request is taken out of the history entry at once, so going back to the
+ * board or loading it again shows the board without the dialog.
+ */
+function useCreateTicketRequest(
+  setDialogState: Dispatch<SetStateAction<TasksDialogState>>,
+  defaultProjectId: string | null,
+): void {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isRequested = isCreateTicketRequest(location.state);
+  const address = `${location.pathname}${location.search}`;
+
+  useEffect(() => {
+    if (!isRequested) {
+      return;
+    }
+
+    setDialogState((previous) => ({
+      defaultProjectId,
+      defaultType: WORK_ITEM_TYPE.TASK,
+      isOpen: true,
+      mode: "create",
+      selectedTaskId: previous.selectedTaskId,
+    }));
+    void navigate(address, {
+      preventScrollReset: true,
+      replace: true,
+      state: null,
+    });
+  }, [isRequested, address, defaultProjectId, navigate, setDialogState]);
+}
+
+/**
  * Keeps the dialog and the selected ticket of the tasks page.
  * @remarks
  * A finished create, update, import, link, resolve or move opens the resulting
- * ticket in the detail panel; archiving closes the panel.
+ * ticket in the detail panel; archiving closes the panel. A link that asks for
+ * a new ticket, such as the one of the dashboard, opens the create dialog.
  * @param selectedKey - Key of the ticket the page address selects.
  * @param filterProject - The project filter, which new tickets start in.
  */
@@ -130,6 +168,7 @@ export function useTasksDialog(
   const detailNavigation = useTaskDetailNavigation((key) =>
     setDialogState((previous) => ({ ...previous, selectedTaskId: key })),
   );
+  useCreateTicketRequest(setDialogState, defaultProjectId);
 
   useEffect(() => {
     if (

@@ -81,12 +81,16 @@ export const BOARD_FILTER_ALL = "all";
 /** The value of the assignee and department filters that select tickets without one. */
 export const BOARD_FILTER_NONE = "none";
 
+/** The value of the status filter that selects every status that is not done. */
+export const BOARD_STATUS_OPEN = "open";
+
 /** Everything the board remembers about how the visitor looks at it. */
 export interface BoardPreferences {
   readonly view: BoardView;
   readonly scope: BoardScope;
   readonly project: string;
   readonly type: BoardTypeFilter;
+  /** `all`, `open` for every status that is not done, or a status id. */
   readonly status: string;
   readonly priority: BoardPriorityFilter;
   readonly milestone: string;
@@ -142,6 +146,25 @@ const QUERY_KEYS = {
   type: "type",
   view: "view",
 } as const satisfies Record<keyof BoardPreferences, string>;
+
+/** The preferences that decide which tickets the board shows, not how it shows them. */
+const FILTER_FIELDS = [
+  "scope",
+  "project",
+  "type",
+  "status",
+  "priority",
+  "milestone",
+  "assignee",
+  "department",
+  "labelIds",
+  "search",
+] as const satisfies readonly (keyof BoardPreferences)[];
+
+/** The filters a link to the board can name; every other filter takes its default. */
+export type BoardFilterSelection = Partial<
+  Pick<BoardPreferences, (typeof FILTER_FIELDS)[number]>
+>;
 
 function pickOption<Option extends string>(
   value: unknown,
@@ -296,6 +319,35 @@ export function withBoardQuery(
   }
 
   return next;
+}
+
+/**
+ * Builds the query of a board address that shows exactly one set of tickets.
+ * @remarks
+ * Every filter is written, the ones the selection leaves out with their
+ * default, and the archive state is the active tickets. A saved filter
+ * therefore never narrows or widens the set a counter or a link stands for.
+ * The list view is named as well, because it shows the set as rows; order and
+ * grouping stay with the saved preferences, which change no set.
+ * @param selection - The filters that differ from the defaults.
+ * @returns The query, without the leading question mark.
+ */
+export function boardFilterQuery(selection: BoardFilterSelection): string {
+  const filters = { ...DEFAULT_BOARD_PREFERENCES, ...selection };
+  const params = new URLSearchParams({ [QUERY_KEYS.view]: "list" });
+
+  for (const field of FILTER_FIELDS) {
+    const value = filters[field];
+
+    params.set(
+      QUERY_KEYS[field],
+      typeof value === "string" ? value : value.join(","),
+    );
+  }
+
+  params.set("archived", "active");
+
+  return params.toString();
 }
 
 /**

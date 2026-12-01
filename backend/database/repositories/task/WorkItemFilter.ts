@@ -8,7 +8,8 @@ import type {
 } from "@/definition/Task";
 
 /** Sort orders supported when querying work items. */
-type WorkItemsOrder = "board" | "updated_desc" | "due_asc" | "due_nulls_last";
+type WorkItemsOrder =
+  "board" | "updated_desc" | "due_asc" | "due_nulls_last" | "work_queue";
 
 /** Which work items are returned with respect to their archived state. */
 type ArchivedScope = "active" | "archived" | "all";
@@ -109,6 +110,10 @@ const ORDER_CLAUSES: Readonly<Record<WorkItemsOrder, string>> = {
     "ORDER BY work_items.due_at IS NULL ASC, work_items.due_at ASC, work_items.updated_at DESC, work_items.created_at ASC, work_items.number ASC, work_items.id ASC",
   updated_desc:
     "ORDER BY work_items.updated_at DESC, work_items.created_at ASC, work_items.number ASC, work_items.id ASC",
+  // What to work on next: started work, then planned work, then every other
+  // status; within a rank the earliest due date, then the latest change.
+  work_queue:
+    "ORDER BY CASE workflow_statuses.key WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END ASC, work_items.due_at IS NULL ASC, work_items.due_at ASC, work_items.updated_at DESC, work_items.created_at ASC, work_items.number ASC, work_items.id ASC",
 };
 
 const EQUALITY_FILTERS: readonly EqualityFilter[] = [

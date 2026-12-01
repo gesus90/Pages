@@ -11,6 +11,8 @@ export interface LocalStateAudience {
 const AUDIENCE_CHANNEL = "pages-local-state-audience";
 
 let currentAudience: LocalStateAudience | null = null;
+/** Whether the server itself answered the current fingerprint, not a kept shell. */
+let isAudienceConfirmed = false;
 let channel: BroadcastChannel | null = null;
 const changeListeners = new Set<() => void>();
 let settleAudience: (() => void) | null = null;
@@ -87,6 +89,18 @@ export function rememberLocalStateAudience(audience: LocalStateAudience): void {
 }
 
 /**
+ * Records whether the server itself answered the page shell's fingerprint.
+ * @remarks
+ * A shell that opened from its kept answer, because the backend could not be
+ * reached, names the rights of an earlier answer. Whether they still apply is
+ * unknown until the server answers again.
+ * @param isConfirmed - Whether the shell's last answer came from the server.
+ */
+export function setLocalStateAudienceConfirmed(isConfirmed: boolean): void {
+  isAudienceConfirmed = isConfirmed;
+}
+
+/**
  * Resolves once the shell named the fingerprint of its first answer, or could not.
  * @remarks
  * The static app opens without server rendering: a route's loader
@@ -134,4 +148,20 @@ export function isCurrentLocalStateAudience(
     currentAudience.userId === audience.userId &&
     currentAudience.authorizationVersion === audience.authorizationVersion
   );
+}
+
+/**
+ * Whether a kept answer was given under rights the server confirmed for this document.
+ * @remarks
+ * Stricter than {@link isCurrentLocalStateAudience}, for a route that must not
+ * show kept entries while the account's current visibility is unknown: the
+ * fingerprint has to come from the server's own answer of the shell. A shell
+ * opened from its kept answer confirms nothing, so the route shows no kept
+ * entry until the server answers.
+ * @param audience - Whom the kept answer was given to.
+ */
+export function isConfirmedLocalStateAudience(
+  audience: LocalStateAudience,
+): boolean {
+  return isAudienceConfirmed && isCurrentLocalStateAudience(audience);
 }

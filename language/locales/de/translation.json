@@ -24,62 +24,36 @@
       "evening": "Guten Abend, {{name}}."
     },
     "subtitle": "Hier ist dein Überblick für heute.",
-    "kpi": {
-      "openTickets": "Offene Tickets",
-      "overdue": "Überfällig",
-      "inProgress": "In Bearbeitung",
-      "projects": "Projekte",
-      "sinceLastWeek": "seit letzter Woche",
-      "sinceYesterday": "seit gestern",
-      "sinceLastMonth": "seit letztem Monat"
+    "actions": {
+      "label": "Schnellaktionen",
+      "chat": "Chat",
+      "newTicket": "Neues Ticket"
+    },
+    "chips": {
+      "label": "Kennzahlen",
+      "open": "Offen",
+      "inProgress": "In Arbeit",
+      "review": "Review",
+      "projects": "Projekte"
     },
     "myTasks": {
       "title": "Meine Aufgaben",
-      "allTasks": "Alle Aufgaben",
-      "overdueBadge": "Überfällig",
-      "today": "Heute",
-      "noDueDate": "Keine Frist",
-      "empty": "Keine Aufgaben vorhanden.",
-      "columns": {
-        "task": "Aufgabe",
-        "project": "Projekt",
-        "due": "Fällig am"
-      }
+      "showAll": "Alle anzeigen",
+      "empty": "Keine offenen Aufgaben.",
+      "failed": "Aufgaben konnten nicht geladen werden.",
+      "loading": "Aufgaben werden geladen."
     },
-    "projectOverview": {
-      "title": "Projektübersicht",
+    "projects": {
+      "title": "Projekte",
+      "recentlyUpdated": "Zuletzt aktualisiert",
       "allProjects": "Alle Projekte",
       "taskCount": "{{done}} von {{total}} Aufgaben",
       "empty": "Keine Projekte vorhanden.",
-      "columns": {
-        "project": "Projekt",
-        "progress": "Fortschritt"
-      }
+      "failed": "Projekte konnten nicht geladen werden.",
+      "loading": "Projekte werden geladen."
     },
-    "recentlyEdited": {
-      "title": "Zuletzt bearbeitet",
-      "showAll": "Alle anzeigen",
-      "editedAgo": "{{relative}}",
-      "empty": "Noch nichts bearbeitet.",
-      "columns": {
-        "title": "Titel",
-        "project": "Projekt",
-        "edited": "Bearbeitet"
-      }
-    },
-    "deadlines": {
-      "title": "Anstehende Deadlines",
-      "showAll": "Alle anzeigen",
-      "today": "Heute",
-      "inDays": "in {{count}} Tagen",
-      "empty": "Keine anstehenden Deadlines.",
-      "columns": {
-        "date": "Datum",
-        "task": "Aufgabe",
-        "project": "Projekt",
-        "in": "In"
-      }
-    }
+    "retry": "Erneut versuchen",
+    "outdated": "Nicht aktuell"
   },
   "login": {
     "title": "Willkommen zurück",
@@ -2155,6 +2129,7 @@
       "allTypes": "Alle Typen",
       "status": "Status",
       "allStatuses": "Alle Status",
+      "openStatuses": "Offene Status",
       "priority": "Priorität",
       "allPriorities": "Alle Prioritäten",
       "milestone": "Meilenstein",

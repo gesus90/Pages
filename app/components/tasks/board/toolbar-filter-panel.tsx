@@ -25,6 +25,7 @@ import { cn } from "@/app/lib/cn";
 import { countActiveFilters, FILTER_ALL } from "@/app/lib/task-filters";
 import {
   BOARD_FILTER_NONE,
+  BOARD_STATUS_OPEN,
   DEFAULT_BOARD_PREFERENCES,
 } from "@/definition/BoardPreferences";
 
@@ -276,6 +277,10 @@ function ToolbarFilterSelects({
           onValueChange={(status) => update({ status })}
           options={[
             { value: FILTER_ALL, label: t("tasks.filter.allStatuses") },
+            {
+              value: BOARD_STATUS_OPEN,
+              label: t("tasks.filter.openStatuses"),
+            },
             ...statuses.map((status) => ({
               value: status.id,
               label: status.name,

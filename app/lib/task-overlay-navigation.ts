@@ -25,10 +25,26 @@ export const BOARD_DETAIL_INTENTS: ReadonlySet<string> = new Set([
   "set-attachment-search-release",
 ]);
 
+/** Navigation state with which a link to the tasks page asks for the dialog of a new ticket. */
+export const CREATE_TICKET_STATE = { createTicket: true } as const;
+
 const OVERLAY_TICKET_INTENTS: ReadonlySet<string> = new Set([
   ...BOARD_TICKET_UPDATE_INTENTS,
   ...BOARD_DETAIL_INTENTS,
 ]);
+
+/**
+ * Whether a navigation to the tasks page asked for the dialog of a new ticket.
+ * @param state - The state of the location, see {@link CREATE_TICKET_STATE}.
+ */
+export function isCreateTicketRequest(state: unknown): boolean {
+  return (
+    typeof state === "object" &&
+    state !== null &&
+    "createTicket" in state &&
+    state.createTicket === true
+  );
+}
 
 /** Recognizes a completed ticket change that does not alter shell settings. */
 export function isTaskOverlayMutation({

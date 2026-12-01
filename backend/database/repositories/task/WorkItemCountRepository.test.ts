@@ -33,6 +33,7 @@ const EMPTY = {
   openDelta: 0,
   overdue: 0,
   overdueDelta: 0,
+  review: 0,
 };
 
 it("returns an empty overview without querying for no projects", async () => {
@@ -43,7 +44,7 @@ it("returns an empty overview without querying for no projects", async () => {
 });
 
 it("maps the overview row and binds the scope", async () => {
-  const { repository, query } = repositoryOf([[1, 2, 3, 4, 5, 6n]]);
+  const { repository, query } = repositoryOf([[1, 2, 3, 4, 5, 6n, 7]]);
 
   await expect(
     repository.countOverview(["p1"], SCOPE, { departmentIds: ["d1"] }),
@@ -54,6 +55,7 @@ it("maps the overview row and binds the scope", async () => {
     assigned: 4,
     openDelta: 5,
     overdueDelta: 6,
+    review: 7,
   });
   expect(query).toHaveBeenCalledWith(
     expect.any(String),

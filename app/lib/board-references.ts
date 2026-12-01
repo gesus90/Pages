@@ -1,6 +1,7 @@
 import {
   BOARD_FILTER_ALL,
   BOARD_FILTER_NONE,
+  BOARD_STATUS_OPEN,
 } from "@/definition/BoardPreferences";
 
 import type { BoardPreferences } from "@/definition/BoardPreferences";
@@ -59,6 +60,8 @@ export function sanitizeBoardReferences(
     ),
     milestone: pickKnown(preferences.milestone, references.milestoneIds),
     project: pickKnown(preferences.project, references.projectIds),
-    status: pickKnown(preferences.status, references.statusIds),
+    status: pickKnown(preferences.status, references.statusIds, [
+      BOARD_STATUS_OPEN,
+    ]),
   };
 }

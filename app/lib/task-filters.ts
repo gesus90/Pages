@@ -1,6 +1,7 @@
 import {
   BOARD_FILTER_ALL,
   BOARD_FILTER_NONE,
+  BOARD_STATUS_OPEN,
   DEFAULT_BOARD_PREFERENCES,
 } from "@/definition/BoardPreferences";
 
@@ -60,6 +61,14 @@ function matchesType(item: WorkItemDetail, type: string): boolean {
   }
 
   return type === FILTER_ALL || item.type === type;
+}
+
+function matchesStatus(item: WorkItemDetail, status: string): boolean {
+  if (status === BOARD_STATUS_OPEN) {
+    return !item.isDone;
+  }
+
+  return status === FILTER_ALL || item.statusId === status;
 }
 
 function matchesAssignee(item: WorkItemDetail, assignee: string): boolean {
@@ -131,7 +140,7 @@ export function filterWorkItems(
       (filters.scope !== "mine" || isAssignedTo(item, viewer)) &&
       passes(filters.project, item.projectId) &&
       matchesType(item, filters.type) &&
-      passes(filters.status, item.statusId) &&
+      matchesStatus(item, filters.status) &&
       passes(filters.priority, item.priority) &&
       passes(filters.milestone, item.milestoneId) &&
       matchesAssignee(item, filters.assignee) &&

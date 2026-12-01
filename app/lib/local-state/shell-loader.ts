@@ -2,6 +2,7 @@ import { isShellData } from "@/app/lib/shell-data";
 
 import {
   rememberLocalStateAudience,
+  setLocalStateAudienceConfirmed,
   settleWithoutLocalStateAudience,
 } from "./local-state-audience";
 import { loadServerFirst } from "./local-state-loader";
@@ -29,7 +30,8 @@ const SHELL_STATE: LocalStateKind<ShellData> = {
  * `offline`, when the backend cannot be reached. A redirect, such as to the
  * sign-in page after the session ended, is passed on. The frame's account
  * and fingerprint are remembered before any route of the frame decides
- * whether its kept answer still applies.
+ * whether its kept answer still applies, together with whether the server
+ * itself named them or the frame opened from its kept answer.
  * @param signal - Ends the request when the load is cancelled.
  * @returns The frame, from the server or kept.
  */
@@ -55,6 +57,7 @@ export async function loadShell(
         return answer;
       },
     );
+    setLocalStateAudienceConfirmed(shell.localState === undefined);
     rememberLocalStateAudience({
       userId: shell.user.id,
       authorizationVersion: shell.authorizationVersion,

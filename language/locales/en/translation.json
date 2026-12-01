@@ -24,62 +24,36 @@
       "evening": "Good evening, {{name}}."
     },
     "subtitle": "Here is your overview for today.",
-    "kpi": {
-      "openTickets": "Open tickets",
-      "overdue": "Overdue",
+    "actions": {
+      "label": "Quick actions",
+      "chat": "Chat",
+      "newTicket": "New ticket"
+    },
+    "chips": {
+      "label": "Key figures",
+      "open": "Open",
       "inProgress": "In progress",
-      "projects": "Projects",
-      "sinceLastWeek": "since last week",
-      "sinceYesterday": "since yesterday",
-      "sinceLastMonth": "since last month"
+      "review": "Review",
+      "projects": "Projects"
     },
     "myTasks": {
       "title": "My tasks",
-      "allTasks": "All tasks",
-      "overdueBadge": "Overdue",
-      "today": "Today",
-      "noDueDate": "No due date",
-      "empty": "No tasks yet.",
-      "columns": {
-        "task": "Task",
-        "project": "Project",
-        "due": "Due"
-      }
+      "showAll": "Show all",
+      "empty": "No open tasks.",
+      "failed": "The tasks could not be loaded.",
+      "loading": "Loading tasks."
     },
-    "projectOverview": {
-      "title": "Project overview",
+    "projects": {
+      "title": "Projects",
+      "recentlyUpdated": "Recently updated",
       "allProjects": "All projects",
       "taskCount": "{{done}} of {{total}} tasks",
       "empty": "No projects yet.",
-      "columns": {
-        "project": "Project",
-        "progress": "Progress"
-      }
+      "failed": "The projects could not be loaded.",
+      "loading": "Loading projects."
     },
-    "recentlyEdited": {
-      "title": "Recently edited",
-      "showAll": "Show all",
-      "editedAgo": "{{relative}}",
-      "empty": "Nothing edited yet.",
-      "columns": {
-        "title": "Title",
-        "project": "Project",
-        "edited": "Edited"
-      }
-    },
-    "deadlines": {
-      "title": "Upcoming deadlines",
-      "showAll": "Show all",
-      "today": "Today",
-      "inDays": "in {{count}} days",
-      "empty": "No upcoming deadlines.",
-      "columns": {
-        "date": "Date",
-        "task": "Task",
-        "project": "Project",
-        "in": "In"
-      }
-    }
+    "retry": "Try again",
+    "outdated": "Not up to date"
   },
   "login": {
     "title": "Welcome back",
@@ -2155,6 +2129,7 @@
       "allTypes": "All Types",
       "status": "Status",
       "allStatuses": "All Statuses",
+      "openStatuses": "Open statuses",
       "priority": "Priority",
       "allPriorities": "All Priorities",
       "milestone": "Milestone",

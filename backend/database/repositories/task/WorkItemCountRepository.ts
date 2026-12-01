@@ -12,6 +12,7 @@ export interface WorkItemsOverview {
   readonly open: number;
   readonly overdue: number;
   readonly inProgress: number;
+  readonly review: number;
   readonly assigned: number;
   readonly openDelta: number;
   readonly overdueDelta: number;
@@ -45,6 +46,7 @@ function createEmptyOverview(): WorkItemsOverview {
     openDelta: 0,
     overdue: 0,
     overdueDelta: 0,
+    review: 0,
   };
 }
 
@@ -56,6 +58,7 @@ function toWorkItemsOverview(row: readonly DatabaseValue[]): WorkItemsOverview {
     openDelta: readCountColumn(row, 4, "open_delta_count"),
     overdue: readCountColumn(row, 1, "overdue_count"),
     overdueDelta: readCountColumn(row, 5, "overdue_delta_count"),
+    review: readCountColumn(row, 6, "review_count"),
   };
 }
 
@@ -115,7 +118,8 @@ export class WorkItemCountRepository {
             COUNT(CASE WHEN statuses.is_done = 0 AND statuses.key = 'in_progress' THEN 1 END) AS in_progress_count,
             COUNT(CASE WHEN statuses.is_done = 0 AND (work_items.assignee_id = $user_id OR work_items.assignee_group_id IN (SELECT group_id FROM user_group_members WHERE user_id = $user_id)) THEN 1 END) AS assigned_count,
             COUNT(CASE WHEN statuses.is_done = 0 AND work_items.created_at >= $week_ago_start THEN 1 END) AS open_delta_count,
-            COUNT(CASE WHEN statuses.is_done = 0 AND work_items.due_at IS NOT NULL AND try_date(work_items.due_at) <= $today_date AND try_date(work_items.due_at) >= $yesterday_date THEN 1 END) AS overdue_delta_count
+            COUNT(CASE WHEN statuses.is_done = 0 AND work_items.due_at IS NOT NULL AND try_date(work_items.due_at) <= $today_date AND try_date(work_items.due_at) >= $yesterday_date THEN 1 END) AS overdue_delta_count,
+            COUNT(CASE WHEN statuses.is_done = 0 AND statuses.key = 'review' THEN 1 END) AS review_count
         FROM work_items
         INNER JOIN workflow_statuses AS statuses
             ON statuses.id = work_items.status_id

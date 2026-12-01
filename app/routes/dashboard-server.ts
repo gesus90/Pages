@@ -1,16 +1,44 @@
 import { authenticatedUserContext } from "@/app/lib/auth.server";
 import { readLocalStateAudience } from "@/app/lib/local-state/local-state-audience.server";
 import { getApplicationServices } from "@/app/lib/services.server";
+import {
+  BOARD_STATUS_OPEN,
+  boardFilterQuery,
+} from "@/definition/BoardPreferences";
+import { PERMISSION } from "@/definition/Role";
 
-import type { DashboardDeadline } from "@/app/components/dashboard/dashboard-upcoming-deadlines";
 import type { DashboardMyTask } from "@/app/components/dashboard/dashboard-my-tasks";
 import type { DashboardProjectEntry } from "@/app/components/dashboard/dashboard-project-overview";
-import type { DashboardRecentItem } from "@/app/components/dashboard/dashboard-recently-edited";
-import type { ProjectWorkItemCounts } from "@/backend/database/repositories/TaskRepository";
+import type { DashboardChip } from "@/app/components/dashboard/dashboard-status-chips";
+import type {
+  ProjectWorkItemCounts,
+  WorkItemsOverview,
+} from "@/backend/database/repositories/TaskRepository";
+import type { BoardFilterSelection } from "@/definition/BoardPreferences";
 import type { Project } from "@/definition/Project";
-import type { WorkItemDetail } from "@/definition/Task";
+import type { WorkItemDetail, WorkflowStatus } from "@/definition/Task";
 import type { DashboardLoaderData } from "./dashboard";
 import type { Route } from "./+types/dashboard-server";
+
+/** How many of the account's own open tickets the dashboard lists. */
+const MY_TASK_LIMIT = 5;
+
+/** How many of the most recently updated projects the dashboard lists. */
+const PROJECT_LIMIT = 4;
+
+/** The status keys the overview counts for a chip of their own. */
+const STATUS_CHIP_KEYS = {
+  inProgress: "in_progress",
+  review: "review",
+} as const;
+
+/** What a chip of the dashboard is built from. */
+interface DashboardChipFacts {
+  readonly overview: WorkItemsOverview;
+  readonly statuses: readonly WorkflowStatus[];
+  /** The number of visible projects, or `null` without the right to see projects. */
+  readonly projectCount: number | null;
+}
 
 function startOfToday(now: number): number {
   const day = new Date(now);
@@ -39,39 +67,17 @@ function formatUtcDate(value: number): string {
   return new Date(value).toISOString().slice(0, 10);
 }
 
-function isSameDay(first: number, second: number): boolean {
-  const firstDay = new Date(first);
-  const secondDay = new Date(second);
-
-  return (
-    firstDay.getFullYear() === secondDay.getFullYear() &&
-    firstDay.getMonth() === secondDay.getMonth() &&
-    firstDay.getDate() === secondDay.getDate()
-  );
-}
-
 function compareByUpdatedAtDesc(first: Project, second: Project): number {
   return second.updatedAt.localeCompare(first.updatedAt);
 }
 
-function toDashboardMyTask(
-  item: WorkItemDetail,
-  now: number,
-  todayStart: number,
-): DashboardMyTask {
-  const dueTime = item.dueAt === null ? null : Date.parse(item.dueAt);
-
+function toDashboardMyTask(item: WorkItemDetail): DashboardMyTask {
   return {
-    dueAt: item.dueAt,
     id: item.id,
-    isDueToday:
-      dueTime !== null && !Number.isNaN(dueTime) && isSameDay(dueTime, now),
-    isOverdue:
-      !item.isDone &&
-      dueTime !== null &&
-      !Number.isNaN(dueTime) &&
-      dueTime < todayStart,
+    key: item.key,
     projectName: item.projectName,
+    statusKey: item.statusKey,
+    statusName: item.statusName,
     title: item.title,
   };
 }
@@ -94,36 +100,76 @@ function toProjectOverviewEntry(
   };
 }
 
-function toDashboardRecentItem(item: WorkItemDetail): DashboardRecentItem {
-  return {
-    id: item.id,
-    projectName: item.projectName,
-    title: item.title,
-    updatedAt: item.updatedAt,
-  };
-}
-
-function toDashboardDeadline(
-  item: WorkItemDetail,
-  todayStart: number,
-): DashboardDeadline {
-  const dueTime = Date.parse(item.dueAt ?? "");
-  const daysLeft = Number.isNaN(dueTime)
-    ? 0
-    : Math.max(0, Math.ceil((startOfToday(dueTime) - todayStart) / 86_400_000));
-
-  return {
-    daysLeft,
-    dueAt: item.dueAt ?? "",
-    id: item.id,
-    projectName: item.projectName,
-    title: item.title,
-  };
+/**
+ * The address of the task list that shows exactly the tickets a counter counts.
+ * @remarks
+ * The counters count tickets of every type, so the type filter is lifted;
+ * every other filter is written out with its default.
+ */
+function taskListAddress(selection: BoardFilterSelection): string {
+  return `/aufgaben?${boardFilterQuery({ type: "all", ...selection })}`;
 }
 
 /**
- * Returns the personalized greeting plus aggregated dashboard numbers; the
- * endpoint `/dashboard-api/page` answers with them.
+ * The chip of one status, or none when its counter and the task list would
+ * not mean the same tickets.
+ * @remarks
+ * The overview counts by status key while the task list filters by one status
+ * id. Both agree only while exactly one status carries the key and that
+ * status is not a done one.
+ */
+function statusChips(
+  kind: keyof typeof STATUS_CHIP_KEYS,
+  facts: DashboardChipFacts,
+): DashboardChip[] {
+  const matching = facts.statuses.filter(
+    (candidate) => candidate.key === STATUS_CHIP_KEYS[kind],
+  );
+  const status = matching.length === 1 ? matching[0] : undefined;
+
+  if (!status || status.isDone) {
+    return [];
+  }
+
+  return [
+    {
+      count: facts.overview[kind],
+      kind,
+      to: taskListAddress({ status: status.id }),
+    },
+  ];
+}
+
+/** The chips of the dashboard, each with the list of exactly the entries it counts. */
+function toDashboardChips(facts: DashboardChipFacts): DashboardChip[] {
+  return [
+    {
+      count: facts.overview.open,
+      kind: "open",
+      to: taskListAddress({ status: BOARD_STATUS_OPEN }),
+    },
+    ...statusChips("inProgress", facts),
+    ...statusChips("review", facts),
+    ...(facts.projectCount === null
+      ? []
+      : [
+          {
+            count: facts.projectCount,
+            kind: "projects" as const,
+            to: "/projekte",
+          },
+        ]),
+  ];
+}
+
+/**
+ * Returns the personalized greeting, the account's next tickets, its projects
+ * and the counters of the dashboard; the endpoint `/dashboard-api/page`
+ * answers with them.
+ *
+ * @remarks
+ * Every list and counter is read through the services with the account's
+ * current visibility, so the answer holds nothing the account may not see.
  *
  * @param context - Route context holding the authenticated user.
  * @returns Greeting data and every dashboard section.
@@ -139,9 +185,11 @@ export async function loader({
 
   const now = Date.now();
   const todayStart = startOfToday(now);
-  const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
-  const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
   const services = await getApplicationServices();
+  const canViewProjects = await services.permissionService.allows(
+    user,
+    PERMISSION.PARTICIPATE_IN_PROJECTS,
+  );
   const projects = await services.projectService.findAll(user);
   const projectIds = projects.map((project) => project.id);
 
@@ -151,7 +199,7 @@ export async function loader({
     {
       todayDate: formatUtcDate(todayStart),
       userId: user.id,
-      weekAgoStart: formatTimestamp(weekAgo),
+      weekAgoStart: formatTimestamp(now - 7 * 24 * 60 * 60 * 1000),
       yesterdayDate: formatUtcDate(todayStart - 86_400_000),
     },
   );
@@ -160,60 +208,37 @@ export async function loader({
     projectIds,
   );
 
-  // Own tickets only: assigned to me or to one of my groups. Without any, the
-  // panel shows its empty state instead of other people's tickets.
+  // Own tickets only: assigned to me or to one of my groups, each ticket once.
+  // The order is applied before the limit, so the five rows are the next ones.
   const myTaskItems = await services.taskService.findAll(user, {
     archived: "active",
     assignedToUserId: user.id,
-    limit: 5,
+    limit: MY_TASK_LIMIT,
     openOnly: true,
-    orderBy: "due_nulls_last",
+    orderBy: "work_queue",
   });
 
-  const myTasks: DashboardMyTask[] = myTaskItems.map((item) =>
-    toDashboardMyTask(item, now, todayStart),
-  );
-
-  const projectOverview: DashboardProjectEntry[] = projects
-    .slice()
-    .sort(compareByUpdatedAtDesc)
-    .slice(0, 4)
-    .map((project) => toProjectOverviewEntry(project, countsByProject));
-
-  const recentlyEdited: DashboardRecentItem[] = (
-    await services.taskService.findAll(user, {
-      archived: "active",
-      limit: 4,
-      orderBy: "updated_desc",
-    })
-  ).map((item) => toDashboardRecentItem(item));
-
-  const upcomingDeadlines: DashboardDeadline[] = (
-    await services.taskService.findAll(user, {
-      archived: "active",
-      hasDueDate: true,
-      limit: 3,
-      openOnly: true,
-      orderBy: "due_asc",
-    })
-  ).map((item) => toDashboardDeadline(item, todayStart));
+  const projectOverview: DashboardProjectEntry[] = canViewProjects
+    ? projects
+        .slice()
+        .sort(compareByUpdatedAtDesc)
+        .slice(0, PROJECT_LIMIT)
+        .map((project) => toProjectOverviewEntry(project, countsByProject))
+    : [];
+  const permissions = await services.taskService.actionPermissions(user);
 
   return {
+    audience: await readLocalStateAudience(services, user),
+    canCreateTickets: permissions.canWrite,
+    canViewProjects,
+    chips: toDashboardChips({
+      overview,
+      projectCount: canViewProjects ? projects.length : null,
+      statuses: await services.taskService.findAllStatuses(user),
+    }),
     displayName: user.displayName,
     hour: new Date().getHours(),
-    inProgressTickets: overview.inProgress,
-    myTasks,
-    newProjects: projects.filter(
-      (project) => Date.parse(project.createdAt) >= monthAgo,
-    ).length,
-    openDelta: overview.openDelta,
-    openTickets: overview.open,
-    overdueDelta: overview.overdueDelta,
-    overdueTickets: overview.overdue,
-    projectCount: projects.length,
+    myTasks: myTaskItems.map((item) => toDashboardMyTask(item)),
     projectOverview,
-    recentlyEdited,
-    upcomingDeadlines,
-    audience: await readLocalStateAudience(services, user),
   };
 }

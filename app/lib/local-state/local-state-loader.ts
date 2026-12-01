@@ -22,6 +22,14 @@ export interface LocalStateMark {
 /** Route data that may come from the browser's local state. */
 export type WithLocalState<T> = T & { readonly localState?: LocalStateMark };
 
+/** What a route that renders its own loading and failure states shows instead of an answer. */
+export interface LocalStateGaps<T> {
+  /** Shown at once while the route opens without a kept answer and asks the server. */
+  readonly loading: T;
+  /** Shown when the server could not answer and no kept answer applies. */
+  readonly failed: T;
+}
+
 const openRoutes = new Map<string, number>();
 
 /**
@@ -68,6 +76,11 @@ export function isUnreachable(error: unknown): boolean {
 function isRefusal(error: unknown): boolean {
   if (error instanceof Response && error.headers.has("Location")) return true;
   return REFUSED_STATUSES.has(failedStatus(error) ?? 0);
+}
+
+/** Whether a route load ended because the navigation it belonged to was cancelled. */
+function isCancelled(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 /** The kept answer of a route, if it still applies to the signed-in context. */
@@ -131,6 +144,58 @@ export async function loadLocalFirst<T extends object>(
         };
     } else if (isRefusal(error)) await localState.remove(route);
     throw error;
+  }
+}
+
+/**
+ * Loads a route like {@link loadLocalFirst} for a route that renders its own loading and failure states.
+ *
+ * @remarks
+ * Opening the route never waits for the server: without a kept answer it
+ * shows `gaps.loading`, marked `stale`, so the route asks the server while it
+ * is shown. When reading the server fails for any reason but a refusal, the
+ * kept answer is shown, or `gaps.failed` without one, marked `offline`, so
+ * the route asks again. A refusal or a redirect removes the kept answer and
+ * is passed on, and so is a cancelled load. A gap carries a mark and is
+ * therefore never kept.
+ *
+ * @param route - The key of the route's answers, see {@link localStateRoute}.
+ * @param kind - The stored form of the route's answers.
+ * @param serverLoader - Reads the route from the server.
+ * @param gaps - What the route shows while it has no answer.
+ */
+export async function loadLocalFirstWithGaps<T extends object>(
+  route: string,
+  kind: LocalStateKind<T>,
+  serverLoader: () => Promise<T>,
+  gaps: LocalStateGaps<T>,
+): Promise<WithLocalState<T>> {
+  // A kept answer applies only under the rights the shell's loader names.
+  await whenLocalStateAudienceSettled();
+  if (!openRoutes.has(route)) {
+    const kept = await readKept(route, kind);
+    return kept
+      ? {
+          ...kept.payload,
+          localState: { state: "stale", savedAt: kept.savedAt },
+        }
+      : { ...gaps.loading, localState: { state: "stale", savedAt: 0 } };
+  }
+  try {
+    return await serverLoader();
+  } catch (error: unknown) {
+    if (isCancelled(error)) throw error;
+    if (isRefusal(error)) {
+      await localState.remove(route);
+      throw error;
+    }
+    const kept = await readKept(route, kind);
+    return kept
+      ? {
+          ...kept.payload,
+          localState: { state: "offline", savedAt: kept.savedAt },
+        }
+      : { ...gaps.failed, localState: { state: "offline", savedAt: 0 } };
   }
 }
 
