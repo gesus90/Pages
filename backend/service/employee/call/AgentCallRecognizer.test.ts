@@ -34,12 +34,19 @@ function text(value: string): SpeechTestOutcome {
   return { ok: true, text: value };
 }
 
-/** One block of 100 ms; loud unless silent. */
+/** One block of 100 ms; a voiced syllable at 125 Hz unless silent. */
 function block(isLoud = true): Buffer {
   const pcm = Buffer.alloc(BLOCK_BYTES);
-  if (isLoud)
-    for (let index = 0; index < BLOCK_BYTES / 2; index += 1)
-      pcm.writeInt16LE(index % 2 === 0 ? 8_000 : -8_000, index * 2);
+  if (!isLoud) return pcm;
+  const samples = BLOCK_BYTES / 2;
+  for (let index = 0; index < samples; index += 1) {
+    const envelope = Math.sin((Math.PI * index) / samples) ** 2;
+    const time = index / 16_000;
+    let tone = 0;
+    for (let harmonic = 1; harmonic <= 4; harmonic += 1)
+      tone += Math.sin(2 * Math.PI * 125 * harmonic * time) / harmonic;
+    pcm.writeInt16LE(Math.round(envelope * tone * 8_000), index * 2);
+  }
   return pcm;
 }
 

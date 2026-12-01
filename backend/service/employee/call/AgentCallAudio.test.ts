@@ -118,6 +118,7 @@ it("measures sound frame by frame", () => {
     durationMs: Math.round((321 * 1000) / 8000),
     activeMs: 20,
     peak: 0.5,
+    voicedMs: 0,
   });
 });
 
@@ -145,13 +146,28 @@ it("uses one-sample frames for very low sample rates", () => {
 
 it("detects silent utterances", () => {
   expect(
-    isSilentUtterance({ durationMs: 1000, activeMs: 100, peak: 0.5 }),
+    isSilentUtterance({
+      durationMs: 1000,
+      activeMs: 100,
+      peak: 0.5,
+      voicedMs: 0,
+    }),
   ).toBe(true);
   expect(
-    isSilentUtterance({ durationMs: 1000, activeMs: 400, peak: 0.01 }),
+    isSilentUtterance({
+      durationMs: 1000,
+      activeMs: 400,
+      peak: 0.01,
+      voicedMs: 0,
+    }),
   ).toBe(true);
   expect(
-    isSilentUtterance({ durationMs: 1000, activeMs: 400, peak: 0.5 }),
+    isSilentUtterance({
+      durationMs: 1000,
+      activeMs: 400,
+      peak: 0.5,
+      voicedMs: 0,
+    }),
   ).toBe(false);
 });
 

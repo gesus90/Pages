@@ -29,7 +29,7 @@ die Verbindung nicht zustande kommt oder nicht wiederkommt.
    (16 kHz, 16 Bit, etwa 43 ms) sofort über die Verbindung. Nach 200 ms Pause
    meldet der Browser die Pause (`quiet`), nach 600 ms das Ende (`end`) mit der
    Zahl der Blöcke und der Blöcke mit Sprache. Beim freien Sprechen wird ein
-   Beitrag unter 300 ms Sprache verworfen (`cancel`). Für das Dazwischenreden
+   Beitrag unter 200 ms Sprache verworfen (`cancel`). Für das Dazwischenreden
    während einer Antwort gilt die Sprachbestätigung unter Punkt 7.
 3. **Erkennung während des Sprechens (`AgentCallRecognizer`).** Der Server
    hält die Blöcke geordnet im Speicher und erkennt die wachsende Äußerung in
@@ -41,7 +41,20 @@ die Verbindung nicht zustande kommt oder nicht wiederkommt.
    Aufnahme einmal.
 4. **Genau ein Turn.** Zu wenig Ton, leere Texte, Geräuschbeschreibungen wie
    „[Musik]“ und Texte, die Erkenner bei Stille erfinden, ergeben `silent` und
-   keinen Turn. Sonst sendet der Server `transcript` und ruft den Agent genau
+   keinen Turn. Dasselbe gilt für Texte aus nichts als Fülllauten wie „äh“,
+   „ähm“, „hm“ oder „mhhh“. Beginnt ein Satz nur mit einem Fülllaut, bleibt
+   er vollständig („Äh, stopp bitte“). Zustimmendes „Mhm“ und kurze Antworten
+   wie „Ja“ und „Nein“ bleiben erhalten. Zusätzlich bewertet der Server das
+   Mikrofonsignal (`AgentCallAudio.ts`): Er zählt die Zeit, in der sich das
+   Signal wie eine Stimme periodisch wiederholt (Tonhöhe 60–400 Hz, mit
+   gleichbleibender Tonhöhe über mindestens 60 ms) und mindestens doppelt so
+   laut ist wie der leise Teil der Aufnahme. Jede erkannte Silbe braucht davon
+   40 ms, höchstens sechs Silben zählen. Ein einzelnes „Stopp“ ist von der
+   Mindestdauer von 200 ms Ton ausgenommen, braucht aber ebenfalls Stimme.
+   Gleichmäßiges Rauschen eines leeren Raums, Brummen, Husten, Tastaturklicks
+   und der reine tiefe Ton eines Türschlags erreichen das nicht. So bleiben
+   erfundene Wörter wie „Thank you“ ohne Stimme in der Aufnahme ohne Turn,
+   gesprochen aber erlaubt. Sonst sendet der Server `transcript` und ruft den Agent genau
    einmal im Chat-Kontext des Direktchats auf
    (`AgentEmployeeSessions.startVoiceTurn`).
 5. **Phrasen und Synthese.** Der Antworttext wird während des Entstehens an
@@ -67,9 +80,12 @@ die Verbindung nicht zustande kommt oder nicht wiederkommt.
    Vorlauf und während des Nachhalls. Während die Antwort spielt, puffert der
    Browser einen möglichen Sprachbeginn. Die Antwort läuft weiter, während
    die Spracherkennung den Ausschnitt prüft. Bestätigt sie verständliche
-   Nutzersprache, stoppt die Wiedergabe. Ein einzelnes „Stopp“ genügt. Der
-   gepufferte Anfang gehört zum selben Redebeitrag wie die folgenden Wörter.
-   Bei Geräuschen läuft die Antwort weiter. Mit **Antwort stoppen** in der
+   Nutzersprache, stoppt die Wiedergabe. Ein einzelnes „Stopp“ genügt, auch
+   nach einem Fülllaut („Äh, stopp bitte“). Die Probe durchläuft dieselbe
+   Prüfung wie ein Turn (Punkt 4): Ein alleinstehender Fülllaut, Husten,
+   Tastatur und Raumrauschen stoppen nichts. Der gepufferte Anfang gehört zum
+   selben Redebeitrag wie die folgenden Wörter. Bei Geräuschen läuft die
+   Antwort weiter. Mit **Antwort stoppen** in der
    Anrufleiste lässt sich die Wiedergabe auch von Hand unterbrechen. Das
    Mikrofon behält seine Einstellung. Erst wenn die Person spricht, entsteht
    ein neuer Turn.

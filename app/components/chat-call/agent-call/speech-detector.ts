@@ -62,8 +62,12 @@ const NEXT_PROBE_MS = 650;
 const PROBE_PAUSE_MS = 100;
 const PROBE_WINDOW_MS = 1_800;
 
-/** The shortest stretch of speech that is sent, in milliseconds. */
-const MINIMUM_UTTERANCE_MS = 300;
+/**
+ * The shortest stretch of speech that is sent, in milliseconds. A short “Ja”
+ * must arrive; the server rejects coughs, clicks and hesitation sounds by
+ * their signal and their transcript.
+ */
+const MINIMUM_UTTERANCE_MS = 200;
 
 /** The longest utterance; a longer one is cut here and sent. */
 const MAXIMUM_UTTERANCE_MS = 30_000;
