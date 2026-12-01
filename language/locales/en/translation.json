@@ -52,6 +52,33 @@
       "failed": "The projects could not be loaded.",
       "loading": "Loading projects."
     },
+    "needsYou": {
+      "title": "Needs you",
+      "unreadChats_one": "{{count}} unread chat",
+      "unreadChats_other": "{{count}} unread chats",
+      "openChat": "Open in chat"
+    },
+    "running": {
+      "title": "Running now",
+      "allRuns": "All runs"
+    },
+    "runs": {
+      "status": {
+        "running": "Running",
+        "waiting": "Waiting",
+        "pausing": "Pausing",
+        "paused": "Paused",
+        "stopping": "Stopping",
+        "failed": "Failed",
+        "interrupted": "Interrupted",
+        "blocked": "Blocked",
+        "closeoutOpen": "Closeout open"
+      },
+      "startedBy": "started by {{name}}",
+      "step": "Step: {{name}}",
+      "progress": "{{done}} of {{total}} steps",
+      "failed": "The agent runs could not be loaded."
+    },
     "retry": "Try again",
     "outdated": "Not up to date"
   },

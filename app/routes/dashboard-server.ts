@@ -1,6 +1,7 @@
 import { authenticatedUserContext } from "@/app/lib/auth.server";
 import { readLocalStateAudience } from "@/app/lib/local-state/local-state-audience.server";
 import { getApplicationServices } from "@/app/lib/services.server";
+import { logCaughtError } from "@/backend/logging/Logger";
 import {
   BOARD_STATUS_OPEN,
   boardFilterQuery,
@@ -9,14 +10,25 @@ import { PERMISSION } from "@/definition/Role";
 
 import type { DashboardMyTask } from "@/app/components/dashboard/dashboard-my-tasks";
 import type { DashboardProjectEntry } from "@/app/components/dashboard/dashboard-project-overview";
+import type {
+  DashboardActivity,
+  DashboardRunEntry,
+  DashboardRunStatus,
+} from "@/app/components/dashboard/dashboard-run-blocks";
 import type { DashboardChip } from "@/app/components/dashboard/dashboard-status-chips";
+import type { ApplicationServices } from "@/app/lib/services.server";
 import type {
   ProjectWorkItemCounts,
   WorkItemsOverview,
 } from "@/backend/database/repositories/TaskRepository";
+import type {
+  AgentPlanAttentionKind,
+  AgentPlanDashboardRun,
+} from "@/backend/service/agents/AgentPlanDashboardRuns";
 import type { BoardFilterSelection } from "@/definition/BoardPreferences";
 import type { Project } from "@/definition/Project";
 import type { WorkItemDetail, WorkflowStatus } from "@/definition/Task";
+import type { User } from "@/definition/User";
 import type { DashboardLoaderData } from "./dashboard";
 import type { Route } from "./+types/dashboard-server";
 
@@ -31,6 +43,16 @@ const STATUS_CHIP_KEYS = {
   inProgress: "in_progress",
   review: "review",
 } as const;
+
+/** What the status pill says for each reason an ended run waits for its starter. */
+const ATTENTION_STATUS: Readonly<
+  Record<AgentPlanAttentionKind, DashboardRunStatus>
+> = {
+  blocked: "blocked",
+  closeout_open: "closeoutOpen",
+  failed: "failed",
+  interrupted: "interrupted",
+};
 
 /** What a chip of the dashboard is built from. */
 interface DashboardChipFacts {
@@ -163,14 +185,107 @@ function toDashboardChips(facts: DashboardChipFacts): DashboardChip[] {
 }
 
 /**
- * Returns the personalized greeting, the account's next tickets, its projects
- * and the counters of the dashboard; the endpoint `/dashboard-api/page`
- * answers with them.
- *
+ * The address of exactly one run.
+ * @remarks
+ * The plan page opens and controls a run of the account itself. A run of
+ * somebody else is read in the run view, which every reader of the plan may open.
+ */
+function runAddress(run: AgentPlanDashboardRun): string {
+  const runId = encodeURIComponent(run.runId);
+
+  return run.isOwn
+    ? `/agents/plans?planId=${encodeURIComponent(run.planId)}&runId=${runId}`
+    : `/agents/runs?runId=${runId}`;
+}
+
+/** What the status pill of an unfinished run says; a wait for a workspace comes first. */
+function activeRunStatus(run: AgentPlanDashboardRun): DashboardRunStatus {
+  if (run.isWaitingForWorkspace) {
+    return "waiting";
+  }
+
+  if (
+    run.status === "pausing" ||
+    run.status === "paused" ||
+    run.status === "stopping"
+  ) {
+    return run.status;
+  }
+
+  return "running";
+}
+
+function toDashboardRunEntry(
+  run: AgentPlanDashboardRun,
+  status: DashboardRunStatus,
+): DashboardRunEntry {
+  return {
+    planName: run.planName,
+    progress: run.details,
+    projectName: run.projectName,
+    runId: run.runId,
+    startedByName: run.isOwn ? null : run.startedByName,
+    status,
+    to: runAddress(run),
+  };
+}
+
+/**
+ * Reads the runs of the dashboard without letting their failure take the page down.
+ * @remarks
+ * The runs come from another part of Pages than tickets and projects. When
+ * they cannot be read, the dashboard still answers and names the failed read,
+ * so its blocks show a failure instead of an empty list.
+ */
+async function readDashboardRuns(
+  services: ApplicationServices,
+  user: User,
+): Promise<Pick<DashboardActivity, "state" | "needsYou" | "running">> {
+  try {
+    const runs = await services.agentPlanDashboardRunService.read(user.id);
+
+    return {
+      needsYou: runs.needsAttention.map((run) =>
+        toDashboardRunEntry(run, ATTENTION_STATUS[run.kind]),
+      ),
+      running: runs.running.map((run) =>
+        toDashboardRunEntry(run, activeRunStatus(run)),
+      ),
+      state: "ready",
+    };
+  } catch (error: unknown) {
+    logCaughtError("dashboard_runs", error, "error");
+
+    return { needsYou: [], running: [], state: "failed" };
+  }
+}
+
+/**
+ * Counts the account's conversations with unread messages.
+ * @remarks
+ * The count only offers a link to the chat; when it cannot be read the link
+ * is left out and the dashboard still answers.
+ */
+async function readUnreadChats(
+  services: ApplicationServices,
+  user: User,
+): Promise<number> {
+  try {
+    return await services.conversationReader.unreadConversationCount(user);
+  } catch (error: unknown) {
+    logCaughtError("dashboard_unread_chats", error, "error");
+
+    return 0;
+  }
+}
+
+/**
+ * Returns the personalized greeting, the account's next tickets, its projects,
+ * the runs that wait for it or run now and the counters of the dashboard; the
+ * endpoint `/dashboard-api/page` answers with them.
  * @remarks
  * Every list and counter is read through the services with the account's
  * current visibility, so the answer holds nothing the account may not see.
- *
  * @param context - Route context holding the authenticated user.
  * @returns Greeting data and every dashboard section.
  */
@@ -226,8 +341,13 @@ export async function loader({
         .map((project) => toProjectOverviewEntry(project, countsByProject))
     : [];
   const permissions = await services.taskService.actionPermissions(user);
+  const [runs, unreadChats] = await Promise.all([
+    readDashboardRuns(services, user),
+    readUnreadChats(services, user),
+  ]);
 
   return {
+    activity: { ...runs, unreadChats },
     audience: await readLocalStateAudience(services, user),
     canCreateTickets: permissions.canWrite,
     canViewProjects,

@@ -405,6 +405,14 @@ export class ConversationReader {
     return this.dependencies.messages.hasSender(record.id, id);
   }
 
+  /**
+   * Counts the person's conversations with unread messages that are not muted.
+   * @param person - The signed-in account; only its own conversations count.
+   */
+  public async unreadConversationCount(person: User): Promise<number> {
+    return this.dependencies.conversations.unreadConversationCount(person.id);
+  }
+
   /** Reads the unread counts of the person after a change of the read state. */
   public async readState(
     person: User,

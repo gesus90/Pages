@@ -57,6 +57,7 @@ import { createPlanWorkspaceAccess } from "./plan-access-services.server";
 
 import type { AgentSessionService } from "@/backend/service/agents/sessions/AgentSessionService";
 import type { AgentPlanActiveRunService } from "@/backend/service/agents/AgentPlanActiveRuns";
+import type { AgentPlanDashboardRunService } from "@/backend/service/agents/AgentPlanDashboardRuns";
 import type { AgentPlanOverviewService } from "@/backend/service/agents/AgentPlanOverview";
 import type { AgentPlanRunHistoryService } from "@/backend/service/agents/AgentPlanRunHistoryService";
 import type { AgentPlanManagement } from "@/backend/service/agents/AgentPlanManagement";
@@ -91,6 +92,8 @@ export interface AgentPlanServices {
   readonly agentLocalSessionPreparation: AgentLocalSessionPreparation;
   /** The unfinished runs of one person, for clients that list them without the plan page. */
   readonly agentPlanActiveRunService: AgentPlanActiveRunService;
+  /** The runs of visible plans the dashboard names: unfinished ones and those that wait for their starter. */
+  readonly agentPlanDashboardRunService: AgentPlanDashboardRunService;
   /** The plans that concern one person with their latest own run, for Pica Mobile. */
   readonly agentPlanOverviewService: AgentPlanOverviewService;
   /** The runs of the plan page's history the person may read, without their content. */
@@ -151,6 +154,7 @@ export async function createPlanProcessingServices(
 export type AgentPlanLoaderServices = Pick<
   AgentPlanServices,
   | "agentPlanActiveRunService"
+  | "agentPlanDashboardRunService"
   | "agentPlanOverviewService"
   | "agentPlanRunHistoryService"
   | "picaMobileNotifications"

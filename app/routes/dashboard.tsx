@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
   useLoaderData,
@@ -10,6 +11,13 @@ import { DashboardMyTasks } from "@/app/components/dashboard/dashboard-my-tasks"
 import { DashboardPanel } from "@/app/components/dashboard/dashboard-panel";
 import { DashboardOutdatedMark } from "@/app/components/dashboard/dashboard-panel-states";
 import { DashboardProjectOverview } from "@/app/components/dashboard/dashboard-project-overview";
+import {
+  DashboardNeedsYou,
+  DashboardRunningPlans,
+  DashboardRunsFailure,
+  isDashboardActivity,
+  NO_DASHBOARD_ACTIVITY,
+} from "@/app/components/dashboard/dashboard-run-blocks";
 import { DashboardScrollArea } from "@/app/components/dashboard/dashboard-scroll-area";
 import { DashboardStatusChips } from "@/app/components/dashboard/dashboard-status-chips";
 import { useLocalStateRoute } from "@/app/components/common/use-local-state-route";
@@ -30,6 +38,7 @@ import {
 import type { DashboardMyTask } from "@/app/components/dashboard/dashboard-my-tasks";
 import type { DashboardBlockState } from "@/app/components/dashboard/dashboard-panel-states";
 import type { DashboardProjectEntry } from "@/app/components/dashboard/dashboard-project-overview";
+import type { DashboardActivity } from "@/app/components/dashboard/dashboard-run-blocks";
 import type { DashboardChip } from "@/app/components/dashboard/dashboard-status-chips";
 import type { LocalStateRouteKind } from "@/app/components/common/use-local-state-route";
 import type { LocalStateAudience } from "@/app/lib/local-state/local-state-audience";
@@ -51,6 +60,8 @@ export interface DashboardLoaderData {
   readonly chips: readonly DashboardChip[];
   readonly myTasks: readonly DashboardMyTask[];
   readonly projectOverview: readonly DashboardProjectEntry[];
+  /** The runs that wait for the account or run now, and its unread conversations. */
+  readonly activity: DashboardActivity;
   readonly audience: LocalStateAudience;
   /** Set in the browser only, while the dashboard has no answer of the server to show. */
   readonly gap?: DashboardGap;
@@ -74,6 +85,15 @@ interface DashboardTasksPanelProps extends DashboardBlockProps {
 interface DashboardProjectsPanelProps extends DashboardBlockProps {
   readonly projects: readonly DashboardProjectEntry[];
 }
+
+interface DashboardActivityBlocksProps {
+  readonly activity: DashboardActivity;
+  readonly isRetrying: boolean;
+  readonly onRetry: () => void;
+}
+
+/** How often the dashboard reads again while it shows runs, in milliseconds. */
+const RUN_REFRESH_MILLISECONDS = 30_000;
 
 /** The task list with the account's own open tickets of every type. */
 const MY_OPEN_TASKS_ADDRESS = `/aufgaben?${boardFilterQuery({
@@ -113,6 +133,8 @@ function isDashboardLoaderData(value: unknown): value is DashboardLoaderData {
     typeof value.hour === "number" &&
     hasDashboardRights(value) &&
     hasDashboardLists(value) &&
+    "activity" in value &&
+    isDashboardActivity(value.activity) &&
     "audience" in value &&
     isLocalStateAudience(value.audience)
   );
@@ -126,7 +148,7 @@ function isDashboardLoaderData(value: unknown): value is DashboardLoaderData {
  * dashboard shows no kept entry.
  */
 const DASHBOARD_STATE: LocalStateRouteKind<DashboardLoaderData> = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   isPayload: isDashboardLoaderData,
   isCurrent: (page) => isConfirmedLocalStateAudience(page.audience),
   ownerOf: (page) => page.audience.userId,
@@ -136,6 +158,7 @@ const DASHBOARD_STATE: LocalStateRouteKind<DashboardLoaderData> = {
 /** What the dashboard shows while it has no answer of the server: no entry and no right. */
 function dashboardGap(gap: DashboardGap): DashboardLoaderData {
   return {
+    activity: NO_DASHBOARD_ACTIVITY,
     audience: { authorizationVersion: "", userId: "" },
     canCreateTickets: false,
     canViewProjects: false,
@@ -236,12 +259,83 @@ function DashboardProjectsPanel({
 }
 
 /**
- * Renders the dashboard: greeting and quick actions, the counters, the
- * account's next tickets and the most recently updated projects.
+ * Reads the dashboard again at a slow pace while it shows runs.
+ * @remarks
+ * A run changes its status and its step without a live notice, so the rows
+ * would otherwise stay as they were when the page opened. A hidden tab asks
+ * nothing.
+ */
+function useRunRefresh(isWanted: boolean): void {
+  const { revalidate } = useRevalidator();
+
+  useEffect(() => {
+    if (!isWanted) {
+      return undefined;
+    }
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void revalidate();
+      }
+    }, RUN_REFRESH_MILLISECONDS);
+
+    return () => window.clearInterval(timer);
+  }, [isWanted, revalidate]);
+}
+
+/**
+ * Renders what waits for the account and what runs now, above the counters.
+ * @remarks
+ * A block without an entry is left out, and both together leave no gap. On a
+ * wide screen the two blocks stand side by side; alone, a block takes the
+ * full width. Runs that could not be read show one notice instead.
+ */
+function DashboardActivityBlocks({
+  activity,
+  isRetrying,
+  onRetry,
+}: DashboardActivityBlocksProps): React.ReactElement | null {
+  const hasNeedsYou = activity.needsYou.length > 0 || activity.unreadChats > 0;
+  const hasRunning = activity.running.length > 0;
+  const isFailed = activity.state === "failed";
+
+  if (!hasNeedsYou && !hasRunning && !isFailed) {
+    return null;
+  }
+
+  const isPair = hasNeedsYou && hasRunning;
+
+  return (
+    <div className="grid grid-cols-12 items-start gap-5">
+      <DashboardNeedsYou
+        className={isPair ? "col-span-12 xl:col-span-7" : "col-span-12"}
+        runs={activity.needsYou}
+        unreadChats={activity.unreadChats}
+      />
+      <DashboardRunningPlans
+        className={isPair ? "col-span-12 xl:col-span-5" : "col-span-12"}
+        runs={activity.running}
+      />
+      {isFailed ? (
+        <div className="col-span-12">
+          <DashboardRunsFailure isRetrying={isRetrying} onRetry={onRetry} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Renders the dashboard: greeting and quick actions, what waits for the
+ * account and what runs now, the counters, the account's next tickets and the
+ * most recently updated projects.
  * @remarks
  * While the dashboard has no answer of the server, the greeting and the right
  * to see projects come from the workspace frame, so the page keeps its layout
- * while the blocks show their placeholder rows or their failed state.
+ * while the blocks show their placeholder rows or their failed state. Runs and
+ * unread conversations are shown from an answer of the server only, never
+ * from a kept one: the right to a plan is granted plan by plan and a run
+ * changes fast, so a kept row could name a run the account no longer sees.
  */
 export default function DashboardRoute(): React.ReactElement {
   const page = useLocalStateRoute(
@@ -255,6 +349,10 @@ export default function DashboardRoute(): React.ReactElement {
     ? page.canViewProjects
     : shell?.canViewProjects === true;
   const state: DashboardBlockState = page.gap ?? "ready";
+  const activity =
+    page.localState === undefined ? page.activity : NO_DASHBOARD_ACTIVITY;
+
+  useRunRefresh(activity.needsYou.length > 0 || activity.running.length > 0);
 
   function handleRetry(): void {
     void revalidator.revalidate();
@@ -276,6 +374,11 @@ export default function DashboardRoute(): React.ReactElement {
             hasAnswer ? page.displayName : (shell?.user.displayName ?? "")
           }
           hour={page.hour}
+        />
+        <DashboardActivityBlocks
+          activity={activity}
+          isRetrying={block.isRetrying}
+          onRetry={handleRetry}
         />
         <DashboardStatusChips chips={page.chips} />
         <div className="grid grid-cols-12 items-start gap-5">

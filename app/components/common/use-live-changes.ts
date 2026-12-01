@@ -20,7 +20,8 @@ const PATHS_BY_KIND: Readonly<Record<LiveChangeKind, readonly string[]>> = {
   project: ["/tasks", "/aufgaben", "/projekte", "/dashboard", "/kalender"],
   conversation: ["/chat"],
   calendar: ["/kalender"],
-  plan: ["/agents/plans"],
+  // The dashboard names runs of visible plans; a changed plan right changes them.
+  plan: ["/agents/plans", "/dashboard"],
 };
 
 function concerns(change: LiveChange, pathname: string): boolean {

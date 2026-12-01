@@ -52,6 +52,33 @@
       "failed": "Projekte konnten nicht geladen werden.",
       "loading": "Projekte werden geladen."
     },
+    "needsYou": {
+      "title": "Braucht dich",
+      "unreadChats_one": "{{count}} ungelesener Chat",
+      "unreadChats_other": "{{count}} ungelesene Chats",
+      "openChat": "Im Chat öffnen"
+    },
+    "running": {
+      "title": "Läuft gerade",
+      "allRuns": "Alle Läufe"
+    },
+    "runs": {
+      "status": {
+        "running": "Läuft",
+        "waiting": "Wartet",
+        "pausing": "Wird pausiert",
+        "paused": "Pausiert",
+        "stopping": "Wird gestoppt",
+        "failed": "Fehlgeschlagen",
+        "interrupted": "Unterbrochen",
+        "blocked": "Blockiert",
+        "closeoutOpen": "Abschluss offen"
+      },
+      "startedBy": "gestartet von {{name}}",
+      "step": "Schritt: {{name}}",
+      "progress": "{{done}} von {{total}} Schritten",
+      "failed": "Agent-Läufe konnten nicht geladen werden."
+    },
     "retry": "Erneut versuchen",
     "outdated": "Nicht aktuell"
   },

@@ -1,7 +1,9 @@
 import { AgentPlanCommandOperations } from "@/backend/service/agents/AgentPlanCommandOperations";
 import { AgentPlanSwarmMemoryRepository } from "@/backend/database/repositories/agent/AgentPlanSwarmMemoryRepository";
 import { AgentPlanTemplateRepository } from "@/backend/database/repositories/agent/AgentPlanTemplateRepository";
+import { AgentPlanDashboardRunRepository } from "@/backend/database/repositories/agent/AgentPlanDashboardRunRepository";
 import { AgentPlanActiveRunService } from "@/backend/service/agents/AgentPlanActiveRuns";
+import { AgentPlanDashboardRunService } from "@/backend/service/agents/AgentPlanDashboardRuns";
 import { AgentPlanOverviewService } from "@/backend/service/agents/AgentPlanOverview";
 import { AgentPlanRunHistoryService } from "@/backend/service/agents/AgentPlanRunHistoryService";
 import { AgentPlanOwnerRunReader } from "@/backend/service/agents/AgentPlanOwnerRunReader";
@@ -28,6 +30,7 @@ export async function createPlanViews(
   Pick<
     AgentPlanServices,
     | "agentPlanActiveRunService"
+    | "agentPlanDashboardRunService"
     | "agentPlanOverviewService"
     | "agentPlanRunHistoryService"
     | "picaMobileNotifications"
@@ -43,6 +46,11 @@ export async function createPlanViews(
       dependencies,
       service,
     ),
+    agentPlanDashboardRunService: new AgentPlanDashboardRunService({
+      dependencies,
+      plans: service,
+      rows: new AgentPlanDashboardRunRepository(input.database),
+    }),
     agentPlanOverviewService: new AgentPlanOverviewService(
       dependencies,
       service,

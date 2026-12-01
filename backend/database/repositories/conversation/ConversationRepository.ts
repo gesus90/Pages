@@ -387,6 +387,29 @@ export class ConversationRepository {
     return row ? readCountColumn(row, 0, "total_unread") : 0;
   }
 
+  /**
+   * Counts the member's conversations that hold unread messages.
+   * @remarks
+   * A muted conversation is left out: the member asked not to be called to it.
+   */
+  public async unreadConversationCount(userId: string): Promise<number> {
+    const rows = await this.database.query(
+      `
+        SELECT COUNT(*) AS unread_conversations
+        FROM conversation_members
+        INNER JOIN conversations
+            ON conversations.id = conversation_members.conversation_id
+        WHERE conversation_members.user_id = $user_id
+            AND conversation_members.is_muted = FALSE
+            AND conversations.deleted_agent_id IS NULL
+            AND ${UNREAD_COUNT} > 0;
+      `,
+      { user_id: userId },
+    );
+    const [row] = rows;
+    return row ? readCountColumn(row, 0, "unread_conversations") : 0;
+  }
+
   /** Returns the member IDs of conversations, in the order they joined. */
   public async memberIds(
     conversationIds: readonly string[],
