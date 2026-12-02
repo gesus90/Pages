@@ -40,6 +40,21 @@ export interface DashboardRunEntry {
   readonly progress: DashboardRunProgress | null;
 }
 
+/**
+ * A ticket of the account that stands in review, as a row of the dashboard.
+ * @remarks
+ * The account is assigned to the ticket, not asked to review it: the row names
+ * the ticket and its status, never a review request.
+ */
+export interface DashboardReviewTicket {
+  readonly id: string;
+  /** Public key of the ticket; the row opens the ticket by it. */
+  readonly key: string;
+  readonly title: string;
+  readonly projectName: string;
+  readonly statusName: string;
+}
+
 /** What waits for the account and what runs now, as the dashboard endpoint answers it. */
 export interface DashboardActivity {
   /** Whether the runs could be read; `failed` shows a notice instead of empty blocks. */
@@ -48,12 +63,15 @@ export interface DashboardActivity {
   readonly needsYou: readonly DashboardRunEntry[];
   /** Unfinished runs of the plans the account may see. */
   readonly running: readonly DashboardRunEntry[];
+  /** Visible, active tickets assigned to the account or its groups that stand in review. */
+  readonly reviewTickets: readonly DashboardReviewTicket[];
   /** Conversations with unread messages that are not muted. */
   readonly unreadChats: number;
 }
 
 interface DashboardNeedsYouProps {
   readonly runs: readonly DashboardRunEntry[];
+  readonly reviewTickets: readonly DashboardReviewTicket[];
   readonly unreadChats: number;
   readonly className?: string;
 }
@@ -68,9 +86,10 @@ interface DashboardRunsFailureProps {
   readonly onRetry: () => void;
 }
 
-/** The dashboard without any run or unread conversation, as before its first answer. */
+/** The dashboard without any run, ticket in review or unread conversation, as before its first answer. */
 export const NO_DASHBOARD_ACTIVITY: DashboardActivity = {
   needsYou: [],
+  reviewTickets: [],
   running: [],
   state: "ready",
   unreadChats: 0,
@@ -155,6 +174,31 @@ function isRunList(value: unknown): value is readonly DashboardRunEntry[] {
   return Array.isArray(value) && value.every(isDashboardRunEntry);
 }
 
+function isDashboardReviewTicket(
+  value: unknown,
+): value is DashboardReviewTicket {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "key" in value &&
+    typeof value.key === "string" &&
+    "title" in value &&
+    typeof value.title === "string" &&
+    "projectName" in value &&
+    typeof value.projectName === "string" &&
+    "statusName" in value &&
+    typeof value.statusName === "string"
+  );
+}
+
+function isReviewTicketList(
+  value: unknown,
+): value is readonly DashboardReviewTicket[] {
+  return Array.isArray(value) && value.every(isDashboardReviewTicket);
+}
+
 /**
  * Whether a value has the shape of {@link DashboardActivity}.
  * @param value - A part of an answer of the dashboard endpoint or of a kept answer.
@@ -171,6 +215,8 @@ export function isDashboardActivity(
     isRunList(value.needsYou) &&
     "running" in value &&
     isRunList(value.running) &&
+    "reviewTickets" in value &&
+    isReviewTicketList(value.reviewTickets) &&
     "unreadChats" in value &&
     typeof value.unreadChats === "number"
   );
@@ -261,6 +307,39 @@ function RunRow({
   );
 }
 
+function ReviewTicketRow({
+  ticket,
+}: {
+  readonly ticket: DashboardReviewTicket;
+}): React.ReactElement {
+  return (
+    <li className={ROW_CLASSES}>
+      <Link
+        className={ROW_LINK_CLASSES}
+        prefetch="intent"
+        to={`/aufgaben/${encodeURIComponent(ticket.key)}`}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">
+            {ticket.title}
+          </span>
+          <span className="block truncate text-xs text-muted-foreground tabular-nums">
+            {ticket.key} · {ticket.projectName}
+          </span>
+        </span>
+        <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 text-xs font-medium whitespace-nowrap text-foreground">
+          <span className="size-2 rounded-full bg-info" aria-hidden="true" />
+          {ticket.statusName}
+        </span>
+        <ChevronRight
+          className="size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </Link>
+    </li>
+  );
+}
+
 function UnreadChatsRow({
   count,
 }: {
@@ -290,21 +369,24 @@ function UnreadChatsRow({
 
 /**
  * Renders what waits for the account: own runs that ended unfinished, then
- * the unread conversations.
+ * the account's tickets in review, then the unread conversations.
  * @remarks
- * Every row opens exactly the run or the chat it names. Without an entry the
- * block is left out.
- * @param props - The waiting runs, the number of unread conversations and the grid placement.
+ * Every row opens exactly the run, the ticket or the chat it names. A ticket
+ * in review is shown with its status only, because the account is its
+ * assignee and no reviewer is assigned. Without an entry the block is left out.
+ * @param props - The waiting runs, the tickets in review, the number of unread
+ * conversations and the grid placement.
  * @returns The block, or `null` when nothing waits.
  */
 export function DashboardNeedsYou({
   runs,
+  reviewTickets,
   unreadChats,
   className,
 }: DashboardNeedsYouProps): React.ReactElement | null {
   const { t } = useTranslation();
 
-  if (runs.length === 0 && unreadChats <= 0) {
+  if (runs.length === 0 && reviewTickets.length === 0 && unreadChats <= 0) {
     return null;
   }
 
@@ -317,6 +399,9 @@ export function DashboardNeedsYou({
       <ul>
         {runs.map((run) => (
           <RunRow key={run.runId} run={run} />
+        ))}
+        {reviewTickets.map((ticket) => (
+          <ReviewTicketRow key={ticket.id} ticket={ticket} />
         ))}
         {unreadChats > 0 ? <UnreadChatsRow count={unreadChats} /> : null}
       </ul>

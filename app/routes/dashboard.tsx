@@ -60,7 +60,7 @@ export interface DashboardLoaderData {
   readonly chips: readonly DashboardChip[];
   readonly myTasks: readonly DashboardMyTask[];
   readonly projectOverview: readonly DashboardProjectEntry[];
-  /** The runs that wait for the account or run now, and its unread conversations. */
+  /** The runs that wait for the account or run now, its tickets in review and its unread conversations. */
   readonly activity: DashboardActivity;
   readonly audience: LocalStateAudience;
   /** Set in the browser only, while the dashboard has no answer of the server to show. */
@@ -148,7 +148,7 @@ function isDashboardLoaderData(value: unknown): value is DashboardLoaderData {
  * dashboard shows no kept entry.
  */
 const DASHBOARD_STATE: LocalStateRouteKind<DashboardLoaderData> = {
-  schemaVersion: 3,
+  schemaVersion: 4,
   isPayload: isDashboardLoaderData,
   isCurrent: (page) => isConfirmedLocalStateAudience(page.audience),
   ownerOf: (page) => page.audience.userId,
@@ -295,7 +295,10 @@ function DashboardActivityBlocks({
   isRetrying,
   onRetry,
 }: DashboardActivityBlocksProps): React.ReactElement | null {
-  const hasNeedsYou = activity.needsYou.length > 0 || activity.unreadChats > 0;
+  const hasNeedsYou =
+    activity.needsYou.length > 0 ||
+    activity.reviewTickets.length > 0 ||
+    activity.unreadChats > 0;
   const hasRunning = activity.running.length > 0;
   const isFailed = activity.state === "failed";
 
@@ -309,6 +312,7 @@ function DashboardActivityBlocks({
     <div className="grid grid-cols-12 items-start gap-5">
       <DashboardNeedsYou
         className={isPair ? "col-span-12 xl:col-span-7" : "col-span-12"}
+        reviewTickets={activity.reviewTickets}
         runs={activity.needsYou}
         unreadChats={activity.unreadChats}
       />
@@ -336,6 +340,8 @@ function DashboardActivityBlocks({
  * unread conversations are shown from an answer of the server only, never
  * from a kept one: the right to a plan is granted plan by plan and a run
  * changes fast, so a kept row could name a run the account no longer sees.
+ * The account's tickets in review are part of the same block and follow the
+ * same rule.
  */
 export default function DashboardRoute(): React.ReactElement {
   const page = useLocalStateRoute(

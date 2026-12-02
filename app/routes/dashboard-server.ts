@@ -12,6 +12,7 @@ import type { DashboardMyTask } from "@/app/components/dashboard/dashboard-my-ta
 import type { DashboardProjectEntry } from "@/app/components/dashboard/dashboard-project-overview";
 import type {
   DashboardActivity,
+  DashboardReviewTicket,
   DashboardRunEntry,
   DashboardRunStatus,
 } from "@/app/components/dashboard/dashboard-run-blocks";
@@ -37,6 +38,9 @@ const MY_TASK_LIMIT = 5;
 
 /** How many of the most recently updated projects the dashboard lists. */
 const PROJECT_LIMIT = 4;
+
+/** How many of the account's own tickets in review "Needs you" lists. */
+const REVIEW_TICKET_LIMIT = 5;
 
 /** The status keys the overview counts for a chip of their own. */
 const STATUS_CHIP_KEYS = {
@@ -99,6 +103,16 @@ function toDashboardMyTask(item: WorkItemDetail): DashboardMyTask {
     key: item.key,
     projectName: item.projectName,
     statusKey: item.statusKey,
+    statusName: item.statusName,
+    title: item.title,
+  };
+}
+
+function toDashboardReviewTicket(item: WorkItemDetail): DashboardReviewTicket {
+  return {
+    id: item.id,
+    key: item.key,
+    projectName: item.projectName,
     statusName: item.statusName,
     title: item.title,
   };
@@ -280,9 +294,34 @@ async function readUnreadChats(
 }
 
 /**
+ * Reads the account's own tickets that stand in review, most recently changed first.
+ * @remarks
+ * Own means assigned to the account or to one of its groups, each ticket once.
+ * The status key is matched in every project's workflow, and a done status
+ * never counts. The account is the assignee, not a reviewer, so the rows ask
+ * it to follow its ticket, never to review it.
+ */
+async function readReviewTickets(
+  services: ApplicationServices,
+  user: User,
+): Promise<DashboardReviewTicket[]> {
+  const items = await services.taskService.findAll(user, {
+    archived: "active",
+    assignedToUserId: user.id,
+    limit: REVIEW_TICKET_LIMIT,
+    openOnly: true,
+    orderBy: "updated_desc",
+    statusKey: STATUS_CHIP_KEYS.review,
+  });
+
+  return items.map((item) => toDashboardReviewTicket(item));
+}
+
+/**
  * Returns the personalized greeting, the account's next tickets, its projects,
- * the runs that wait for it or run now and the counters of the dashboard; the
- * endpoint `/dashboard-api/page` answers with them.
+ * the runs and own tickets in review that wait for it, the runs that run now
+ * and the counters of the dashboard; the endpoint `/dashboard-api/page`
+ * answers with them.
  * @remarks
  * Every list and counter is read through the services with the account's
  * current visibility, so the answer holds nothing the account may not see.
@@ -341,13 +380,14 @@ export async function loader({
         .map((project) => toProjectOverviewEntry(project, countsByProject))
     : [];
   const permissions = await services.taskService.actionPermissions(user);
-  const [runs, unreadChats] = await Promise.all([
+  const [runs, reviewTickets, unreadChats] = await Promise.all([
     readDashboardRuns(services, user),
+    readReviewTickets(services, user),
     readUnreadChats(services, user),
   ]);
 
   return {
-    activity: { ...runs, unreadChats },
+    activity: { ...runs, reviewTickets, unreadChats },
     audience: await readLocalStateAudience(services, user),
     canCreateTickets: permissions.canWrite,
     canViewProjects,

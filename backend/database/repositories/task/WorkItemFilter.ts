@@ -24,6 +24,8 @@ export interface FindWorkItemsOptions {
   readonly assignedToUserId?: string;
   readonly type?: WorkItemType;
   readonly statusId?: string;
+  /** Tickets whose workflow status carries this key, in every project's workflow. */
+  readonly statusKey?: string;
   readonly priority?: WorkItemPriority;
   readonly milestoneId?: string;
   /** Direct children of this ticket. */
@@ -72,6 +74,7 @@ type EqualityOption =
   | "assigneeGroupId"
   | "type"
   | "statusId"
+  | "statusKey"
   | "priority"
   | "milestoneId"
   | "parentId"
@@ -136,6 +139,11 @@ const EQUALITY_FILTERS: readonly EqualityFilter[] = [
     condition: "work_items.status_id = $status_id",
     option: "statusId",
     parameter: "status_id",
+  },
+  {
+    condition: "workflow_statuses.key = $status_key",
+    option: "statusKey",
+    parameter: "status_key",
   },
   {
     condition: "work_items.priority = $priority",
