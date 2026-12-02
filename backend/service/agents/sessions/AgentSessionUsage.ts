@@ -12,6 +12,7 @@ import type {
   AgentSessionUsageEstimate,
 } from "@/definition/AgentSessionPricing";
 import type { AcpUsageCapability } from "@/definition/AgentSessionUsageCapabilities";
+import { sumInputTotals } from "@/definition/AgentSessionInputTokens";
 import { summarizeClaudeUsage } from "@/definition/ClaudeUsageSummary";
 import type { ClaudeUsageSummary } from "@/definition/ClaudeUsage";
 export { ACP_USAGE_CAPABILITIES } from "@/definition/AgentSessionUsageCapabilities";
@@ -362,7 +363,11 @@ function attemptPriceGaps(
  * @param valuate - Reads the valuation the provider's accounting stored with a turn.
  * @returns The sums of the turns with the amount stored with them.
  * @remarks
- * The counts stay the provider's own. The amount is the sum of the stored
+ * The counts stay the provider's own. The input totals normalize each turn
+ * by its own cache counting before they sum, so a turn whose input contains
+ * the cache and one that reports it apart both count every token once. A
+ * repeated report of a turn counts once, its latest reading replaces an
+ * earlier one. The amount is the sum of the stored
  * valuations, at the price frozen for the attempt. A turn that still runs
  * holds its latest interim reading and marks the amount as partial; the
  * counts of its end replace it. Without a turn, with a turn that lacks input
@@ -373,6 +378,10 @@ export function attemptUsageEstimate(
   valuate: (turn: AgentSessionTurnUsage) => TurnValuation,
 ): AgentSessionUsageEstimate {
   const tokens = sumTurnUsage(turns)[0] ?? NO_TOKENS;
+  const unique = turns.reduce<readonly AgentSessionTurnUsage[]>(
+    (kept, turn) => withTurnUsage(kept, turn),
+    [],
+  );
   const valued = turns.map((turn) => ({ turn, valuation: valuate(turn) }));
   const valuations = valued.map((entry) => entry.valuation);
   const gaps = attemptPriceGaps(valued);
@@ -390,6 +399,7 @@ export function attemptUsageEstimate(
     cacheWriteTokens: tokens.cacheWriteTokens,
     totalTokens: tokens.totalTokens,
     inputIncludesCache: tokens.inputIncludesCache,
+    ...sumInputTotals(unique),
     isPartial: tokens.isPartial || gaps.length > 0,
     turns: turns.length,
     amountUsd,
@@ -425,7 +435,7 @@ function claudeTurnValuation(turn: AgentSessionTurnUsage): TurnValuation {
  * @returns The sums of the attempt's turns with the amount stored with them.
  * @remarks
  * Claude counts input, cache reads and cache writes apart, so no count
- * contains another. The amount is the value the accounting stored with the
+ * contains another; the whole input adds the three. The amount is the value the accounting stored with the
  * turns at the catalog price frozen for the attempt and each model; it
  * contains the cache writes a turn reported. A count a turn lacks adds
  * nothing and marks the amount as partial, as an interim reading of a

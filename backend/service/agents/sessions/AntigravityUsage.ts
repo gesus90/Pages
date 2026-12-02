@@ -1,3 +1,5 @@
+import { sumInputTotals } from "@/definition/AgentSessionInputTokens";
+
 import { sumTurnUsage, withTurnUsage } from "./AgentSessionUsage";
 
 import type { AntigravityPriceCatalog } from "./AntigravityPriceCatalog";
@@ -85,6 +87,7 @@ function total(
   const amountUsd = totalAmount(turns, gaps);
   return {
     ...tokenTotals(tokens),
+    ...sumInputTotals(turns.map((turn) => turn.usage)),
     isPartial: (tokens?.isPartial ?? true) || gaps.size > 0,
     turns: turns.length,
     reasoningTokens: null,

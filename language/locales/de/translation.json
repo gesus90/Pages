@@ -6181,10 +6181,12 @@
             "inputTokens": "Eingabe",
             "outputTokens": "Ausgabe",
             "cacheReadTokens": "Cache",
+            "inputTokensHint": "Gesamte Eingabe: ohne Cache {{uncached}}, aus Cache gelesen {{cacheRead}}, in Cache geschrieben {{cacheWrite}}",
+            "notSeparate": "nicht getrennt gemeldet",
             "cacheReadHint": "Aus Cache gelesen",
+            "cacheReadPartHint": "Aus Cache gelesen, in der Eingabe enthalten",
             "cost": {
               "label": "Kosten",
-              "approximately": "ca. {{amount}}",
               "estimateLead": "Geschätzt",
               "estimateDetail": "aus Katalogpreis, Stand {{priceAsOf}}, {{model}}: {{amount}}",
               "providerLead": "Anbieterbetrag",

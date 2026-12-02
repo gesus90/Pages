@@ -102,11 +102,15 @@ provider changes the data, never the layout.
   fade. Without to-dos the counter is `–`, with no list and no text.
 - **Context:** Exactly 60 px high: 12 px, title 24 px, 6 px gap, 6 px bar, 12 px.
   The height does not change with or without a value. No fixed height.
-- **Usage:** Input, Output, Cache, Cost. Cache counts tokens read from the cache
-  only; its tooltip says "Read from cache". There is no row for cache writes;
-  they stay measured data for reconciliation and the cost. Cost is labelled
-  "Cost" only, in the chosen currency with exactly two decimals (`0.00`). A
-  tooltip says whether it is an estimate or a partial estimate.
+- **Usage:** Input, Output, Cache, Cost. Input counts the whole input, every
+  token once: uncached input, cache reads and cache writes. Its tooltip names
+  these three parts. Cache counts tokens read from the cache only, a part of
+  the input; its tooltip says "Read from cache" and, once the whole input is
+  known, that it is included in the input. There is no row for cache writes;
+  the input tooltip names them, and they stay measured data for the cost.
+  Cost is labelled "Cost" only, in the chosen currency with exactly two
+  decimals (`0.00`) and no prefix such as "approx."; a tooltip says whether it
+  is an estimate or a partial estimate and names the conversion rate and day.
 - **Missing values:** One placeholder, a muted `–`, until a value is reported.
   A reported zero shows `0`. Never use "unknown" or explanatory text. A row is
   omitted only when a provider never delivers that number.

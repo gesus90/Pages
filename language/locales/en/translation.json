@@ -6181,10 +6181,12 @@
             "inputTokens": "Input",
             "outputTokens": "Output",
             "cacheReadTokens": "Cache",
+            "inputTokensHint": "Total input: uncached {{uncached}}, read from cache {{cacheRead}}, written to cache {{cacheWrite}}",
+            "notSeparate": "not reported separately",
             "cacheReadHint": "Read from cache",
+            "cacheReadPartHint": "Read from cache, included in the input",
             "cost": {
               "label": "Cost",
-              "approximately": "approx. {{amount}}",
               "estimateLead": "Estimated",
               "estimateDetail": "from the catalog price as of {{priceAsOf}}, {{model}}: {{amount}}",
               "providerLead": "Provider amount",

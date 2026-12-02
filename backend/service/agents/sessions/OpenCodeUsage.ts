@@ -1,4 +1,5 @@
 import { isZaiCodingPlanModel } from "@/definition/AgentConnection";
+import { sumInputTotals } from "@/definition/AgentSessionInputTokens";
 
 import type { OpenCodeMessageUsage } from "@/backend/agents/cli/OpenCodeSessionUsage";
 import type { OpenCodeMessagePrice } from "./OpenRouterPriceCatalog";
@@ -213,7 +214,8 @@ function amountSourceOf(
  * Every model step of the session and its sub-sessions is one native message,
  * stored once under its own identity, so a repeated reading and the end of a
  * turn never count twice. OpenCode counts the input without the cache reads
- * and the output without the reasoning; the output of the estimate contains
+ * and writes, so the whole input adds both to each step, and the output
+ * without the reasoning; the output of the estimate contains
  * the reasoning, which is billed as output. A step that has reported nothing
  * yet is no message, so its counts stay open instead of 0. While a turn runs
  * the amount covers the finished steps only and is marked as partial. A step
@@ -249,6 +251,13 @@ export function openCodeAttemptUsage(
           (cacheReadTokens ?? 0) +
           (cacheWriteTokens ?? 0),
     inputIncludesCache: false,
+    ...sumInputTotals(
+      own.map((message) => ({
+        ...message,
+        totalTokens: null,
+        inputIncludesCache: false,
+      })),
+    ),
     isPartial: isRunning || gaps.length > 0,
     turns: new Set(own.map((message) => message.turn)).size,
     amountUsd,

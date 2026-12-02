@@ -49,15 +49,16 @@ const USAGE_KEY = `${SIDEBAR_KEY}.usage`;
 const COST_KEY = `${USAGE_KEY}.cost`;
 
 /**
- * The rows of the block "Verbrauch" in their fixed order. The cache row
- * shows only the tokens read from the cache and never merges into the
- * input; cache writes stay stored counts for checks and the estimate.
+ * The rows of the block "Verbrauch" in their fixed order. The input row shows
+ * the whole input, the cache row the part of it read from the cache; the
+ * hint of the input row names the uncached input, the cache reads and the
+ * cache writes, which have no row of their own.
  */
 const USAGE_ROWS = ["inputTokens", "outputTokens", "cacheReadTokens"] as const;
 
-type UsageRowCounts = Readonly<
-  Record<(typeof USAGE_ROWS)[number], number | null>
->;
+type UsageRowField = (typeof USAGE_ROWS)[number];
+
+type UsageRowCounts = Readonly<Record<UsageRowField, number | null>>;
 
 /**
  * Why no cost can be calculated, in the order the hint names it: no counts
@@ -304,26 +305,61 @@ function UsageRow({
 }
 
 /**
- * The counts of the three rows, each token in one row only.
+ * The counts of the three rows.
  * @remarks
- * Codex counts the cache reads within its input, so its row "Eingabe" shows
- * the input without them and the row "Cache" the cache reads alone. A
- * provider that counts both apart keeps its counts. A count not reported
- * stays `null` and takes nothing off the input; a reported 0 stays 0.
+ * The row "Eingabe" shows the whole input the server normalized per turn or
+ * model step: Claude, OpenCode and Antigravity add the cache reads and writes
+ * they report apart, Codex already counts the cache within its input. The
+ * row "Cache" shows the cache reads, a part of that input. A count not
+ * reported stays `null`; a reported 0 stays 0.
  */
 function usageRowCounts(usage: AgentSessionUsageEstimate): UsageRowCounts {
-  const { inputTokens, outputTokens, cacheReadTokens } = usage;
-  if (
-    usage.inputIncludesCache !== true ||
-    inputTokens === null ||
-    cacheReadTokens === null
-  )
-    return { inputTokens, outputTokens, cacheReadTokens };
   return {
-    inputTokens: Math.max(0, inputTokens - cacheReadTokens),
-    outputTokens,
-    cacheReadTokens,
+    inputTokens: usage.totalInputTokens,
+    outputTokens: usage.outputTokens,
+    cacheReadTokens: usage.cacheReadTokens,
   };
+}
+
+/**
+ * The hint of the row "Eingabe": the three parts of the input.
+ * @remarks
+ * A part not reported reads as a dash. A counting whose input contains the
+ * cache and that names no cache writes says so instead of a dash.
+ */
+function inputHint(
+  usage: AgentSessionUsageEstimate,
+  numbers: Intl.NumberFormat,
+  t: CostFormat["t"],
+): string {
+  const shown = (count: number | null): string =>
+    count === null ? NOT_REPORTED : numbers.format(count);
+  const cacheWrite =
+    usage.cacheWriteTokens === null && usage.inputIncludesCache === true
+      ? t(`${USAGE_KEY}.notSeparate`)
+      : shown(usage.cacheWriteTokens);
+  return t(`${USAGE_KEY}.inputTokensHint`, {
+    uncached: shown(usage.uncachedInputTokens),
+    cacheRead: shown(usage.cacheReadTokens),
+    cacheWrite,
+  });
+}
+
+/**
+ * The hint of a count row; the row "Cache" names itself a part of the input
+ * once the whole input is known.
+ */
+function usageRowHint(
+  field: UsageRowField,
+  usage: AgentSessionUsageEstimate,
+  numbers: Intl.NumberFormat,
+  t: CostFormat["t"],
+): string | undefined {
+  if (field === "inputTokens") return inputHint(usage, numbers, t);
+  if (field !== "cacheReadTokens") return undefined;
+  return usage.totalInputTokens === null
+    ? t(`${USAGE_KEY}.cacheReadHint`)
+    : t(`${USAGE_KEY}.cacheReadPartHint`);
 }
 
 /** The reason a missing cost names; see {@link MissingCostReason}. */
@@ -338,15 +374,18 @@ function missingCostReason(
   return "price";
 }
 
-/** The cost in the chosen currency; a converted amount reads „ca.“, one without a rate keeps its code. */
+/**
+ * The cost in the chosen currency; one without a rate keeps its code.
+ * @remarks
+ * A converted amount stands without a prefix; the hint names the rate and
+ * its ECB day.
+ */
 function costText(cost: DisplayedCost, format: CostFormat): string {
   switch (cost.kind) {
     case "original":
       return formatCostAmount(cost.original, format.language, "symbol");
     case "converted":
-      return format.t(`${COST_KEY}.approximately`, {
-        amount: formatCostAmount(cost.shown, format.language, "symbol"),
-      });
+      return formatCostAmount(cost.shown, format.language, "symbol");
     case "unconverted":
       return formatCostAmount(cost.original, format.language, "code");
   }
@@ -511,9 +550,10 @@ function CostRow({
  * @remarks
  * The three count rows and the cost row stand from the start, so the session
  * block below does not move when the counts arrive. A count not reported yet
- * reads as a dash, a reported 0 stays 0. The counts are the adapter's own;
- * Pages adds no cache count to the input and shows the cache reads an input
- * contains in the cache row alone.
+ * reads as a dash, a reported 0 stays 0. The row "Eingabe" counts every
+ * input token once, the cache reads in the row "Cache" are a part of it, and
+ * the hint of the input names all three input parts. The amount prices the
+ * native counts.
  */
 function UsageSection({
   usage,
@@ -536,11 +576,7 @@ function UsageSection({
             <UsageRow
               key={field}
               label={t(`${USAGE_KEY}.${field}`)}
-              hint={
-                field === "cacheReadTokens"
-                  ? t(`${USAGE_KEY}.cacheReadHint`)
-                  : undefined
-              }
+              hint={usageRowHint(field, usage, numbers, t)}
               value={count === null ? null : numbers.format(count)}
             />
           );
