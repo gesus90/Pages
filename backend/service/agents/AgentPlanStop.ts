@@ -3,7 +3,10 @@ import { allPlanRunResults } from "@/definition/AgentPlanLoopResults";
 import { isRemoteCloseoutUnconfirmed } from "@/definition/AgentPlanRemoteCloseout";
 
 import { logCaughtError } from "@/backend/logging/Logger";
-import { isActivePlanRun } from "@/definition/AgentPlanRunState";
+import {
+  isActivePlanRun,
+  isResumablePlanRunEnd,
+} from "@/definition/AgentPlanRunState";
 
 import { controlPlanProcesses } from "./AgentPlanProcessControl";
 import { forgetPlanPauseGate } from "./AgentPlanPauseGate";
@@ -110,7 +113,11 @@ export async function stopPlanRun(
     owner = context.active.get(id);
     const previous = owner?.view ?? (await context.runs.find(id));
     if (!previous) return;
-    if (!isActivePlanRun(previous.status) && previous.status !== "cancelled")
+    if (
+      !isActivePlanRun(previous.status) &&
+      !isResumablePlanRunEnd(previous.status) &&
+      previous.status !== "cancelled"
+    )
       throw new AgentError("plan_run_unavailable");
     stopped = stoppedPlanRun(previous);
     await context.runs.update(stopped, undefined, undefined, journal);

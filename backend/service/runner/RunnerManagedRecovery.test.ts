@@ -185,8 +185,8 @@ describe("managed job correlation and loop recovery", () => {
     ).toBe(run);
   });
 
-  it("stays stable for loop member scripts as well as outer scripts", async () => {
-    const { run: original, job } = fixture("confirmed");
+  it("keeps a confirmed loop closeout or recovers it from late stop evidence", async () => {
+    const { run: original, job } = fixture("failed");
     const run = withScriptReference(original);
     const loop: AgentPlanRun = {
       ...run,
@@ -213,17 +213,47 @@ describe("managed job correlation and loop recovery", () => {
           ],
           sessions: [],
           completion: null,
-          cleanup: "confirmed",
+          cleanup: "failed",
           startedAt: run.startedAt,
           endedAt: run.startedAt,
           error: "failed",
         },
       ],
     };
-    const recovered = await recoverManagedRunnerRun(loop, {
+    const unconfirmed = await recoverManagedRunnerRun(loop, {
       progress: async () => job,
     });
-    expect(recovered).toEqual(loop);
+    expect(unconfirmed.loops?.[0]?.cleanup).toBe("failed");
+
+    const stop = runnerJobSchema.parse({
+      ...job,
+      historyCursor: 62,
+      historyLength: 62,
+      cancellation: {
+        requestedAt: loop.startedAt,
+        receivedAt: loop.startedAt,
+        completedAt: loop.startedAt,
+        closeout: "confirmed",
+      },
+    });
+    const recovered = await recoverManagedRunnerRun(unconfirmed, {
+      progress: async () => stop,
+    });
+    expect(recovered.status).toBe("failed");
+    expect(recovered.runnerJobs?.[0]?.closeout).toBe("confirmed");
+    expect(recovered.loops?.[0]).toMatchObject({
+      status: "failed",
+      cleanup: "confirmed",
+      iterations: [
+        {
+          status: "failed",
+          nodes: [{ status: "failed", script: { closeout: "confirmed" } }],
+        },
+      ],
+    });
+    await expect(
+      recoverManagedRunnerRun(recovered, { progress: async () => job }),
+    ).resolves.toEqual(recovered);
   });
 });
 
@@ -259,7 +289,7 @@ interface Recovery {
 
 async function recover(
   run: AgentPlanRun,
-  job: unknown = null,
+  job: unknown = undefined,
 ): Promise<Recovery> {
   const progress = vi.fn(async () => job);
   const recovered = await recoverManagedRunnerRun(run, {
@@ -353,7 +383,7 @@ describe("recovery of ended runs", () => {
     );
     const progress = vi.fn(
       async (connection: string, runId: string, attempt: string) => {
-        if (attempt === "1") return null;
+        if (attempt === "1") return undefined;
         if (attempt === "2") return { jobId: "other" };
         return {
           jobId: "d",

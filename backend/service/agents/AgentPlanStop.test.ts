@@ -143,7 +143,70 @@ describe("stopPlanRun", () => {
       code: "plan_run_unavailable",
     });
   });
+});
 
+describe("stopping an ended plan run", () => {
+  it.each(["failed", "work_done_closeout_open"] as const)(
+    "delivers a stop for an ended %s run to its original runner",
+    async (status) => {
+      const requestStop = vi
+        .fn<() => Promise<void>>()
+        .mockResolvedValue(undefined);
+      const fixtureOf = fixture({ remoteExecution: { stop: requestStop } });
+      const member = step("benchmark", "failed", {
+        session: { runnerOwned: true, closeout: "failed" },
+      });
+      const endedAt = "2026-01-01T00:01:00.000Z";
+      fixtureOf.runs.find.mockResolvedValue(
+        runOf({
+          status,
+          endedAt,
+          loops: [
+            {
+              status: "failed",
+              cleanup: "failed",
+              iterations: [{ status: "failed", nodes: [member] }],
+            },
+          ],
+        }),
+      );
+      const journal = {};
+
+      await stop(fixtureOf, journal);
+
+      const stopped = {
+        id: "run",
+        status: "cancelled",
+        stopRequested: true,
+        endedAt,
+      };
+      expect(fixtureOf.runs.find).toHaveBeenCalledExactlyOnceWith("run");
+      expect(fixtureOf.runs.update).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining(stopped),
+        undefined,
+        undefined,
+        journal,
+      );
+      expect(requestStop).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining(stopped),
+      );
+      expect(fixtureOf.runs.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          controlError: "plan_stop_unconfirmed",
+          loops: [
+            expect.objectContaining({
+              cleanup: "failed",
+              iterations: [expect.objectContaining({ nodes: [member] })],
+            }),
+          ],
+        }),
+      );
+    },
+  );
+});
+
+describe("stopping active and cancelled plan runs", () => {
   it("stops a stored run with confirmed cleanup", async () => {
     const finishPlanRun = vi.fn();
     const fixtureOf = fixture({
