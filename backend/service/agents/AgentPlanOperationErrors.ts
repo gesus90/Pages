@@ -2,6 +2,7 @@ import { AgentError } from "@/backend/error/AgentErrors";
 import { AgentOperationError } from "@/backend/error/AgentOperationError";
 import { AgentPlanValidationError } from "@/backend/error/AgentPlanValidationError";
 import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
+import { AgentPlanForcedReleaseError } from "@/backend/error/AgentPlanForcedReleaseError";
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 
 import type { AgentErrorCode } from "@/backend/error/AgentErrors";
@@ -143,10 +144,24 @@ function translateAgentError(error: AgentError): AgentOperationError {
  */
 export function translatePlanError(error: unknown): unknown {
   if (error instanceof AgentPlanRecoveryError) return recoveryError(error);
+  if (error instanceof AgentPlanForcedReleaseError)
+    return forcedReleaseError(error);
   if (error instanceof AgentError) return translateAgentError(error);
   if (error instanceof AgentExecutionError)
     return rejected(executionReason(error));
   return error;
+}
+
+/** A changed preview conflicts with the call; every other refusal names its reason for the person to read. */
+function forcedReleaseError(
+  error: AgentPlanForcedReleaseError,
+): AgentOperationError {
+  const code =
+    error.refusal.code === "preview_changed" ? "CONFLICT" : "INVALID_REQUEST";
+  return new AgentOperationError(code, {
+    reason: "plan_forced_release_refused",
+    refusal: error.refusal,
+  });
 }
 
 function recoveryError(error: AgentPlanRecoveryError): AgentOperationError {

@@ -32,6 +32,10 @@ export function mcpPlanRunRoutes(
       `${planRuns}/:runId/release-workspace-locks`,
       "routes/api-mcp-v1-plan-workspace-lock-release.ts",
     ),
+    resource(
+      `${planRuns}/:runId/force-release-workspace-locks`,
+      "routes/api-mcp-v1-plan-workspace-lock-force-release.ts",
+    ),
     resource(`${run}/timeline`, "routes/api-mcp-v1-plan-run-timeline.ts"),
     resource(`${run}/logs`, "routes/api-mcp-v1-plan-run-logs.ts"),
   ];

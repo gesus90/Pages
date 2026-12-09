@@ -19,6 +19,7 @@ import {
 import { readPlanCommand } from "./AgentPlanCommandInput";
 import { readPlanControlEntry } from "./AgentPlanControlViews";
 import { translatePlanError } from "./AgentPlanOperationErrors";
+import { AgentPlanForcedReleaseCommands } from "./AgentPlanForcedReleaseCommands";
 import { AgentPlanTemplateCommands } from "./AgentPlanTemplateCommands";
 import { AgentPlanWorkspaceLockCommands } from "./AgentPlanWorkspaceLockCommands";
 
@@ -30,6 +31,7 @@ import type {
 import type { StoredAgentOperation } from "@/backend/database/repositories/agents/AgentOperationKeyRepository";
 import type { AgentPlanRun, AgentPlanView } from "@/definition/AgentPlan";
 import type { AgentPlanStartRejection } from "@/definition/AgentPlanStartRejection";
+import type { ForcedReleaseSource } from "@/definition/AgentPlanForcedRelease";
 import type {
   AgentPlanCommandOperation,
   AgentPlanCommandResult,
@@ -70,12 +72,15 @@ export class AgentPlanCommandOperations {
   private readonly templates: AgentPlanTemplateService;
   private readonly templateCommands: AgentPlanTemplateCommands;
   private readonly workspaceLockCommands: AgentPlanWorkspaceLockCommands;
+  private readonly forcedReleaseCommands: AgentPlanForcedReleaseCommands;
   private readonly queue = new SerialQueue();
 
   public constructor(dependencies: {
     readonly database: Pick<Database, "transaction">;
     readonly plans: AgentPlanService;
     readonly templates: AgentPlanTemplateService;
+    /** The surface the commands come from; the administration history records it. */
+    readonly source?: ForcedReleaseSource;
   }) {
     this.database = dependencies.database;
     this.plans = dependencies.plans;
@@ -84,6 +89,11 @@ export class AgentPlanCommandOperations {
     this.workspaceLockCommands = new AgentPlanWorkspaceLockCommands(
       dependencies,
     );
+    this.forcedReleaseCommands = new AgentPlanForcedReleaseCommands({
+      database: dependencies.database,
+      plans: dependencies.plans,
+      source: dependencies.source ?? "mcp",
+    });
   }
 
   /** Applies one command or returns its committed acknowledgement after fresh access checks. */
@@ -94,6 +104,8 @@ export class AgentPlanCommandOperations {
   ): Promise<AgentPlanCommandResult | AgentPlanTemplateCommandResult> {
     if (operation === "plans.workspace_locks.release")
       return this.workspaceLockCommands.write(userId, input);
+    if (operation === "plans.workspace_locks.force_release")
+      return this.forcedReleaseCommands.write(userId, input);
     if (isTemplateCommand(operation))
       return this.queue.run(() =>
         this.templateCommands.write(userId, operation, input),

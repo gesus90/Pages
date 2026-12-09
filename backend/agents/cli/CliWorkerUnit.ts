@@ -134,12 +134,12 @@ function workerRuntime(request: CliSessionRequest): number | "infinity" {
     : UNBOUNDED_RUNTIME_SECONDS;
 }
 
-/** Reads one recorded unit without signalling it; manager failures never prove release. */
+/** Reads one recorded service or scope unit without signalling it; manager failures never prove release. */
 export async function hasInactiveRecordedUnit(
   unit: string,
   command: CliWorkerCommand = runCommand,
 ): Promise<boolean> {
-  if (!/^[a-zA-Z0-9_.@:-]+\.service$/u.test(unit)) return false;
+  if (!/^[a-zA-Z0-9_.@:-]+\.(?:service|scope)$/u.test(unit)) return false;
   const shown = await command(SYSTEMCTL, [
     "--user",
     "show",

@@ -8,6 +8,7 @@ import { cn } from "@/app/lib/cn";
 import { readPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 
 import { recoveryErrorText } from "./plan-recovery-panel";
+import { PlanForcedReleaseEntry } from "./plan-workspace-locks/plan-forced-release";
 
 import type { AgentPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 import type { AgentPlanWorkspaceLock } from "@/definition/AgentPlanWorkspaceLock";
@@ -102,7 +103,7 @@ function WorkspaceLock({
 }): React.ReactElement {
   const { t } = useTranslation();
   const [isPending, setPending] = useState(false);
-  const [isReleased, setReleased] = useState(false);
+  const [released, setReleased] = useState<"regular" | "forced" | null>(null);
   const [error, setError] = useState<ReleaseFailure | null>(null);
   async function release(): Promise<void> {
     if (isPending || !window.confirm(t("plans.workspaceLocks.confirm"))) return;
@@ -111,17 +112,21 @@ function WorkspaceLock({
     try {
       const failure = await requestWorkspaceRelease(entry.runId);
       if (failure) setError(failure);
-      else setReleased(true);
+      else setReleased("regular");
     } catch {
       setError({ code: "general", cleanupFailure: null });
     } finally {
       setPending(false);
     }
   }
-  if (isReleased)
+  if (released)
     return (
       <p role="status" className="px-4 pt-2 text-xs text-muted-foreground">
-        {t("plans.workspaceLocks.released")}
+        {t(
+          released === "forced"
+            ? "plans.workspaceLocks.forced.released"
+            : "plans.workspaceLocks.released",
+        )}
       </p>
     );
   return (
@@ -144,9 +149,16 @@ function WorkspaceLock({
         </Button>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-1 text-destructive">
-          {recoveryErrorText(t, error.code, error.cleanupFailure)}
-        </p>
+        <>
+          <p role="alert" className="mt-1 text-destructive">
+            {recoveryErrorText(t, error.code, error.cleanupFailure)}
+          </p>
+          <PlanForcedReleaseEntry
+            entry={entry}
+            failureCode={error.code}
+            onReleased={() => setReleased("forced")}
+          />
+        </>
       ) : null}
     </div>
   );

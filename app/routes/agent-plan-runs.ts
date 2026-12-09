@@ -1,3 +1,5 @@
+import { AgentOperationError } from "@/backend/error/AgentOperationError";
+import { AgentPlanForcedReleaseError } from "@/backend/error/AgentPlanForcedReleaseError";
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 import { planRecoveryFailure } from "@/app/lib/agent-plan-recovery-response.server";
 import { readAgentJson } from "@/app/lib/agent-json.server";
@@ -70,6 +72,86 @@ export async function loader({
   }
 }
 
+/** What the plan menu sends for the preview and the confirmed second step of a forced release. */
+function forcedReleaseInput(
+  input: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const target = {
+    planId: readPlanText(input.planId),
+    runId: readPlanText(input.runId),
+  };
+  if (input.confirmed !== true) return target;
+  return {
+    ...target,
+    confirmed: true,
+    operationId: input.operationId,
+    reason: input.reason,
+    previewDigest: input.previewDigest,
+    ...(input.confirmUnverifiedEnd === true
+      ? { confirmUnverifiedEnd: true }
+      : {}),
+  };
+}
+
+/**
+ * Answers the preview, or deletes the reservations once an administrator confirmed it.
+ * @remarks
+ * The command layer checks the administrator rights, the preview binding and
+ * the operation identifier; this route only carries the request.
+ */
+async function forcedRelease(
+  userId: string,
+  input: Readonly<Record<string, unknown>>,
+): Promise<Response> {
+  const result = await (
+    await getApplicationServices()
+  ).agentPlanCommands.write(
+    userId,
+    "plans.workspace_locks.force_release",
+    forcedReleaseInput(input),
+  );
+  return Response.json(
+    {
+      ok: true,
+      preview:
+        "forcedReleasePreview" in result ? result.forcedReleasePreview : null,
+      released: "releasedResources" in result ? result.releasedResources : null,
+    },
+    { headers: AGENT_NO_STORE },
+  );
+}
+
+/** Names the refusal of a forced release so the dialog can say which attempt or step decided. */
+function forcedReleaseFailure(error: unknown): Response | null {
+  if (error instanceof AgentPlanForcedReleaseError)
+    return Response.json(
+      { ok: false, error: "forced_release_refused", refusal: error.refusal },
+      {
+        status: error.refusal.code === "preview_changed" ? 409 : 400,
+        headers: AGENT_NO_STORE,
+      },
+    );
+  if (error instanceof AgentOperationError && error.code === "FORBIDDEN")
+    return Response.json(
+      { ok: false, error: "forbidden" },
+      { status: 403, headers: AGENT_NO_STORE },
+    );
+  if (error instanceof AgentOperationError && error.code === "CONFLICT")
+    return Response.json(
+      { ok: false, error: "conflict" },
+      { status: 409, headers: AGENT_NO_STORE },
+    );
+  return null;
+}
+
+function actionFailure(error: unknown): Response {
+  const forced = forcedReleaseFailure(error);
+  if (forced) return forced;
+  if (error instanceof AgentPlanRecoveryError)
+    return planRecoveryFailure(error);
+  return agentFailureResponse(error, "cleanup-decision");
+}
+
 /** Accepts the owner's explicit retry or process-end attestation; never starts a run. */
 export async function action({
   request,
@@ -96,6 +178,8 @@ export async function action({
       );
       return Response.json({ ok: true }, { headers: AGENT_NO_STORE });
     }
+    if (input.action === "force_release_workspace_locks")
+      return await forcedRelease(user.id, input);
     if (input.action !== "retry" && input.action !== "release")
       throw new AgentError("plan_run_unavailable");
     if (input.action === "release" && input.processEndVerified !== true)
@@ -111,8 +195,6 @@ export async function action({
     return Response.json({ ok: true }, { headers: AGENT_NO_STORE });
   } catch (error: unknown) {
     logCaughtError("agent_workspace_cleanup_decision", error);
-    if (error instanceof AgentPlanRecoveryError)
-      return planRecoveryFailure(error);
-    return agentFailureResponse(error, "cleanup-decision");
+    return actionFailure(error);
   }
 }

@@ -1,3 +1,4 @@
+import { canForceReleasePlanWorkspaceLocks } from "@/definition/AgentPlanForcedRelease";
 import { canReleasePlanWorkspaceLocks } from "@/definition/AgentPlanWorkspaceLock";
 import { planWritingWorkspaces } from "./AgentPlanContinuation";
 import { canRunPlan } from "@/definition/AgentPlanTeam";
@@ -215,18 +216,35 @@ export class AgentPlanControlService {
   ): Promise<AgentPlanControl["workspaceLocks"]> {
     const locks = this.dependencies.workspaceLocks;
     if (!locks) return undefined;
-    return locks.views(plan.id, resources, async (run) => {
-      try {
-        const holder = await this.dependencies.access.require(
-          userId,
-          run.planId,
-        );
-        return canReleasePlanWorkspaceLocks(holder, userId);
-      } catch (error: unknown) {
-        if (!(error instanceof AgentError)) throw error;
-        return null;
-      }
-    });
+    // Both questions about one holder plan share one read of its access.
+    const holders = new Map<string, Promise<AgentPlanView>>();
+    const holderOf = (run: AgentPlanRun): Promise<AgentPlanView> => {
+      const known = holders.get(run.planId);
+      if (known) return known;
+      const read = this.dependencies.access.require(userId, run.planId);
+      holders.set(run.planId, read);
+      return read;
+    };
+    return locks.views(
+      plan.id,
+      resources,
+      async (run) => {
+        try {
+          return canReleasePlanWorkspaceLocks(await holderOf(run), userId);
+        } catch (error: unknown) {
+          if (!(error instanceof AgentError)) throw error;
+          return null;
+        }
+      },
+      async (run) => {
+        try {
+          return canForceReleasePlanWorkspaceLocks(await holderOf(run));
+        } catch (error: unknown) {
+          if (!(error instanceof AgentError)) throw error;
+          return false;
+        }
+      },
+    );
   }
 
   private async withCleanup(

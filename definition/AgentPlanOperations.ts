@@ -1,4 +1,5 @@
 import type { AgentPlanWorkspaceLock } from "./AgentPlanWorkspaceLock";
+import type { ForcedReleasePreview } from "./AgentPlanForcedRelease";
 import type { AgentPlanTeamKind } from "./AgentPlanTeam";
 import type { AgentPlanCloneAdjustment } from "./AgentPlanClone";
 import type { AgentPlanSwarm } from "./AgentPlanSwarm";
@@ -632,6 +633,7 @@ export interface AgentPlanControlEntry
 /** Explicit commands, separate from graph edits and parameter aliases. */
 export const AGENT_PLAN_COMMAND_OPERATIONS = [
   "plans.workspace_locks.release",
+  "plans.workspace_locks.force_release",
   "plans.clone",
   "plans.delete",
   "plans.keep",
@@ -702,6 +704,10 @@ export type AgentPlanRecoveryCommandResult = AgentPlanRecoveryCommandIdentity &
 export interface AgentPlanCommandResult {
   /** The ended run whose workspace reservations were released, without its historical content. */
   readonly releasedRunId?: string;
+  /** The reservations a forced release deleted; a repetition returns the same list. */
+  readonly releasedResources?: readonly string[];
+  /** What a forced release would do; the answer to a call without `confirmed`, which changes nothing. */
+  readonly forcedReleasePreview?: ForcedReleasePreview;
   readonly adjustments?: readonly AgentPlanCloneAdjustment[];
   /** Committed request, separate from the asynchronously observed run status. */
   readonly command?: PlanRunCommandReceipt;

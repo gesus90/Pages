@@ -5549,7 +5549,105 @@
       "release": "Release",
       "showRun": "Show holding run",
       "confirm": "Are you sure? This run’s locks will be released once no processes, units or open resources remain.",
-      "released": "The locks have been released."
+      "released": "The locks have been released.",
+      "forced": {
+        "adminOnly": "Only administrators can force-release the reservation.",
+        "title": "Forced release",
+        "intro": "The regular release was refused. As an administrator you can deliberately resolve this run's reservation. The run, its stored closeout and all processes stay unchanged; nothing is stopped. The action is recorded in the administration history and in the run's history.",
+        "loading": "Reading the facts of the run and its runner …",
+        "reload": "Read again",
+        "plan": "Plan: {{plan}}",
+        "run": "Run {{run}} · {{status}} · reserved since {{since}} ({{hours}} h {{minutes}} min)",
+        "resources": "Affected workspaces",
+        "regularRefusal": "Why the regular release refuses",
+        "noRegularRefusal": "The regular release would not refuse.",
+        "storedAndRunner": "Stored state in Pages and current facts of the runner",
+        "table": {
+          "attempt": "Attempt or loop",
+          "stored": "Stored in Pages",
+          "runner": "According to the runner"
+        },
+        "kind": {
+          "runner_job": "Runner job",
+          "remote_attempt": "Remote attempt",
+          "loop": "Loop"
+        },
+        "closeout": {
+          "confirmed": "confirmed",
+          "failed": "failed",
+          "unknown": "unknown"
+        },
+        "runnerFact": {
+          "unreachable": "Runner not reachable",
+          "status": "Job status: {{status}}",
+          "closeout": "Closeout according to the runner: {{closeout}}",
+          "process": "Process: {{state}}",
+          "scope": "Scope: {{state}}",
+          "unclear": "The job status is unclear or contradictory."
+        },
+        "jobStatus": {
+          "queued": "queued",
+          "accepted": "accepted",
+          "running": "running",
+          "completed": "completed",
+          "failed": "failed",
+          "interrupted": "interrupted",
+          "lost": "lost",
+          "unknown": "unknown"
+        },
+        "runnerCloseout": {
+          "confirmed": "confirmed",
+          "failed": "failed",
+          "pending": "pending",
+          "none": "nothing reported"
+        },
+        "host": {
+          "ended": "ended",
+          "alive": "still alive",
+          "not_checked": "not checked"
+        },
+        "blockers": {
+          "heading": "Nobody can override these limits. The forced release is not possible:"
+        },
+        "unverified": {
+          "warning": "The runner is not reachable or an attempt has no evidence. The end of the processes could not be verified. Resolve the reservation only if you know for certain that nothing writes into the workspace any more.",
+          "confirm": "I confirm that the end of the processes could not be verified and I take responsibility."
+        },
+        "reasonLabel": "Reason (required)",
+        "reasonHint": "The reason is stored in the administration history and in the run's history. Do not enter credentials.",
+        "submit": "Force release",
+        "submitConfirm": "Are you sure? This run's reservation will be resolved by force. The run itself and all processes stay unchanged.",
+        "released": "The reservation was force-released and recorded in the history.",
+        "changed": "The state changed since the preview. The facts were read again; please check and decide again.",
+        "error": {
+          "general": "The forced release could not be carried out. Nothing was released.",
+          "forbidden": "You lack the administrator rights for the forced release. Nothing was released.",
+          "conflict": "This request was already used for another target. Nothing was released."
+        },
+        "refusalStep": "Step: {{step}}.",
+        "refusalAttempt": "Attempt: {{attempt}}.",
+        "refusalDetail": "Finding: {{detail}}.",
+        "refusal": {
+          "run_active": "The run is still active.",
+          "engine_active": "The plan engine is still executing the run.",
+          "lease_open": "The run still has an open resource reservation.",
+          "owner_open": "The run still has an unreleased local session owner.",
+          "cleanup_open": "The workspace has an unfinished cleanup entry.",
+          "api_cleanup_open": "The run still has an access cleanup pending.",
+          "command_open": "The run still has an accepted command waiting.",
+          "local_writer_alive": "A local writer process of the run is still alive or could not be checked.",
+          "job_not_ended": "The runner reports a job of the run as not ended.",
+          "process_alive": "The process of a job of the run is still alive according to the host.",
+          "scope_alive": "The scope of a job of the run is still alive according to the host.",
+          "job_status_unclear": "The runner reports an unclear or contradictory status for a job; this is no evidence that it ended.",
+          "closeout_unconfirmed": "The stored closeout of an attempt is not confirmed.",
+          "no_reservation": "The run holds no reservation.",
+          "reason_required": "A reason is required.",
+          "unverified_end_confirmation_required": "The additional confirmation that the end of the processes could not be verified is missing.",
+          "preview_required": "The confirmation belongs to a preview. Read the facts first.",
+          "preview_changed": "The state changed since the preview."
+        }
+      }
     },
     "localState": {
       "stale": "Last known state from {{time}}. It is being updated; until then the plan is read only.",

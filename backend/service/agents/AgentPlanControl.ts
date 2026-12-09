@@ -1,6 +1,7 @@
 import { expandPlanGroups } from "@/definition/AgentPlanGroup";
 import { canRunPlan, isPlanAdministrator } from "@/definition/AgentPlanTeam";
 import { allPlanRunResults } from "@/definition/AgentPlanLoopResults";
+import { hasOpenRemoteCloseout } from "@/definition/AgentPlanRemoteCloseout";
 import {
   isActivePlanRun,
   isCodexPlanRun,
@@ -198,12 +199,19 @@ export function isEndedResumable(run: AgentPlanRun): boolean {
  * @remarks
  * A run that ended at a failure still holds what it ran with, so Stop settles
  * it as cancelled; a run that already stops is ended by force on the second
- * Stop, also when a process hangs.
+ * Stop, also when a process hangs. An ended run whose runner attempt lacks a
+ * confirmed end stays stoppable too: its stop asks the original runner for
+ * the stop evidence of exactly that job and attempt, the only proof that can
+ * lift the reservation after a terminal report with a failed cleanup.
  */
 function isStoppable(run: AgentPlanRun): boolean {
   if (isCodexPlanRun(run))
     return ["running", "pausing", "paused"].includes(run.status);
-  return isActivePlanRun(run.status);
+  if (isActivePlanRun(run.status)) return true;
+  return (
+    (isResumablePlanRunEnd(run.status) || run.status === "cancelled") &&
+    hasOpenRemoteCloseout(run)
+  );
 }
 
 function resumableStatus(run: AgentPlanRun, issue: string | null): boolean {

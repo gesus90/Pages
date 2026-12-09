@@ -138,6 +138,27 @@ export async function hasNoPlanWriters(
   return (await checkPlanWriters(run, provenEnded)).hasEnded;
 }
 
+/**
+ * Finds the first local step whose writer process or worker unit lives or cannot be checked.
+ * @param run - The ended run.
+ * @returns The step and the fixed reason, or `null` when no local writer remains.
+ * @remarks
+ * Steps a runner claimed or a remote attempt owns are judged by their
+ * runner and are skipped here. Nothing is stopped.
+ */
+export async function findLiveLocalWriter(
+  run: AgentPlanRun,
+): Promise<AgentPlanCleanupFailure | null> {
+  const ended = new Set<string>();
+  for (const step of allPlanRunResults(run)) {
+    if (isRemoteCloseoutUnconfirmed(step)) continue;
+    if (step.execution?.target.kind === "remote") continue;
+    const blocker = await checkLocalStepWriter(step, ended);
+    if (blocker) return blocker;
+  }
+  return null;
+}
+
 /** The first runner claim or recorded node whose closeout the stored run still lacks. */
 function unconfirmedCloseout(
   run: AgentPlanRun,

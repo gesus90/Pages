@@ -195,6 +195,8 @@ const CHAT_OPERATIONS: Readonly<Record<ChatOperation, string>> = {
   "plans.control.read": "{planId} aktuell erlaubte Laufaktionen lesen",
   "plans.workspace_locks.release":
     "{planId, runId} auf ausdrücklichen Auftrag Reservierungen eines beendeten Laufs als aktueller Planbesitzer freigeben; vorher workspaceLocks in read_plan_control lesen. Prozessende und Ressourcen werden geprüft, aktive oder unbekannte Writer blockieren. Kein Start, Stop oder Löschen von Dateien. Anders als release_plan_run auch für einen Lauf eines früheren Besitzers; keine Rechteausweitung.",
+  "plans.workspace_locks.force_release":
+    "{planId, runId, confirmed?, operationId?, reason?, previewDigest?, confirmUnverifiedEnd?} nur für aktuelle Administratoren: Reservierungen eines beendeten Laufs erzwungen freigeben, wenn die reguläre Freigabe am gespeicherten Abschluss scheitert. Ohne confirmed liefert der Aufruf nur die Vorschau (gespeicherter Abschluss, Runner-Fakten, Grund der regulären Ablehnung, Grenzen, previewDigest) und ändert nichts. Mit confirmed true erst nach ausdrücklicher Zustimmung der Person: operationId, reason (Pflicht) und previewDigest der Vorschau, bei nicht erreichbarem Runner zusätzlich confirmUnverifiedEnd. Aktive Läufe, offene Leases, Eigentümer und Aufräum-Einträge sowie nicht beendete oder lebende Jobs blockieren immer. Lauf, Abschlussstand und Prozesse bleiben unverändert.",
   "plans.templates.save":
     "{planId, expectedRevision, nodeId, name} eine Node-Vorlage speichern, ohne Ausführung",
   "plans.templates.update":

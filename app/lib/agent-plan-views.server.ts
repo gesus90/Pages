@@ -85,6 +85,7 @@ function createPlanManagement(
       database,
       plans: service,
       templates,
+      source: "ui",
     }),
     agentPlanManagement: new AgentPlanManagement({ database, plans: service }),
     agentPlanTemplateService: templates,

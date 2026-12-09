@@ -10,8 +10,11 @@ import type {
  * @remarks
  * Revision 20 adds the explicit, checked release of workspace reservations by
  * the holder plan's current owner, independently of the original executor.
+ * Revision 21 adds the administrator's forced release of the reservations of an
+ * ended run whose stored closeout is not confirmed, with its preview, and
+ * `canForceRelease` on every reservation of the plan control.
  */
-export const AGENT_PLAN_CONTRACT_VERSION = 20;
+export const AGENT_PLAN_CONTRACT_VERSION = 21;
 
 /** Implementation discovery never substitutes for current per-plan access and availability. */
 export interface AgentPlanCapabilities {

@@ -1,3 +1,4 @@
+import type { AgentPlanForcedLockRelease } from "./AgentPlanForcedLockRelease";
 import type { AgentPlanWorkspaceLocks } from "./AgentPlanWorkspaceLocks";
 import type { AgentSessionStore } from "./sessions/AgentSessionStore";
 import type { AgentWorkspaceCleanupRepository } from "@/backend/database/repositories/agent/AgentWorkspaceCleanupRepository";
@@ -40,6 +41,11 @@ export interface PlanDependencies {
     "list" | "defaultName" | "hasDefault"
   >;
   readonly workspaceLocks?: AgentPlanWorkspaceLocks;
+  /** The administrator's emergency exit for the reservations of an ended run. */
+  readonly forcedLockRelease?: Pick<
+    AgentPlanForcedLockRelease,
+    "preview" | "release"
+  >;
   /** Durable accounting read projection, separate from run controls. */
   readonly usage?: Pick<AgentSessionStore, "listRunUsage">;
   readonly startResources?: Pick<AgentPlanStartResources, "owners">;

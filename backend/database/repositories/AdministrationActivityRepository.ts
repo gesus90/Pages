@@ -23,6 +23,25 @@ export class AdministrationActivityRepository {
     readonly source: AdministrationActivity["source"];
     readonly result: AgentAdminChanged;
   }): Promise<void> {
+    await this.insertRecord({
+      actorId: input.actorId,
+      operation: input.operation,
+      source: input.source,
+      targetType: input.result.targetType,
+      targetId: input.result.id,
+      changes: input.result,
+    });
+  }
+
+  /** Records an action whose target is no administration object, such as a plan run; the changes hold no credentials. */
+  public async insertRecord(input: {
+    readonly actorId: string;
+    readonly operation: string;
+    readonly source: AdministrationActivity["source"];
+    readonly targetType: string;
+    readonly targetId: string;
+    readonly changes: object;
+  }): Promise<void> {
     await this.database.execute(
       `
       INSERT INTO administration_activity (
@@ -48,9 +67,9 @@ export class AdministrationActivityRepository {
         actor_id: input.actorId,
         operation: input.operation,
         source: input.source,
-        target_type: input.result.targetType,
-        target_id: input.result.id,
-        changes: JSON.stringify(input.result),
+        target_type: input.targetType,
+        target_id: input.targetId,
+        changes: JSON.stringify(input.changes),
       },
     );
   }

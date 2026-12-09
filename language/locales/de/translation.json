@@ -5549,7 +5549,105 @@
       "release": "Freigeben",
       "showRun": "Haltenden Lauf anzeigen",
       "confirm": "Bist du sicher? Die Sperren dieses Laufs werden freigegeben, sobald keine Prozesse, Einheiten oder offenen Ressourcen mehr bestehen.",
-      "released": "Die Sperren wurden freigegeben."
+      "released": "Die Sperren wurden freigegeben.",
+      "forced": {
+        "adminOnly": "Nur Administratoren können die Reservierung erzwungen freigeben.",
+        "title": "Erzwungene Freigabe",
+        "intro": "Die reguläre Freigabe wurde abgewiesen. Als Administrator kannst du die Reservierung dieses Laufs bewusst auflösen. Der Lauf, sein gespeicherter Abschluss und alle Prozesse bleiben unverändert; es wird nichts gestoppt. Der Vorgang wird im Verwaltungsverlauf und im Verlauf des Laufs festgehalten.",
+        "loading": "Die Fakten des Laufs und des Runners werden gelesen …",
+        "reload": "Erneut lesen",
+        "plan": "Plan: {{plan}}",
+        "run": "Lauf {{run}} · {{status}} · Reservierung seit {{since}} ({{hours}} Std. {{minutes}} Min.)",
+        "resources": "Betroffene Arbeitsbereiche",
+        "regularRefusal": "Grund, aus dem die reguläre Freigabe abweist",
+        "noRegularRefusal": "Die reguläre Freigabe würde nicht abweisen.",
+        "storedAndRunner": "Gespeicherter Stand in Pages und aktuelle Fakten des Runners",
+        "table": {
+          "attempt": "Versuch oder Schleife",
+          "stored": "Gespeichert in Pages",
+          "runner": "Laut Runner"
+        },
+        "kind": {
+          "runner_job": "Runner-Job",
+          "remote_attempt": "Remote-Versuch",
+          "loop": "Schleife"
+        },
+        "closeout": {
+          "confirmed": "bestätigt",
+          "failed": "fehlgeschlagen",
+          "unknown": "unbekannt"
+        },
+        "runnerFact": {
+          "unreachable": "Runner nicht erreichbar",
+          "status": "Jobstatus: {{status}}",
+          "closeout": "Abschluss laut Runner: {{closeout}}",
+          "process": "Prozess: {{state}}",
+          "scope": "Scope: {{state}}",
+          "unclear": "Der Jobstatus ist unklar oder widersprüchlich."
+        },
+        "jobStatus": {
+          "queued": "wartend",
+          "accepted": "angenommen",
+          "running": "laufend",
+          "completed": "abgeschlossen",
+          "failed": "fehlgeschlagen",
+          "interrupted": "unterbrochen",
+          "lost": "verloren",
+          "unknown": "unbekannt"
+        },
+        "runnerCloseout": {
+          "confirmed": "bestätigt",
+          "failed": "fehlgeschlagen",
+          "pending": "ausstehend",
+          "none": "nichts gemeldet"
+        },
+        "host": {
+          "ended": "beendet",
+          "alive": "lebt noch",
+          "not_checked": "nicht geprüft"
+        },
+        "blockers": {
+          "heading": "Diese Grenzen kann niemand übergehen. Die erzwungene Freigabe ist nicht möglich:"
+        },
+        "unverified": {
+          "warning": "Der Runner ist nicht erreichbar oder ein Versuch hat keinen Beleg. Das Ende der Prozesse konnte nicht überprüft werden. Löse die Reservierung nur auf, wenn du sicher weißt, dass nichts mehr in den Arbeitsbereich schreibt.",
+          "confirm": "Ich bestätige, dass das Prozessende nicht überprüft werden konnte, und übernehme die Verantwortung."
+        },
+        "reasonLabel": "Grund (Pflicht)",
+        "reasonHint": "Der Grund wird im Verwaltungsverlauf und im Verlauf des Laufs gespeichert. Keine Zugangsdaten eintragen.",
+        "submit": "Erzwungen freigeben",
+        "submitConfirm": "Bist du sicher? Die Reservierung dieses Laufs wird erzwungen aufgelöst. Der Lauf selbst und alle Prozesse bleiben unverändert.",
+        "released": "Die Reservierung wurde erzwungen freigegeben und im Verlauf festgehalten.",
+        "changed": "Der Stand hat sich seit der Vorschau geändert. Die Fakten wurden neu gelesen; bitte prüfen und erneut entscheiden.",
+        "error": {
+          "general": "Die erzwungene Freigabe konnte nicht ausgeführt werden. Es wurde nichts freigegeben.",
+          "forbidden": "Dir fehlen die Administratorrechte für die erzwungene Freigabe. Es wurde nichts freigegeben.",
+          "conflict": "Diese Anfrage wurde bereits für ein anderes Ziel verwendet. Es wurde nichts freigegeben."
+        },
+        "refusalStep": "Schritt: {{step}}.",
+        "refusalAttempt": "Versuch: {{attempt}}.",
+        "refusalDetail": "Befund: {{detail}}.",
+        "refusal": {
+          "run_active": "Der Lauf ist noch aktiv.",
+          "engine_active": "Die Plan-Engine führt den Lauf noch aus.",
+          "lease_open": "Der Lauf hat noch eine offene Ressourcen-Reservierung.",
+          "owner_open": "Der Lauf hat noch einen nicht freigegebenen lokalen Sitzungs-Eigentümer.",
+          "cleanup_open": "Für den Arbeitsbereich gibt es noch einen nicht abgeschlossenen Aufräum-Eintrag.",
+          "api_cleanup_open": "Für den Lauf steht noch eine Bereinigung seines Zugangs aus.",
+          "command_open": "Für den Lauf wartet noch ein angenommener Befehl.",
+          "local_writer_alive": "Ein lokaler Schreibprozess des Laufs lebt noch oder konnte nicht geprüft werden.",
+          "job_not_ended": "Der Runner meldet einen Job des Laufs als nicht beendet.",
+          "process_alive": "Der Prozess eines Jobs des Laufs lebt laut Host noch.",
+          "scope_alive": "Der Scope eines Jobs des Laufs lebt laut Host noch.",
+          "job_status_unclear": "Der Runner meldet für einen Job einen unklaren oder widersprüchlichen Status; das gilt nicht als Beleg für ein Ende.",
+          "closeout_unconfirmed": "Der gespeicherte Abschluss eines Versuchs ist nicht bestätigt.",
+          "no_reservation": "Der Lauf hält keine Reservierung.",
+          "reason_required": "Ein Grund ist Pflicht.",
+          "unverified_end_confirmation_required": "Die zusätzliche Bestätigung fehlt, dass das Prozessende nicht überprüft werden konnte.",
+          "preview_required": "Die Bestätigung gehört zu einer Vorschau. Die Fakten zuerst lesen.",
+          "preview_changed": "Der Stand hat sich seit der Vorschau geändert."
+        }
+      }
     },
     "localState": {
       "stale": "Zuletzt bekannter Stand vom {{time}}. Er wird gerade aktualisiert; bis dahin ist der Plan schreibgeschützt.",

@@ -1,4 +1,6 @@
-import type { AgentPlanStepResult } from "./AgentPlan.js";
+import { allPlanRunResults } from "./AgentPlanLoopResults";
+
+import type { AgentPlanRun, AgentPlanStepResult } from "./AgentPlan.js";
 
 /** Whether a remote attempt lacks the proof required to release its workspace. */
 export function isRemoteCloseoutUnconfirmed(
@@ -31,5 +33,20 @@ function isUnstartedWait(step: AgentPlanStepResult): boolean {
       step.cancellation === "not_started") &&
     !step.session &&
     !step.script
+  );
+}
+
+/**
+ * Whether a runner claim or a remote attempt of the run still lacks the proof of its end.
+ * @remarks
+ * Only the original runner can supply that proof, through the stop evidence
+ * its journal keeps for the exact job and attempt.
+ */
+export function hasOpenRemoteCloseout(
+  run: Pick<AgentPlanRun, "runnerJobs" | "steps" | "loops">,
+): boolean {
+  return (
+    (run.runnerJobs ?? []).some((job) => job.closeout !== "confirmed") ||
+    allPlanRunResults(run).some(isRemoteCloseoutUnconfirmed)
   );
 }

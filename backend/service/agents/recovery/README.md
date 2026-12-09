@@ -66,6 +66,19 @@ confirmed stop therefore completes the first report, and a journal entry of
 another job or attempt proves nothing. A job that is still active, or whose
 journal never confirmed its end, keeps the working copy reserved.
 
+A runner reports a terminal job only once and does not observe it again after
+its history is complete, so a cleanup that was still failed at that report is
+never confirmed afterwards by the job itself. Stop is the path that asks the
+original runner for it: it requests the stop for the exact job and attempt, the
+runner repeats its cleanup check and answers with `stop-result`, and Pages
+stores a confirmed answer in the run through the same reconciliation. Stop
+therefore also reaches an ended run (failed, work done with an open closeout or
+cancelled) while a runner claim or remote attempt of it has no confirmed end,
+and its control state offers it. The stop of a failed run ends it as
+cancelled, so the automatic release of the reservation follows as soon as the
+confirmation arrives. An attempt whose runner answers `failed` or does not
+answer stays reserved.
+
 A loop whose newest turn was recorded but never started owns no process: the
 record of that turn closes as not needed and settles the loop's session and
 cleanup instead of keeping them open. If the journal cannot be read, the stored

@@ -8,6 +8,7 @@ import type { AgentSwarmToolResult } from "./AgentPlanSwarmOperations.js";
 import type { AgentPlanStepReportReceipt } from "./AgentPlanStepReport.js";
 import type { AgentPlanWorkView } from "./AgentPlanWork.js";
 import type { AgentPlanCleanupFailure } from "./AgentPlanCleanupResource.js";
+import type { ForcedReleaseRefusal } from "./AgentPlanForcedRelease.js";
 import type { AgentAssetDownload } from "./AgentAssetTransfer.js";
 import type {
   AgentTicketDescriptionRange,
@@ -449,6 +450,12 @@ export interface AgentPlanCleanupRejection {
   readonly cleanupFailure: AgentPlanCleanupFailure;
 }
 
+/** A forced release the server refuses, with the attempt, step or fact that decided. */
+export interface AgentPlanForcedReleaseRejection {
+  readonly reason: "plan_forced_release_refused";
+  readonly refusal: ForcedReleaseRefusal;
+}
+
 /** A refused automation input, with the paths and messages of its problems but never their values. */
 export interface AgentInputRejection {
   readonly reason: "validation";
@@ -474,4 +481,5 @@ export type AgentOperationDetails =
   | AgentRejectionReason
   | AgentStepReportRejection
   | AgentPlanCleanupRejection
+  | AgentPlanForcedReleaseRejection
   | AgentPlanGraphRejection;

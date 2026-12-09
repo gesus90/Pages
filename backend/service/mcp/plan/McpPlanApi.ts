@@ -24,6 +24,7 @@ export type McpPlanOperation =
   | "plans.parameter.remove"
   | "plans.control.read"
   | "plans.workspace_locks.release"
+  | "plans.workspace_locks.force_release"
   | "plans.templates.list"
   | "plans.templates.read"
   | "plans.templates.save"
@@ -205,6 +206,27 @@ export class McpPlanApi {
     request: McpPlanRequest,
   ): Promise<OperationResult> {
     return this.result(identity, operation, operationInput(request));
+  }
+
+  /**
+   * Reads the plan contract (`plans.capabilities.read`).
+   * @param identity - The identity of the paired account.
+   * @param request - The query of the request.
+   * @returns The `result` of the operation, with the contract version and the
+   * operations also at the top level, where the stand-alone MCP program reads
+   * them to decide whether the instance offers an operation.
+   * @remarks
+   * The nested `capabilities` stay as they are, so every other reader of the
+   * answer keeps working.
+   */
+  public async readCapabilities(
+    identity: AgentIdentity,
+    request: McpPlanRequest,
+  ): Promise<unknown> {
+    const result = await this.run(identity, "plans.capabilities.read", request);
+    if (!("capabilities" in result)) return result;
+    const { contractVersion, operations } = result.capabilities;
+    return { ...result, contractVersion, operations };
   }
 
   /**

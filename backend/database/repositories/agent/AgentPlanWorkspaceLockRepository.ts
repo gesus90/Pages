@@ -27,7 +27,11 @@ interface NativePlanLockOwner {
   readonly proof: LocalOwnerProof | null;
 }
 
-function lockTimestamp(timestamp: string): string {
+/**
+ * Writes the timestamp of a reservation as an ISO 8601 time in UTC.
+ * @param timestamp - The stored text, with or without the `T` separator.
+ */
+export function lockTimestamp(timestamp: string): string {
   return timestamp.includes("T")
     ? timestamp
     : `${timestamp.replace(" ", "T")}Z`;

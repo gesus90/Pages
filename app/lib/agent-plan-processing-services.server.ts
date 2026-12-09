@@ -18,7 +18,10 @@ import {
   planAssetsOf,
 } from "./agent-plan-preparation.server";
 import { createPlanTodoProgress } from "./agent-plan-todo-progress.server";
-import { createPlanWorkspaceLocks } from "./agent-plan-run-access.server";
+import {
+  createForcedLockRelease,
+  createPlanWorkspaceLocks,
+} from "./agent-plan-run-access.server";
 import { createRunDiagnosis } from "./run-diagnosis-services.server";
 import { planAccessRecords } from "./plan-access-services.server";
 
@@ -138,6 +141,7 @@ export async function createProcessingCore(
   );
   const dependencies = planDependencies({
     workspaceLocks,
+    forcedLockRelease: createForcedLockRelease(input, engine, parts.runs),
     records: planRecords(input),
     diagnosis,
     resumeAdvisor,
@@ -227,6 +231,7 @@ function planRecords(input: {
 
 function planDependencies(options: {
   readonly workspaceLocks: PlanDependencies["workspaceLocks"];
+  readonly forcedLockRelease: PlanDependencies["forcedLockRelease"];
   readonly records: ReturnType<typeof planRecords>;
   readonly diagnosis: ReturnType<typeof createRunDiagnosis>;
   readonly resumeAdvisor: PlanDependencies["resumeAdvisor"];
@@ -248,6 +253,7 @@ function planDependencies(options: {
 }): PlanDependencies {
   return {
     workspaceLocks: options.workspaceLocks,
+    forcedLockRelease: options.forcedLockRelease,
     ...options.records,
     ...options.diagnosis.dependencies,
     resumeAdvisor: options.resumeAdvisor,

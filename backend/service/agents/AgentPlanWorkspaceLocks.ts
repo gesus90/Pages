@@ -7,7 +7,7 @@ import {
   allPlanRunResults,
   hasUnconfirmedLoopCloseout,
 } from "@/definition/AgentPlanLoopResults";
-import { isRemoteCloseoutUnconfirmed } from "@/definition/AgentPlanRemoteCloseout";
+import { hasOpenRemoteCloseout } from "@/definition/AgentPlanRemoteCloseout";
 import { isActivePlanRun } from "@/definition/AgentPlanRunState";
 import { PLAN_LOCK_WARNING_AGE_MS } from "@/definition/AgentPlanWorkspaceLock";
 
@@ -45,11 +45,7 @@ interface LockDependencies {
 
 /** Whether a runner claim, a remote attempt or a loop of the run still lacks a recorded closeout. */
 function hasOpenRunnerCloseout(run: AgentPlanRun): boolean {
-  return (
-    (run.runnerJobs ?? []).some((job) => job.closeout !== "confirmed") ||
-    hasUnconfirmedLoopCloseout(run) ||
-    allPlanRunResults(run).some(isRemoteCloseoutUnconfirmed)
-  );
+  return hasOpenRemoteCloseout(run) || hasUnconfirmedLoopCloseout(run);
 }
 
 /** The node a reservation was made for; a reservation made before any node leaves the blocker unnamed. */
@@ -147,11 +143,18 @@ export class AgentPlanWorkspaceLocks {
     return this.running;
   }
 
-  /** Safe public metadata; callers authorize each holder before exposing its identifier. */
+  /**
+   * Safe public metadata; callers authorize each holder before exposing its identifier.
+   * @param planId - The plan whose reservations and colliding ones are listed.
+   * @param resources - The write resources the plan needs.
+   * @param permission - Whether the reader may release a holder; `null` hides the holder.
+   * @param canForce - Whether the reader may force-release an ended holder; absent means never.
+   */
   public async views(
     planId: string,
     resources: readonly string[],
     permission: (run: AgentPlanRun) => Promise<boolean | null>,
+    canForce?: (run: AgentPlanRun) => Promise<boolean>,
   ): Promise<readonly AgentPlanWorkspaceLock[]> {
     const entries = await this.dependencies.repository.list();
     const keys = await expandedPlanWriteResources(resources);
@@ -167,6 +170,7 @@ export class AgentPlanWorkspaceLocks {
     for (const { run, acquiredAt } of grouped.values()) {
       const canRelease = await permission(run);
       if (canRelease === null) continue;
+      const canForceRelease = (await canForce?.(run)) ?? false;
       const isActive = isActivePlanRun(run.status);
       const isResumable =
         run.status === "failed" || run.status === "work_done_closeout_open";
@@ -180,6 +184,7 @@ export class AgentPlanWorkspaceLocks {
         reason: lockReason(run),
         isOverdue: isResumable && ageMilliseconds >= PLAN_LOCK_WARNING_AGE_MS,
         canRelease: !isActive && canRelease,
+        canForceRelease: !isActive && canForceRelease,
       });
     }
     return views;

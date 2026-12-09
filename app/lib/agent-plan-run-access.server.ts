@@ -1,10 +1,13 @@
 import { AgentPlanWorkspaceLocks } from "@/backend/service/agents/AgentPlanWorkspaceLocks";
 import { AgentPlanWorkspaceLockRepository } from "@/backend/database/repositories/agent/AgentPlanWorkspaceLockRepository";
+import { AgentPlanForcedLockReleaseRepository } from "@/backend/database/repositories/agent/AgentPlanForcedLockReleaseRepository";
+import { AgentPlanForcedLockRelease } from "@/backend/service/agents/AgentPlanForcedLockRelease";
 import type { Database } from "@/backend/database/Database";
 import type { PlanAgentServices } from "./plan-agent-services.server";
 import { AgentPlanRunEngine } from "@/backend/service/agents/AgentPlanRunEngine";
 import { readableSessionRun } from "./run-diagnosis-services.server";
 import type { AgentPlanService } from "@/backend/service/agents/AgentPlanService";
+import type { AgentPlanRunRepository } from "@/backend/database/repositories/agent/AgentPlanRunRepository";
 import type { AgentSessionRunAccess } from "@/backend/service/agents/sessions/AgentSessionService";
 import type { AgentPlanRemoteExecution } from "@/backend/service/agents/AgentPlanRemoteExecution";
 import type { PlanRunEnginePort } from "@/backend/service/agents/runs/PlanRunEnginePort";
@@ -42,5 +45,19 @@ export function createPlanWorkspaceLocks(
     resources: input.agents.acpResourceScheduler,
     engine,
     runnerCloseout,
+  });
+}
+
+/** Builds the administrator's forced release of the reservations of an ended run. */
+export function createForcedLockRelease(
+  input: { readonly database: Database; readonly agents: PlanAgentServices },
+  engine: PlanRunEnginePort,
+  runs: Pick<AgentPlanRunRepository, "find">,
+): AgentPlanForcedLockRelease {
+  return new AgentPlanForcedLockRelease({
+    repository: new AgentPlanForcedLockReleaseRepository(input.database),
+    runs,
+    engine,
+    runners: input.agents.runnerService,
   });
 }

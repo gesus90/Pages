@@ -21,6 +21,7 @@ import { translatePlanError } from "./AgentPlanOperationErrors";
 import { AgentPlanReadOperations } from "./AgentPlanReadOperations";
 import { AgentPlanWriteOperations } from "./AgentPlanWriteOperations";
 
+import type { ForcedReleaseSource } from "@/definition/AgentPlanForcedRelease";
 import type { AgentPlanResourceServices } from "./AgentPlanResourceReads";
 import type { Database } from "@/backend/database/Database";
 import type {
@@ -40,6 +41,8 @@ import type { AgentPlanWriteDependencies } from "./AgentPlanWriteOperations";
 /** The plan service and the database the results of plan changes are stored in. */
 export interface AgentPlanOperationDependencies {
   readonly database: Pick<Database, "transaction">;
+  /** The surface the calls come from; the chat records its forced releases as AI actions. */
+  readonly source?: ForcedReleaseSource;
   readonly resources?: AgentPlanResourceServices;
   readonly plans: AgentPlanReads & AgentPlanWriteDependencies["plans"];
 }
@@ -84,6 +87,7 @@ export class AgentPlanOperationService {
     this.commands = dependencies.resources
       ? new AgentPlanCommandOperations({
           database: dependencies.database,
+          source: dependencies.source,
           ...dependencies.resources,
         })
       : null;

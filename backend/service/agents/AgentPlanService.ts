@@ -9,7 +9,6 @@ import {
   requireManagementScriptExecution,
 } from "../management/ManagementPlanAccess";
 import { resolvePlanWorkspace } from "./AgentPlanWorkspaceResolution";
-import { releasePlanWorkspaceLocks } from "./AgentPlanLockRelease";
 import { decideWorkspaceCleanup } from "./AgentWorkspaceCleanupDecision";
 import { cleanupOrphanedPlanTemporaryDirectories } from "./AgentPlanTemporaryCleanup";
 import { reviseAgentPlan } from "./AgentPlanRevision";
@@ -34,11 +33,10 @@ import { AgentPlanScripts } from "./AgentPlanScripts";
 import { AgentPlanConfigurationPins } from "./AgentPlanConfigurationPins";
 import { AgentPlanCloning } from "./AgentPlanCloning";
 import { planTaskBindings } from "./AgentPlanTaskBindings";
-import { AgentPlanTeamReads } from "./diagnosis/AgentPlanTeamReads";
+import { AgentPlanLockReleases } from "./AgentPlanLockReleases";
 import { AgentPlanTeamService } from "./AgentPlanTeamService";
 
 import type { AgentPlanSettingsInput } from "./AgentPlanSettings";
-import type { PlanWorkspaceLockReleaseOptions } from "./AgentPlanLockRelease";
 import type { ActorChannel } from "@/backend/auth/McpActorContext";
 import type { PlanDependencies } from "./AgentPlanDependencies";
 import type { CloneJournal } from "./AgentPlanCloning";
@@ -77,7 +75,7 @@ import type { AgentPlanStartOwner } from "@/definition/AgentPlanResourceRelease"
 export type { PlanDependencies } from "./AgentPlanDependencies";
 
 /** Route-facing plan facade; graph, authorization and execution responsibilities stay in small services. */
-export class AgentPlanService extends AgentPlanTeamReads {
+export class AgentPlanService extends AgentPlanLockReleases {
   private readonly controls: AgentPlanControlService;
   private readonly ended: AgentPlanEndedRuns;
   private readonly scripts: AgentPlanScripts;
@@ -141,15 +139,6 @@ export class AgentPlanService extends AgentPlanTeamReads {
     await cleanupOrphanedPlanTemporaryDirectories((runId) =>
       this.dependencies.runs.find(runId),
     );
-  }
-
-  /** Releases an ended run's locks only for the current plan owner or active administrator. */
-  public async releaseWorkspaceLocks(
-    userId: string,
-    runId: string,
-    options: PlanWorkspaceLockReleaseOptions = {},
-  ): Promise<void> {
-    await releasePlanWorkspaceLocks(this.dependencies, userId, runId, options);
   }
 
   /**

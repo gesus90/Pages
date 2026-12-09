@@ -21,6 +21,7 @@ const workspaceLocksSchema = z.array(
     reason: z.enum(["active", "resumable", "cleanup"]),
     isOverdue: z.boolean(),
     canRelease: z.boolean(),
+    canForceRelease: z.boolean(),
   }),
 );
 

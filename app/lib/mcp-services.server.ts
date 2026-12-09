@@ -296,6 +296,7 @@ function createChatOperationRouter(
     }),
     plans: new AgentPlanOperationService({
       database: context.database,
+      source: "ai",
       plans: context.plans,
       resources: {
         sessions: context.planSessions,

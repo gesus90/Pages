@@ -24,6 +24,7 @@ const lock: AgentPlanWorkspaceLock = {
   reason: "resumable",
   isOverdue: false,
   canRelease: true,
+  canForceRelease: false,
 };
 
 function response(entries: unknown = [lock]): unknown {
