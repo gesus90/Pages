@@ -6181,10 +6181,12 @@
             "inputTokens": "Eingabe",
             "outputTokens": "Ausgabe",
             "cacheReadTokens": "Cache",
+            "inputTokensHint": "Gesamte Eingabe: ohne Cache {{uncached}}, aus Cache gelesen {{cacheRead}}, in Cache geschrieben {{cacheWrite}}",
+            "notSeparate": "nicht getrennt gemeldet",
             "cacheReadHint": "Aus Cache gelesen",
+            "cacheReadPartHint": "Aus Cache gelesen, in der Eingabe enthalten",
             "cost": {
               "label": "Kosten",
-              "approximately": "ca. {{amount}}",
               "estimateLead": "Geschätzt",
               "estimateDetail": "aus Katalogpreis, Stand {{priceAsOf}}, {{model}}: {{amount}}",
               "providerLead": "Anbieterbetrag",
@@ -7147,7 +7149,8 @@
         "scan_access_denied": "Die Prozessprüfung für {{step}} ({{resource}}) wurde wegen fehlender Berechtigung abgelehnt. Berechtigung für die Prozessprüfung korrigieren und Bereinigung erneut versuchen.",
         "scan_unavailable": "Die Prozessprüfung für {{step}} ({{resource}}) ist fehlgeschlagen. Verfügbarkeit der Prozessprüfung kontrollieren und Bereinigung erneut versuchen.",
         "processes_remaining": "Für {{step}} ({{resource}}) sind noch Prozesse vorhanden. Auf deren Ende warten und Bereinigung erneut versuchen.",
-        "resource_cleanup_failed": "Ressourcen für {{step}} ({{resource}}) konnten nicht entfernt werden. Ressourcenzugriff kontrollieren und Bereinigung erneut versuchen."
+        "resource_cleanup_failed": "Ressourcen für {{step}} ({{resource}}) konnten nicht entfernt werden. Ressourcenzugriff kontrollieren und Bereinigung erneut versuchen.",
+        "closeout_unconfirmed": "Der Abschluss von {{step}} ({{resource}}) ist nicht bestätigt. Der Runner hat das Ende der Prozesse nicht nachgewiesen. Runner prüfen und erneut versuchen."
       },
       "cleanupResource": {
         "local_session": "{{step}}: lokale Agent-Sitzung ({{state}}). Ein leerer Prozessscan bestätigt nicht alle Sitzungsressourcen.",

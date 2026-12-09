@@ -1,3 +1,4 @@
+import type { AgentSessionInputTotals } from "./AgentSessionInputTokens";
 import type { AgentSessionTokenUsage } from "./AgentSessionJournal";
 
 /**
@@ -35,8 +36,13 @@ export type AgentCostSource = "catalog" | "provider" | "free" | "mixed";
 /**
  * The tokens a session captured and their mathematical OpenRouter value, as
  * the block "Verbrauch" of the plan terminal shows them.
+ * @remarks
+ * The native counts stay as the provider reported them and the amount prices
+ * them; the input totals normalize each entry first and then sum, so the row
+ * "Eingabe" counts every input token once for every provider.
  */
-export interface AgentSessionUsageEstimate extends AgentSessionTokenUsage {
+export interface AgentSessionUsageEstimate
+  extends AgentSessionTokenUsage, AgentSessionInputTotals {
   readonly turns: number;
   /**
    * The estimate in US dollars over the reported counts; `null` unless every

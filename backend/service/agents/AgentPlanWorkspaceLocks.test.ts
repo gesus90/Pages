@@ -5,9 +5,9 @@ import { logCaughtError } from "@/backend/logging/Logger";
 import { registerShutdownTask } from "@/backend/runtime/ProcessLifecycle";
 
 import {
+  checkPlanWriters,
   hasEndedWriter,
   hasNoLeaseWriter,
-  hasNoPlanWriters,
 } from "./AgentPlanWriterProcesses";
 import { AgentPlanWorkspaceLocks } from "./AgentPlanWorkspaceLocks";
 import { sharedAgentPlanRunObservers } from "./AgentPlanRunObservers";
@@ -32,7 +32,7 @@ vi.mock("@/backend/runtime/ProcessLifecycle", () => ({
 vi.mock("./AgentPlanWriterProcesses", () => ({
   hasEndedWriter: vi.fn(async () => true),
   hasNoLeaseWriter: vi.fn(async () => true),
-  hasNoPlanWriters: vi.fn(async () => true),
+  checkPlanWriters: vi.fn(async () => ({ hasEnded: true })),
 }));
 vi.mock("./AgentPlanWriterResources", () => ({
   expandedPlanWriteResources: vi.fn(async (keys: string[]) => keys),
@@ -43,7 +43,7 @@ vi.mock("./AgentPlanRunObservers", () => ({
 }));
 
 function run(id: string, status: string, planId = "plan"): never {
-  return double({ id, status, planId });
+  return double({ id, status, planId, steps: [] });
 }
 
 type Mock = ReturnType<typeof vi.fn>;
@@ -80,7 +80,7 @@ function setup(entries: object[] = []): Setup {
 beforeEach(() => {
   vi.mocked(hasEndedWriter).mockResolvedValue(true);
   vi.mocked(hasNoLeaseWriter).mockResolvedValue(true);
-  vi.mocked(hasNoPlanWriters).mockResolvedValue(true);
+  vi.mocked(checkPlanWriters).mockResolvedValue({ hasEnded: true });
 });
 
 afterEach(() => {
@@ -268,7 +268,7 @@ describe("release", () => {
       {},
       { instanceId: "l" },
     );
-    expect(hasNoPlanWriters).toHaveBeenCalledWith(ended, new Set(["o", "l"]));
+    expect(checkPlanWriters).toHaveBeenCalledWith(ended, new Set(["o", "l"]));
     expect(repository.release).toHaveBeenCalledWith(
       ended,
       expect.any(Function),
@@ -304,7 +304,7 @@ describe("release", () => {
       AgentPlanRecoveryError,
     );
     repository.leases.mockResolvedValue([]);
-    vi.mocked(hasNoPlanWriters).mockResolvedValue(false);
+    vi.mocked(checkPlanWriters).mockResolvedValue({ hasEnded: false });
     await expect(locks.release(ended)).rejects.toBeInstanceOf(
       AgentPlanRecoveryError,
     );

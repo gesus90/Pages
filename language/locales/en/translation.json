@@ -6181,10 +6181,12 @@
             "inputTokens": "Input",
             "outputTokens": "Output",
             "cacheReadTokens": "Cache",
+            "inputTokensHint": "Total input: uncached {{uncached}}, read from cache {{cacheRead}}, written to cache {{cacheWrite}}",
+            "notSeparate": "not reported separately",
             "cacheReadHint": "Read from cache",
+            "cacheReadPartHint": "Read from cache, included in the input",
             "cost": {
               "label": "Cost",
-              "approximately": "approx. {{amount}}",
               "estimateLead": "Estimated",
               "estimateDetail": "from the catalog price as of {{priceAsOf}}, {{model}}: {{amount}}",
               "providerLead": "Provider amount",
@@ -7147,7 +7149,8 @@
         "scan_access_denied": "The process scan for {{step}} ({{resource}}) was denied access. Correct the scan permissions and retry cleanup.",
         "scan_unavailable": "The process scan for {{step}} ({{resource}}) failed. Check that the process scanner is available and retry cleanup.",
         "processes_remaining": "Processes for {{step}} ({{resource}}) are still present. Wait for them to end and retry cleanup.",
-        "resource_cleanup_failed": "Resources for {{step}} ({{resource}}) could not be removed. Check resource access and retry cleanup."
+        "resource_cleanup_failed": "Resources for {{step}} ({{resource}}) could not be removed. Check resource access and retry cleanup.",
+        "closeout_unconfirmed": "The closeout of {{step}} ({{resource}}) is not confirmed. The runner has not proven that its processes ended. Check the runner and retry."
       },
       "cleanupResource": {
         "local_session": "{{step}}: local agent session ({{state}}). Process absence alone does not confirm all session resources.",

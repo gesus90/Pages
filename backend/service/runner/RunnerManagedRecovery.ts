@@ -8,6 +8,8 @@ import { settleManagedRunnerLoops } from "./RunnerManagedLoops";
 import type { AgentPlanRun, AgentPlanStepResult } from "@/definition/AgentPlan";
 import type { RunnerService } from "./RunnerService";
 import type { AgentPlanSessionRecord } from "@/definition/AgentPlanSession";
+import type { PlanRunnerJob } from "@/definition/PlanRunnerJob";
+import type { RunnerJob, RunnerJobResult } from "@/definition/RunnerProtocol";
 
 function savedClaims(
   run: AgentPlanRun,
@@ -64,6 +66,38 @@ export function restoreManagedRunnerClaims(run: AgentPlanRun): AgentPlanRun {
   };
 }
 
+// A runner reports the terminal result of a job once. When its cleanup was
+// still pending or failed at that moment, only the stop that follows can
+// confirm the end of the same job; the journal keeps that stop beside the
+// report, never inside it. The report with the confirmed stop is the result.
+function managedRunnerResult(job: RunnerJob): RunnerJobResult | undefined {
+  const stop = job.cancellation?.closeout;
+  if (job.outcome)
+    return stop === "confirmed" && job.outcome.closeout !== "confirmed"
+      ? { ...job.outcome, closeout: stop }
+      : job.outcome;
+  if (!stop) return undefined;
+  return {
+    output: null,
+    exitCode: null,
+    signal: null,
+    reason: "cancelled",
+    closeout: stop,
+  };
+}
+
+/** The journal job proves a claim only when it carries the claim's job and attempt identity. */
+function isClaimedJob(
+  job: RunnerJob | undefined,
+  reference: Pick<PlanRunnerJob, "jobId" | "attemptId">,
+): job is RunnerJob {
+  return (
+    job !== undefined &&
+    job.jobId === reference.jobId &&
+    job.plan?.attemptId === reference.attemptId
+  );
+}
+
 /** Replays durable closeout facts without a new worker message, scan, signal or model request. */
 export async function recoverManagedRunnerRun(
   source: AgentPlanRun,
@@ -78,22 +112,11 @@ export async function recoverManagedRunnerRun(
       source.id,
       reference.attemptId,
     );
-    if (!job || job.jobId !== reference.jobId) continue;
-    const result =
-      job.outcome ??
-      (job.cancellation?.closeout
-        ? {
-            output: null,
-            exitCode: null,
-            signal: null,
-            reason: "cancelled" as const,
-            closeout: job.cancellation.closeout,
-          }
-        : undefined);
+    if (!isClaimedJob(job, reference)) continue;
     run = projectManagedRunnerJob(run, {
       connectionId: reference.connectionId,
       job,
-      result,
+      result: managedRunnerResult(job),
       isDetached: true,
     });
   }

@@ -6,6 +6,7 @@ import { AgentPlanRunEngine } from "@/backend/service/agents/AgentPlanRunEngine"
 import { readableSessionRun } from "./run-diagnosis-services.server";
 import type { AgentPlanService } from "@/backend/service/agents/AgentPlanService";
 import type { AgentSessionRunAccess } from "@/backend/service/agents/sessions/AgentSessionService";
+import type { AgentPlanRemoteExecution } from "@/backend/service/agents/AgentPlanRemoteExecution";
 import type { PlanRunEnginePort } from "@/backend/service/agents/runs/PlanRunEnginePort";
 import type { AgentApplicationServices } from "./agent-services.server";
 
@@ -34,10 +35,12 @@ export function attachRunOwnership(
 export function createPlanWorkspaceLocks(
   input: { readonly database: Database; readonly agents: PlanAgentServices },
   engine: PlanRunEnginePort,
+  runnerCloseout?: Pick<AgentPlanRemoteExecution, "reconcileCloseout">,
 ): AgentPlanWorkspaceLocks {
   return new AgentPlanWorkspaceLocks({
     repository: new AgentPlanWorkspaceLockRepository(input.database),
     resources: input.agents.acpResourceScheduler,
     engine,
+    runnerCloseout,
   });
 }

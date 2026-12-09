@@ -51,8 +51,15 @@ export async function releaseCheckedWorkspaceLocks(
   );
   if (pending) throw new AgentPlanRecoveryError("cleanup_unconfirmed");
   // A runner job without confirmed closeout still owns work outside the database.
-  if (stored.runnerJobs?.some((job) => job.closeout !== "confirmed"))
-    throw new AgentPlanRecoveryError("cleanup_unconfirmed");
+  const openJob = stored.runnerJobs?.find(
+    (job) => job.closeout !== "confirmed",
+  );
+  if (openJob)
+    throw new AgentPlanRecoveryError("cleanup_unconfirmed", {
+      stepId: openJob.stepId,
+      kind: "remote_attempt",
+      reason: "closeout_unconfirmed",
+    });
   // Resources a calling run handed to this run go back to it before the rest is released.
   await returnHandedOverPlanLocks(transaction, run.id);
   const released = await transaction.query(

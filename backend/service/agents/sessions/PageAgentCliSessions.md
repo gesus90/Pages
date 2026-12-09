@@ -241,9 +241,18 @@ Context occupancy and token counts are separate values:
 | OpenCode job of a runner         | every model step as its own native message                 | no; total adds reasoning, cache read and cache write  | prompt: yes (last model step only) | `used`/`size` of `usage_update`        | cost OpenCode reported per step     | resume                         |
 | Antigravity (`agy acp`)          | per prompt, summed over the prompt's model calls           | no; total = input + cache read + output               | no                                 | `used`/`size` of each `usage_update`   | none reported; OpenRouter estimate  | targeted session resume        |
 
-A later surface can show `112k In (3.6m Cache Read) · 1.2k Out` from
-`inputTokens`, `cacheReadTokens` and `outputTokens`; for Claude the cache is
-not part of the input. Codex plan input includes cache; the remaining providers keep their existing counting.
+The stored counts stay as each adapter reported them, and the amount prices
+these native counts. The plan terminal shows the whole input instead
+(`totalInputTokens`, `entryInputTotals` in `definition/AgentSessionInputTokens.ts`):
+each turn or model step is normalized on its own and then summed. An input
+without the cache (Claude, Antigravity, OpenCode) adds the cache reads and
+cache writes reported apart; an input with the cache (Codex) already is the
+whole input, and only its uncached part (`uncachedInputTokens`) takes the
+cache counts off. A cache count not reported adds nothing. A turn stored
+without a verified counting is read by its native total: input and output
+making up the total prove an input with the cache, input, cache and output
+making it up prove one without. A turn that proves neither leaves the whole
+input open ("–") instead of lowering it.
 
 ### Session usage of an Antigravity attempt
 
@@ -352,18 +361,24 @@ of five.
 
 The block "Verbrauch" stands below "Kontext" with three fixed rows of 28 px:
 Eingabe, Ausgabe and Cache, each the attempt's sum over its turns. An
-Antigravity, a Codex and a Claude Code attempt show it. The row
-"Cache" shows only the tokens read from the cache; its hint and its name for a
-screen reader read "Aus Cache gelesen". The cache write count has no row and
-stays a stored count for checks and the estimate. A count not reported yet
+Antigravity, a Codex, a Claude Code and an OpenCode attempt show it. The row
+"Eingabe" shows the whole input; its hint names the three parts, "ohne
+Cache", "aus Cache gelesen" and "in Cache geschrieben", a part not reported as
+"–" and the cache writes of an input that contains the cache and names none
+as "nicht getrennt gemeldet". For the Claude reading of 100 input, 5,119,309
+cache reads and 167,051 cache writes the row reads 5.286.460. The row "Cache"
+shows only the tokens read from the cache, a part of that input; its hint and
+its name for a screen reader read "Aus Cache gelesen" and, once the whole
+input is known, "in der Eingabe enthalten". The cache write count has no row
+of its own. A count not reported yet
 reads "–", a reported 0 reads "0"; the rows stand from the start, so the block
 "Session" does not move when counts arrive. While a prompt runs, the rows show
-the sum of its finished model calls and follow each further call. Every token
-stands in one row only: Codex counts the cache reads within its input, so the
-row "Eingabe" of a Codex attempt shows the input without them
-(`inputIncludesCache`), while the stored counts stay as Codex reported them.
-A Codex attempt without a reported cache count keeps its input as it is and
-reads "–" in the row "Cache".
+the sum of its finished model calls and follow each further call; the
+reading of a turn's end replaces its interim reading, so input and output
+count once. Codex counts the cache reads within its input
+(`inputIncludesCache`), so its row "Eingabe" shows its input as it is. A
+Codex attempt without a reported cache count reads "–" in the row "Cache" and
+for the uncached part of the hint.
 
 A single cost row "Kosten" stands from the start as well and reads "–" until
 an amount can be calculated. The amount is an estimate from the daily
@@ -391,7 +406,8 @@ as a partial estimate.
 
 The estimate is shown in the currency the account chose under Settings →
 Sprache & Region: US dollars until a choice is saved, or euros converted with
-the ECB reference rate and marked "ca.". Without a valid rate the US dollar
+the ECB reference rate, shown without a prefix such as "ca."; the hint names
+the rate and its ECB day. Without a valid rate the US dollar
 amount stands with its code "USD". Every amount has exactly two decimals, a 0
 as "0,00"; the amount is rounded only for display, after the conversion. The
 hint of the value, shown after 1.5 s or at once on keyboard focus, names the

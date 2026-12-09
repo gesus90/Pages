@@ -5,8 +5,18 @@ import { Link } from "react-router";
 import { useRegionFormatter } from "@/app/components/common/region-provider";
 import { Button } from "@/app/components/ui/button";
 import { cn } from "@/app/lib/cn";
+import { readPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 
+import { recoveryErrorText } from "./plan-recovery-panel";
+
+import type { AgentPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 import type { AgentPlanWorkspaceLock } from "@/definition/AgentPlanWorkspaceLock";
+
+interface ReleaseFailure {
+  readonly code: string;
+  /** The attempt that kept the workspace, when the server named one. */
+  readonly cleanupFailure: AgentPlanCleanupFailure | null;
+}
 
 /** Names all readable holders, including older runs and colliding plans. */
 export function PlanWorkspaceLocks({
@@ -23,7 +33,23 @@ export function PlanWorkspaceLocks({
   );
 }
 
-async function requestWorkspaceRelease(runId: string): Promise<string | null> {
+function readReleaseFailure(payload: unknown): ReleaseFailure {
+  if (typeof payload !== "object" || payload === null)
+    return { code: "general", cleanupFailure: null };
+  const code =
+    "error" in payload && typeof payload.error === "string"
+      ? payload.error
+      : "general";
+  const cleanupFailure =
+    code === "cleanup_unconfirmed" && "cleanupFailure" in payload
+      ? readPlanCleanupFailure(payload.cleanupFailure)
+      : null;
+  return { code, cleanupFailure };
+}
+
+async function requestWorkspaceRelease(
+  runId: string,
+): Promise<ReleaseFailure | null> {
   const response = await fetch("/agent-api/plan-runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -34,13 +60,7 @@ async function requestWorkspaceRelease(runId: string): Promise<string | null> {
     }),
   });
   if (response.ok) return null;
-  const result: unknown = await response.json();
-  return typeof result === "object" &&
-    result !== null &&
-    "error" in result &&
-    typeof result.error === "string"
-    ? result.error
-    : "general";
+  return readReleaseFailure(await response.json());
 }
 
 function LockDetails({
@@ -83,7 +103,7 @@ function WorkspaceLock({
   const { t } = useTranslation();
   const [isPending, setPending] = useState(false);
   const [isReleased, setReleased] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReleaseFailure | null>(null);
   async function release(): Promise<void> {
     if (isPending || !window.confirm(t("plans.workspaceLocks.confirm"))) return;
     setPending(true);
@@ -93,7 +113,7 @@ function WorkspaceLock({
       if (failure) setError(failure);
       else setReleased(true);
     } catch {
-      setError("general");
+      setError({ code: "general", cleanupFailure: null });
     } finally {
       setPending(false);
     }
@@ -125,11 +145,7 @@ function WorkspaceLock({
       ) : null}
       {error ? (
         <p role="alert" className="mt-1 text-destructive">
-          {t([
-            `plans.recovery.error.${error}`,
-            `settings.agents.error.${error}`,
-            "plans.panel.error",
-          ])}
+          {recoveryErrorText(t, error.code, error.cleanupFailure)}
         </p>
       ) : null}
     </div>

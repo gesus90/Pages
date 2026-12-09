@@ -74,12 +74,13 @@ function settleSession(
   if (
     !latest ||
     (!latest.runnerOwned && !latest.runnerJob) ||
-    latest.closeout !== "confirmed"
+    (latest.closeout !== "confirmed" && latest.closeout !== "not_needed")
   )
     return session;
+  // A last turn the runner never started owns no process; its record settles the session as it settled itself.
   return {
     ...session,
     state: session.state === "open" ? "closed" : session.state,
-    closeout: "confirmed",
+    closeout: latest.closeout,
   };
 }

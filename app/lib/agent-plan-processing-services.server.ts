@@ -64,37 +64,37 @@ export function planProcessingServices(parts: {
   };
 }
 
+interface ProcessingCoreParts {
+  readonly execution: Awaited<
+    ReturnType<typeof createPlanRemoteServices>
+  >["execution"];
+  readonly runnerScripts: Awaited<
+    ReturnType<typeof createPlanRemoteServices>
+  >["scripts"];
+  readonly remoteExecution: NonNullable<PlanDependencies["remoteExecution"]>;
+  readonly remoteTargets: PlanDependencies["remoteTargets"];
+  readonly scriptPreparation: AgentPlanScriptPreparation;
+  readonly plans: PlanDependencies["plans"];
+  readonly runs: PlanDependencies["runs"];
+  readonly start: AgentPlanStepStart;
+  readonly tasks: PlanDependencies["tasks"];
+  readonly sessions: NonNullable<PlanDependencies["sessions"]>;
+  readonly pageAgentSessions: Awaited<
+    ReturnType<typeof createPageAgentSessions>
+  >;
+  readonly access: PlanDependencies["access"];
+  readonly workspaceCatalog: NonNullable<PlanDependencies["workspaceCatalog"]>;
+  readonly profiles: PlanDependencies["profiles"];
+  readonly parameters: PlanDependencies["parameters"];
+  readonly workspaces: PlanDependencies["workspaces"];
+  readonly scripts: PlanDependencies["scripts"];
+  readonly decisionModels?: PlanDependencies["decisionModels"];
+}
+
 /** Creates the engine, preparation, diagnosis, locks and dependencies a processing run needs. */
 export async function createProcessingCore(
   input: PlanProcessingInput,
-  parts: {
-    readonly execution: Awaited<
-      ReturnType<typeof createPlanRemoteServices>
-    >["execution"];
-    readonly runnerScripts: Awaited<
-      ReturnType<typeof createPlanRemoteServices>
-    >["scripts"];
-    readonly remoteExecution: NonNullable<PlanDependencies["remoteExecution"]>;
-    readonly remoteTargets: PlanDependencies["remoteTargets"];
-    readonly scriptPreparation: AgentPlanScriptPreparation;
-    readonly plans: PlanDependencies["plans"];
-    readonly runs: PlanDependencies["runs"];
-    readonly start: AgentPlanStepStart;
-    readonly tasks: PlanDependencies["tasks"];
-    readonly sessions: NonNullable<PlanDependencies["sessions"]>;
-    readonly pageAgentSessions: Awaited<
-      ReturnType<typeof createPageAgentSessions>
-    >;
-    readonly access: PlanDependencies["access"];
-    readonly workspaceCatalog: NonNullable<
-      PlanDependencies["workspaceCatalog"]
-    >;
-    readonly profiles: PlanDependencies["profiles"];
-    readonly parameters: PlanDependencies["parameters"];
-    readonly workspaces: PlanDependencies["workspaces"];
-    readonly scripts: PlanDependencies["scripts"];
-    readonly decisionModels?: PlanDependencies["decisionModels"];
-  },
+  parts: ProcessingCoreParts,
 ): Promise<{
   readonly dependencies: PlanDependencies;
   readonly engine: Awaited<ReturnType<typeof createAttachedPlanEngine>>;
@@ -131,7 +131,11 @@ export async function createProcessingCore(
     invocations.attach(engine);
   const resumeAdvisor: AgentPlanResumeAdvisorSlot = { current: null };
   const diagnosis = createRunDiagnosis(input);
-  const workspaceLocks = createPlanWorkspaceLocks(input, engine);
+  const workspaceLocks = createPlanWorkspaceLocks(
+    input,
+    engine,
+    parts.remoteExecution,
+  );
   const dependencies = planDependencies({
     workspaceLocks,
     records: planRecords(input),

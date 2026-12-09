@@ -12,6 +12,7 @@ const CLEANUP_FAILURE_REASONS = [
   "worker_unit_active",
   "lease_too_recent",
   "engine_active",
+  "closeout_unconfirmed",
 ] as const;
 
 /** A recorded resource whose original closeout still needs confirmation. */

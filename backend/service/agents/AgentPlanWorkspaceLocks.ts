@@ -3,13 +3,18 @@ import { withBackgroundDatabaseWork } from "@/backend/database/executor/Database
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 import { logCaughtError } from "@/backend/logging/Logger";
 import { registerShutdownTask } from "@/backend/runtime/ProcessLifecycle";
+import {
+  allPlanRunResults,
+  hasUnconfirmedLoopCloseout,
+} from "@/definition/AgentPlanLoopResults";
+import { isRemoteCloseoutUnconfirmed } from "@/definition/AgentPlanRemoteCloseout";
 import { isActivePlanRun } from "@/definition/AgentPlanRunState";
 import { PLAN_LOCK_WARNING_AGE_MS } from "@/definition/AgentPlanWorkspaceLock";
 
 import {
+  checkPlanWriters,
   hasEndedWriter,
   hasNoLeaseWriter,
-  hasNoPlanWriters,
 } from "./AgentPlanWriterProcesses";
 import {
   expandedPlanWriteResources,
@@ -20,8 +25,11 @@ import { sharedAgentPlanRunObservers } from "./AgentPlanRunObservers";
 import type { DatabaseTransaction } from "@/backend/database/Database";
 import type { AgentPlanWorkspaceLockRepository } from "@/backend/database/repositories/agent/AgentPlanWorkspaceLockRepository";
 import type { AgentPlanRun } from "@/definition/AgentPlan";
+import type { AcpResourceRecord } from "@/definition/AcpResource";
+import type { AgentPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 import type { AgentPlanWorkspaceLock } from "@/definition/AgentPlanWorkspaceLock";
 import type { AcpResourceScheduler } from "./AcpResourceScheduler";
+import type { AgentPlanRemoteExecution } from "./AgentPlanRemoteExecution";
 import type { PlanRunEnginePort } from "./runs/PlanRunEnginePort";
 
 interface LockDependencies {
@@ -31,6 +39,48 @@ interface LockDependencies {
   >;
   readonly resources: Pick<AcpResourceScheduler, "checkEndedLeases">;
   readonly engine: Pick<PlanRunEnginePort, "isActive">;
+  /** Replays the runner journal's closeout facts onto an ended run; absent without runner execution. */
+  readonly runnerCloseout?: Pick<AgentPlanRemoteExecution, "reconcileCloseout">;
+}
+
+/** Whether a runner claim, a remote attempt or a loop of the run still lacks a recorded closeout. */
+function hasOpenRunnerCloseout(run: AgentPlanRun): boolean {
+  return (
+    (run.runnerJobs ?? []).some((job) => job.closeout !== "confirmed") ||
+    hasUnconfirmedLoopCloseout(run) ||
+    allPlanRunResults(run).some(isRemoteCloseoutUnconfirmed)
+  );
+}
+
+/** The node a reservation was made for; a reservation made before any node leaves the blocker unnamed. */
+function leaseBlocker(
+  lease: AcpResourceRecord,
+): AgentPlanCleanupFailure | undefined {
+  if (lease.stepId === null) return undefined;
+  return {
+    stepId: lease.stepId,
+    kind: "local_session",
+    reason: "worker_unit_active",
+  };
+}
+
+/** The recorded node of a native owner; a run that names no such node leaves the blocker unnamed. */
+function ownerBlocker(
+  run: AgentPlanRun,
+  instanceId: string,
+): AgentPlanCleanupFailure | undefined {
+  const step = allPlanRunResults(run).find(
+    (entry) =>
+      entry.session?.instanceId === instanceId ||
+      entry.script?.instanceId === instanceId,
+  );
+  if (!step) return undefined;
+  const isScript = step.script?.instanceId === instanceId;
+  return {
+    stepId: step.id,
+    kind: isScript ? "local_script" : "local_session",
+    reason: "worker_unit_active",
+  };
 }
 
 function lockReason(run: AgentPlanRun): AgentPlanWorkspaceLock["reason"] {
@@ -135,7 +185,11 @@ export class AgentPlanWorkspaceLocks {
     return views;
   }
 
-  /** Refuses live writers without stopping them, then rechecks ownership inside the transaction. */
+  /**
+   * Refuses live writers without stopping them, then rechecks ownership inside the transaction.
+   * @throws {AgentPlanRecoveryError} `cleanup_unconfirmed` with the first attempt
+   * whose end is not proven, `action_unavailable` while the run is active.
+   */
   public async release(
     run: AgentPlanRun,
     reason = "user_requested",
@@ -146,24 +200,32 @@ export class AgentPlanWorkspaceLocks {
       (await this.dependencies.engine.isActive(run.id))
     )
       throw new AgentPlanRecoveryError("action_unavailable");
+    const current = await this.withRunnerCloseout(run);
     await this.dependencies.resources.checkEndedLeases();
     await this.dependencies.repository.release(
-      run,
+      current,
       async (transaction) => {
-        const ended = await this.releaseNativeOwners(transaction, run.id);
+        const ended = await this.releaseNativeOwners(transaction, current);
         const leases = await this.dependencies.repository.leases(
           transaction,
-          run.id,
+          current.id,
         );
         for (const lease of leases) {
           if (!(await hasNoLeaseWriter(lease)))
-            throw new AgentPlanRecoveryError("cleanup_unconfirmed");
+            throw new AgentPlanRecoveryError(
+              "cleanup_unconfirmed",
+              leaseBlocker(lease),
+            );
           await this.dependencies.repository.releaseLease(transaction, lease);
           ended.add(lease.instanceId);
         }
         // Prepare can persist its lease before the step received that process identity.
-        if (!(await hasNoPlanWriters(run, ended)))
-          throw new AgentPlanRecoveryError("cleanup_unconfirmed");
+        const writers = await checkPlanWriters(current, ended);
+        if (!writers.hasEnded)
+          throw new AgentPlanRecoveryError(
+            "cleanup_unconfirmed",
+            writers.blocker,
+          );
       },
       reason,
       journal,
@@ -179,18 +241,33 @@ export class AgentPlanWorkspaceLocks {
     }
   }
 
+  /** Reads the closeout facts the runner journal holds for the run's exact claims; the stored run stays decisive when they are unavailable. */
+  private async withRunnerCloseout(run: AgentPlanRun): Promise<AgentPlanRun> {
+    const { runnerCloseout } = this.dependencies;
+    if (!runnerCloseout || !hasOpenRunnerCloseout(run)) return run;
+    try {
+      return await runnerCloseout.reconcileCloseout(run);
+    } catch (error: unknown) {
+      logCaughtError("AgentPlanWorkspaceLocks", error);
+      return run;
+    }
+  }
+
   private async releaseNativeOwners(
     transaction: DatabaseTransaction,
-    runId: string,
+    run: AgentPlanRun,
   ): Promise<Set<string>> {
     const ended = new Set<string>();
     const owners = await this.dependencies.repository.owners(
       transaction,
-      runId,
+      run.id,
     );
     for (const owner of owners) {
       if (!owner.proof || !(await hasEndedWriter(owner.proof)))
-        throw new AgentPlanRecoveryError("cleanup_unconfirmed");
+        throw new AgentPlanRecoveryError(
+          "cleanup_unconfirmed",
+          ownerBlocker(run, owner.instanceId),
+        );
       await this.dependencies.repository.releaseOwner(
         transaction,
         owner.instanceId,

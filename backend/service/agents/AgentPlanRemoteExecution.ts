@@ -419,19 +419,23 @@ export class AgentPlanRemoteExecution {
     await this.setPaused(run, false);
   }
 
+  /**
+   * Stores the closeout facts the runner journal holds for the claims of an ended run.
+   * @param run - The ended run whose claims are checked.
+   * @returns The run as the store holds it after the facts were applied.
+   * @remarks
+   * Each claim is read by its job and attempt identity. Nothing is stopped,
+   * signalled or started: an attempt without confirmed facts stays unconfirmed.
+   */
+  public async reconcileCloseout(run: AgentPlanRun): Promise<AgentPlanRun> {
+    await this.recoverClaims(run);
+    // The store keeps the stored result of a remote step, so the saved run can differ from the recovered one.
+    return (await this.dependencies.runs.find(run.id)) ?? run;
+  }
+
   /** Adds current transport health to confirmed job facts without mutating the stored execution state. */
   public async withProgress(run: AgentPlanRun): Promise<AgentPlanRun> {
-    const stored = await this.dependencies.runs.find(run.id);
-    const current = {
-      ...run,
-      runnerJobs: stored?.runnerJobs ?? run.runnerJobs,
-    };
-    const recovered = await recoverRunnerRunInBatch(
-      current,
-      this.dependencies.runners,
-    );
-    if (planContentDigest(recovered) !== planContentDigest(current))
-      await this.dependencies.runs.update(recovered);
+    const recovered = await this.recoverClaims(run);
     return withRemoteProgress(recovered, this.dependencies.runners);
   }
 
@@ -445,6 +449,21 @@ export class AgentPlanRemoteExecution {
    */
   public async cleanupPass(run: AgentPlanRun): Promise<RemoteCleanupView> {
     return runRemoteCleanupPass(run, this.dependencies);
+  }
+
+  private async recoverClaims(run: AgentPlanRun): Promise<AgentPlanRun> {
+    const stored = await this.dependencies.runs.find(run.id);
+    const current = {
+      ...run,
+      runnerJobs: stored?.runnerJobs ?? run.runnerJobs,
+    };
+    const recovered = await recoverRunnerRunInBatch(
+      current,
+      this.dependencies.runners,
+    );
+    if (planContentDigest(recovered) !== planContentDigest(current))
+      await this.dependencies.runs.update(recovered);
+    return recovered;
   }
 
   private async setPaused(run: AgentPlanRun, isPaused: boolean): Promise<void> {

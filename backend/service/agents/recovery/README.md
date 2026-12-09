@@ -54,6 +54,28 @@ panel offers explicit retry and attested manual release. Run changes, runner
 reconnection and pending work at server startup wake the appropriate retries.
 See [Cleanup implementation and measurement](../../../../docs/PAGE-395.md).
 
+## Release after an interrupted runner job
+
+Release never stops or signals anything. Before it checks the writers of an
+ended run, it replays the closeout facts the runner journal holds for each
+claim of the run, read by the claim's exact job and attempt identity, and
+stores them in the run. A runner reports the terminal result of a job once; when
+its cleanup was still pending or failed at that moment, the stop that follows
+confirms the end of the same job in the journal's cancellation record. A
+confirmed stop therefore completes the first report, and a journal entry of
+another job or attempt proves nothing. A job that is still active, or whose
+journal never confirmed its end, keeps the working copy reserved.
+
+A loop whose newest turn was recorded but never started owns no process: the
+record of that turn closes as not needed and settles the loop's session and
+cleanup instead of keeping them open. If the journal cannot be read, the stored
+run decides and release stays refused.
+
+A refused release names the first attempt whose end is not proven (its node,
+its kind and the reason `closeout_unconfirmed`, `processes_remaining` or
+`worker_unit_active`). The plan panel shows that node beside the generic
+refusal, and the native agent tools return it as `cleanupFailure`.
+
 ## One confirmation and continuation at the failed loop member
 
 The resume dialog asks one question. Its command carries `confirmContinue: true`
