@@ -150,10 +150,9 @@ export const AGENT_TOOL_REGISTRY: readonly AgentToolDefinition[] = [
     kind: "agent",
     binary: "codex",
     packageName: "@openai/codex",
-    // GPT-6.2 Sol and Astra need a Codex CLI newer than 0.160.0 to be listed.
-    // 0.169.0 was checked with codex-acp 2.2.2: its app-server protocol only
-    // adds methods, and no method codex-acp 2.2.2 sends lost a field.
-    version: "0.169.0",
+    // Codex ACP 2.14.0 starts with Codex 0.177.3, which lists GPT-6.3 Astra.
+    // The adapter's npm range otherwise holds the managed CLI at 0.176.x.
+    version: "0.177.3",
     minimumVersion: "0.160.0",
     release: { kind: "npm", packageName: "@openai/codex" },
     adapter: "codex_acp",
@@ -196,7 +195,7 @@ export const AGENT_TOOL_REGISTRY: readonly AgentToolDefinition[] = [
     kind: "acp",
     binary: "codex-acp",
     packageName: "@agentclientprotocol/codex-acp",
-    version: "2.2.2",
+    version: "2.14.0",
     minimumVersion: "2.1.1",
     release: { kind: "npm", packageName: "@agentclientprotocol/codex-acp" },
     dependencies: ["codex"],

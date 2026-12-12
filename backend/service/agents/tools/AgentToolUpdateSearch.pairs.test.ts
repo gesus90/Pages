@@ -86,28 +86,28 @@ describe("AgentToolUpdateSearch combinations", () => {
   it("takes the reviewed pair when the range holds the CLI back", async () => {
     const releases = releaseDoubles();
     outcomes(releases, {
-      codex: okOutcome("0.171.0"),
-      codex_acp: okOutcome("2.3.0", { "@openai/codex": "^0.160.0" }),
+      codex: okOutcome("0.177.3"),
+      codex_acp: okOutcome("2.14.0", { "@openai/codex": "^0.176.0" }),
     });
-    releases.newestInRange.mockResolvedValue(okOutcome("0.160.5"));
+    releases.newestInRange.mockResolvedValue(okOutcome("0.176.1"));
     const search = await runCodex(releases);
     expect(releases.newestInRange).toHaveBeenCalledWith(
       expect.objectContaining({ id: "codex" }),
-      "^0.160.0",
+      "^0.176.0",
       expect.any(AbortSignal),
     );
-    expect(search.target("codex")?.version).toBe("0.169.0");
+    expect(search.target("codex")?.version).toBe("0.177.3");
     expect(search.target("codex_acp")).toMatchObject({
-      version: "2.2.2",
-      cliVersion: "0.169.0",
+      version: "2.14.0",
+      cliVersion: "0.177.3",
     });
   });
 
   it("falls back to the limited CLI when the reviewed pair cannot be resolved", async () => {
     const releases = releaseDoubles();
     outcomes(releases, {
-      codex: okOutcome("0.171.0"),
-      codex_acp: okOutcome("2.3.0", { "@openai/codex": "^0.160.0" }),
+      codex: okOutcome("0.178.0"),
+      codex_acp: okOutcome("2.15.0", { "@openai/codex": "^0.160.0" }),
     });
     releases.newestInRange.mockResolvedValue(okOutcome("0.160.5"));
     releases.resolve.mockImplementation((tool, version) =>
@@ -117,14 +117,14 @@ describe("AgentToolUpdateSearch combinations", () => {
     );
     const search = await runCodex(releases);
     expect(search.target("codex")?.version).toBe("0.160.5");
-    expect(search.target("codex_acp")?.version).toBe("2.3.0");
+    expect(search.target("codex_acp")?.version).toBe("2.15.0");
   });
 
   it("falls back when the reviewed CLI cannot be resolved", async () => {
     const releases = releaseDoubles();
     outcomes(releases, {
-      codex: okOutcome("0.171.0"),
-      codex_acp: okOutcome("2.3.0", { "@openai/codex": "^0.160.0" }),
+      codex: okOutcome("0.178.0"),
+      codex_acp: okOutcome("2.15.0", { "@openai/codex": "^0.160.0" }),
     });
     releases.newestInRange.mockResolvedValue(okOutcome("0.160.5"));
     releases.resolve.mockResolvedValue(FAILED);
@@ -183,12 +183,12 @@ describe("AgentToolUpdateSearch limited combinations", () => {
   it("does not offer the reviewed pair when the limited CLI already reaches it", async () => {
     const releases = releaseDoubles();
     outcomes(releases, {
-      codex: okOutcome("0.171.0"),
-      codex_acp: okOutcome("2.3.0", { "@openai/codex": "~0.170.0" }),
+      codex: okOutcome("0.178.0"),
+      codex_acp: okOutcome("2.15.0", { "@openai/codex": "~0.177.0" }),
     });
-    releases.newestInRange.mockResolvedValue(okOutcome("0.170.0"));
+    releases.newestInRange.mockResolvedValue(okOutcome("0.177.4"));
     const search = await runCodex(releases);
-    expect(search.target("codex")?.version).toBe("0.170.0");
+    expect(search.target("codex")?.version).toBe("0.177.4");
     expect(releases.resolve).not.toHaveBeenCalled();
   });
 
@@ -222,7 +222,7 @@ describe("AgentToolUpdateSearch reviewed pairs", () => {
     ) => Promise<unknown>;
     return read.call(
       search,
-      { cli, adapter, newest: "0.171.0", limited: FAILED },
+      { cli, adapter, newest: "0.177.3", limited: FAILED },
       SIGNAL,
     );
   }
