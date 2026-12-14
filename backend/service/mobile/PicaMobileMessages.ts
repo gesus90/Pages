@@ -141,6 +141,12 @@ const CONVERSATION_REQUEST_TYPES: ReadonlySet<string> =
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.CONVERSATION_READ,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.CONVERSATION_MUTE,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.CONVERSATION_AVATAR_GET,
+    // These requests are named by their schema alone: the type table of the
+    // protocol definition is at its file limit.
+    "conversation_retry",
+    "conversation_question_answer",
+    "conversation_stop",
+    "conversation_stream_start",
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_START,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_CHUNK,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_FINISH,

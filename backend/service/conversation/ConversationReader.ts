@@ -298,6 +298,28 @@ export class ConversationReader {
   }
 
   /**
+   * Reads one message of a conversation of the person, for the change of a
+   * message that is stored apart from its text, such as a question card.
+   * @throws {ConversationError} `not_found` for a missing message or one of a
+   * conversation of which the person is no member, `invalid` for a malformed ID.
+   */
+  public async message(
+    person: User,
+    messageId: unknown,
+    options: Pick<ConversationHistoryOptions, "withAgentAnswers"> = {},
+  ): Promise<ConversationMessage> {
+    const stored = await this.dependencies.messages.findById(
+      readConversationIdentifier(messageId),
+    );
+    if (!stored) throw new ConversationError("not_found");
+    await this.requireMember(person, stored.conversationId);
+    const accounts = await this.dependencies.directory.read();
+    const [message] = await this.messages([stored], accounts, options);
+    if (!message) throw new ConversationError("not_found");
+    return message;
+  }
+
+  /**
    * Reads a page of the history of a conversation of agents only for an
    * overseer who is no member; the caller has checked the right.
    * @throws {ConversationError} `invalid` for a `beforeId` outside the conversation.

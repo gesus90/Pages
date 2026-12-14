@@ -3,22 +3,36 @@ import { logCaughtError } from "@/backend/logging/Logger";
 
 import { PicaMobileAvatars } from "../PicaMobileAvatars";
 import { readCurrentSessionUser } from "../PicaMobileSessionUser";
+import {
+  describeHistoryPage,
+  describeMessageChange,
+  describeQuestionChange,
+  isAgentContentMessage,
+} from "./PicaMobileAnswerDetails";
+import {
+  withAgentStatusInAnswer,
+  withAgentStatusInEvent,
+} from "./PicaMobileAgentStatus";
+import {
+  changeAnswerParticipants,
+  changeEventParticipants,
+  withAvatarVersion,
+} from "./PicaMobileParticipantChanges";
 import { PicaMobileVoiceFeed } from "./PicaMobileVoiceFeed";
 
 import type { AuthService } from "@/backend/auth/AuthService";
+import type { AgentChatQuestionService } from "@/backend/service/conversation/AgentChatQuestionService";
+import type { ConversationAgentReplies } from "@/backend/service/conversation/ConversationAgentReplies";
+import type { ConversationDirectory } from "@/backend/service/conversation/ConversationDirectory";
 import type { ConversationEvent } from "@/backend/service/conversation/ConversationEvents";
 import type { ConversationEvents } from "@/backend/service/conversation/ConversationEvents";
 import type { ConversationReader } from "@/backend/service/conversation/ConversationReader";
+import type { AgentChatSessionService } from "@/backend/service/employee/AgentChatSessionService";
 import type {
   ConversationService,
   ConversationVoiceTicket,
 } from "@/backend/service/conversation/ConversationService";
 import type { StoredConversationVoiceFile } from "@/backend/service/conversation/ConversationVoiceStore";
-import type {
-  ConversationMessage,
-  ConversationParticipant,
-  ConversationSummary,
-} from "@/definition/Conversation";
 import type {
   PicaMobileConversationAnswer,
   PicaMobileConversationEventPayload,
@@ -26,6 +40,9 @@ import type {
 import type { User } from "@/definition/User";
 import type { PicaMobileMemberAvatarSource } from "../PicaMobileAvatars";
 import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
+import type { PicaMobileAgentStatusSources } from "./PicaMobileAgentStatus";
+import type { PicaMobileAnswerSources } from "./PicaMobileAnswerDetails";
+import type { ParticipantChange } from "./PicaMobileParticipantChanges";
 import type {
   PicaMobileConversationContext,
   PicaMobileConversationOutcome,
@@ -50,6 +67,8 @@ export interface PicaMobileConversationServices {
     | "openVoice"
     | "isMember"
     | "isVisibleParticipant"
+    | "message"
+    | "agentAnswer"
   >;
   readonly conversationService: Pick<
     ConversationService,
@@ -64,6 +83,16 @@ export interface PicaMobileConversationServices {
   >;
   /** The profile images of the members and senders of conversations. */
   readonly userService: PicaMobileMemberAvatarSource;
+  /** Starts a failed answer again and stops a running one, as the web chat does. */
+  readonly agentReplies: Pick<
+    ConversationAgentReplies,
+    "retry" | "stop" | "workingJobs" | "queuedFor"
+  >;
+  /** The cards of the questions of agents and their answers. */
+  readonly agentQuestions: Pick<AgentChatQuestionService, "answer" | "views">;
+  /** The accounts and chat sessions that tell the state of the agents. */
+  readonly agentDirectory: Pick<ConversationDirectory, "read">;
+  readonly agentSessions: Pick<AgentChatSessionService, "groupBriefs">;
 }
 
 /** What the provider is built from. */
@@ -79,99 +108,52 @@ export interface PagesPicaMobileConversationsOptions {
 
 const COMPONENT = "PagesPicaMobileConversations";
 
-/** Changes one member or sender as an answer shows it. */
-type ParticipantChange = (
-  participant: ConversationParticipant,
-) => ConversationParticipant;
-
 /** The checked payload of a `conversation_avatar_get`. */
 type ConversationAvatarRequest = Extract<
   PicaMobileConversationQuery,
   { readonly type: "conversation_avatar_get" }
 >["payload"];
 
-function withAvatarVersion(
-  participant: ConversationParticipant,
-  versions: ReadonlyMap<string, string>,
-): ConversationParticipant {
-  const avatarVersion = versions.get(participant.id);
-  return avatarVersion === undefined
-    ? participant
-    : { ...participant, avatarVersion };
+/** The requests that start, answer or stop something an agent does. */
+type AgentControlRequest = Extract<
+  PicaMobileConversationQuery,
+  {
+    readonly type:
+      | "conversation_retry"
+      | "conversation_question_answer"
+      | "conversation_stop"
+      | "conversation_stream_start";
+  }
+>;
+
+function isAgentControlRequest(
+  request: PicaMobileConversationQuery,
+): request is AgentControlRequest {
+  return (
+    request.type === "conversation_retry" ||
+    request.type === "conversation_question_answer" ||
+    request.type === "conversation_stop" ||
+    request.type === "conversation_stream_start"
+  );
 }
 
-function changeMessage(
-  message: ConversationMessage,
-  change: ParticipantChange,
-): ConversationMessage {
-  return { ...message, sender: change(message.sender) };
-}
-
-function changeSummary(
-  summary: ConversationSummary,
-  change: ParticipantChange,
-): ConversationSummary {
+function answerSources(
+  services: PicaMobileConversationServices,
+): PicaMobileAnswerSources {
   return {
-    ...summary,
-    members: summary.members.map(change),
-    lastMessage:
-      summary.lastMessage === null
-        ? null
-        : changeMessage(summary.lastMessage, change),
+    reader: services.conversationReader,
+    questions: services.agentQuestions,
   };
 }
 
-/** Applies a change to every member and sender an event shows. */
-function changeEventParticipants(
-  payload: PicaMobileConversationEventPayload,
-  change: ParticipantChange,
-): PicaMobileConversationEventPayload {
-  if (payload.type === "message" || payload.type === "message_updated")
-    return { ...payload, data: changeMessage(payload.data, change) };
-  if (payload.type === "conversation")
-    return { ...payload, data: changeSummary(payload.data, change) };
-  return payload;
-}
-
-/** Applies a change to every member and sender an answer shows. */
-function changeAnswerParticipants(
-  conversationAnswer: PicaMobileConversationAnswer,
-  change: ParticipantChange,
-): PicaMobileConversationAnswer {
-  switch (conversationAnswer.type) {
-    case "conversations": {
-      const { payload } = conversationAnswer;
-      const items = payload.items.map((item) => changeSummary(item, change));
-      return { ...conversationAnswer, payload: { ...payload, items } };
-    }
-    case "conversation_messages": {
-      const { payload } = conversationAnswer;
-      const messages = payload.messages.map((message) =>
-        changeMessage(message, change),
-      );
-      return { ...conversationAnswer, payload: { ...payload, messages } };
-    }
-    case "conversation_event":
-      return {
-        ...conversationAnswer,
-        payload: changeEventParticipants(conversationAnswer.payload, change),
-      };
-    case "conversation_participant_list": {
-      const { payload } = conversationAnswer;
-      const people = payload.people.map((person) => ({
-        ...person,
-        ...change(person),
-      }));
-      const agents = payload.agents.map((agent) => ({
-        ...agent,
-        ...change(agent),
-      }));
-      return { ...conversationAnswer, payload: { ...payload, people, agents } };
-    }
-    case "conversation_avatar":
-    case "conversation_error":
-      return conversationAnswer;
-  }
+function statusSources(
+  services: PicaMobileConversationServices,
+): PicaMobileAgentStatusSources {
+  return {
+    directory: services.agentDirectory,
+    replies: services.agentReplies,
+    sessions: services.agentSessions,
+  };
 }
 
 function answer(
@@ -210,6 +192,12 @@ function namedConversation(
  * Members and senders carry the optional `avatarVersion` of their current
  * profile image, which `conversation_avatar_get` delivers only to an account
  * that reads the conversation and only for an account it shows.
+ * Retrying a failed answer, answering a question card and stopping an answer
+ * use the services of the web chat page, so they check the same rights and
+ * refuse a repeated call the same way. The history and the message events
+ * carry the duration and the tool names of an answer without any tool input
+ * or result, and the question card of a message. The agents of a
+ * conversation carry their `status` and, in a group, their `sessionState`.
  */
 export class PagesPicaMobileConversations implements PicaMobileConversationsProvider {
   private readonly options: PagesPicaMobileConversationsOptions;
@@ -235,10 +223,19 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
     );
     if (user === null) return { kind: "sessionEnded" };
     try {
+      const dispatched = await this.dispatch(
+        services,
+        { user, context },
+        request,
+      );
+      const shown = await withAgentStatusInAnswer(
+        statusSources(services),
+        dispatched,
+      );
       return answer(
         await this.withAvatarVersions(
           services,
-          await this.dispatch(services, { user, context }, request),
+          shown,
           changeAnswerParticipants,
         ),
       );
@@ -299,12 +296,6 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
     session: PicaMobileSessionIdentity,
     event: ConversationEvent,
   ): Promise<PicaMobileConversationEventPayload | null | "sessionEnded"> {
-    if (event.kind === "message" || event.kind === "message_updated")
-      return this.withAvatarVersions<PicaMobileConversationEventPayload>(
-        await this.options.resolveServices(),
-        { type: event.kind, data: event.message },
-        changeEventParticipants,
-      );
     // The recipients of a live part are the members who may read it.
     if (event.kind === "answer") return event.payload;
     if (event.kind === "typing")
@@ -316,30 +307,15 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
           isTyping: event.isTyping,
         },
       };
+    if (event.kind === "message" || event.kind === "message_updated")
+      return this.describeMessage(session, event);
     const services = await this.options.resolveServices();
     const user = await readCurrentSessionUser(services.authService, session);
     if (user === null) return "sessionEnded";
     try {
-      const payload: PicaMobileConversationEventPayload =
-        event.kind === "read"
-          ? {
-              type: "read",
-              data: await services.conversationReader.readState(
-                user,
-                event.conversationId,
-                event.upToMessageId,
-              ),
-            }
-          : {
-              type: "conversation",
-              data: await services.conversationReader.summary(
-                user,
-                event.conversationId,
-              ),
-            };
       return await this.withAvatarVersions(
         services,
-        payload,
+        await this.describeChange(services, user, event),
         changeEventParticipants,
       );
     } catch (error: unknown) {
@@ -361,6 +337,8 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
     },
     request: PicaMobileConversationQuery,
   ): Promise<PicaMobileConversationAnswer> {
+    if (isAgentControlRequest(request))
+      return this.control(services, actor, request);
     const { conversationReader: reader, conversationService: writer } =
       services;
     const { user } = actor;
@@ -374,10 +352,15 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
       case "conversation_history":
         return {
           type: "conversation_messages",
-          payload: await reader.history(
+          payload: await describeHistoryPage(
+            answerSources(services),
             user,
-            request.payload.conversationId,
-            request.payload.beforeId ?? null,
+            await reader.history(
+              user,
+              request.payload.conversationId,
+              request.payload.beforeId ?? null,
+              { withAgentAnswers: true },
+            ),
           ),
         };
       case "conversation_participants":
@@ -420,6 +403,119 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
       case "conversation_avatar_get":
         return this.readMemberAvatar(services, user, request.payload);
     }
+  }
+
+  /**
+   * Retries, answers and stops with the services of the web chat, so rights
+   * and the refusal of a repeated call are the web's.
+   */
+  private async control(
+    services: PicaMobileConversationServices,
+    actor: {
+      readonly user: User;
+      readonly context: PicaMobileConversationContext;
+    },
+    request: AgentControlRequest,
+  ): Promise<PicaMobileConversationAnswer> {
+    const { agentReplies, agentQuestions } = services;
+    const { user } = actor;
+    switch (request.type) {
+      case "conversation_retry": {
+        const { messageId } = request.payload;
+        const isStarted = await agentReplies.retry(user, messageId);
+        return {
+          type: "conversation_retried",
+          payload: { messageId, isStarted },
+        };
+      }
+      case "conversation_question_answer":
+        return {
+          type: "conversation_question",
+          payload: {
+            question: await agentQuestions.answer(user, request.payload, {
+              originId: actor.context.originId,
+            }),
+          },
+        };
+      case "conversation_stop": {
+        const { conversationId, agentId } = request.payload;
+        const isStopped = await agentReplies.stop(
+          user,
+          conversationId,
+          agentId,
+        );
+        return {
+          type: "conversation_stopped",
+          payload: { conversationId, agentId, isStopped },
+        };
+      }
+      case "conversation_stream_start":
+        // The handler starts the stream; this answer closes its first part.
+        return {
+          type: "conversation_event",
+          payload: { type: "answer_sync_complete", data: {} },
+        };
+    }
+  }
+
+  /** Reads a message event with the details of an answer an agent wrote. */
+  private async describeMessage(
+    session: PicaMobileSessionIdentity,
+    event: Extract<
+      ConversationEvent,
+      { readonly kind: "message" | "message_updated" }
+    >,
+  ): Promise<PicaMobileConversationEventPayload | "sessionEnded"> {
+    const services = await this.options.resolveServices();
+    let { message } = event;
+    if (isAgentContentMessage(message)) {
+      const user = await readCurrentSessionUser(services.authService, session);
+      if (user === null) return "sessionEnded";
+      message = await describeMessageChange(
+        answerSources(services),
+        user,
+        message,
+      );
+    }
+    return this.withAvatarVersions<PicaMobileConversationEventPayload>(
+      services,
+      { type: event.kind, data: message },
+      changeEventParticipants,
+    );
+  }
+
+  /** Reads the read state, the conversation or the question card a change names. */
+  private async describeChange(
+    services: PicaMobileConversationServices,
+    user: User,
+    event: Extract<
+      ConversationEvent,
+      { readonly kind: "read" | "conversation" | "question" }
+    >,
+  ): Promise<PicaMobileConversationEventPayload> {
+    const { conversationReader: reader } = services;
+    if (event.kind === "read")
+      return {
+        type: "read",
+        data: await reader.readState(
+          user,
+          event.conversationId,
+          event.upToMessageId,
+        ),
+      };
+    if (event.kind === "question")
+      return {
+        type: "message_updated",
+        data: await describeQuestionChange(
+          answerSources(services),
+          user,
+          event.messageId,
+        ),
+      };
+    return withAgentStatusInEvent(statusSources(services), {
+      type: "conversation",
+      data: await reader.summary(user, event.conversationId),
+    });
   }
 
   /**

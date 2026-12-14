@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { ConversationError } from "@/backend/error/ConversationError";
+import { logCaughtError } from "@/backend/logging/Logger";
 import {
   CONVERSATION_AGENT_INTERIM_PREFIX,
   CONVERSATION_AGENT_QUESTION_PREFIX,
@@ -28,8 +29,11 @@ import type {
   AgentQuestionView,
 } from "@/definition/AgentChatQuestion";
 import type { User } from "@/definition/User";
+import type { ConversationEvents } from "./ConversationEvents";
 import type { ConversationReader } from "./ConversationReader";
 import type { ConversationService } from "./ConversationService";
+
+const COMPONENT = "AgentChatQuestionService";
 
 /** The answer that ends the wait of a question. */
 interface QuestionReply {
@@ -102,6 +106,11 @@ export interface AgentChatQuestionDependencies {
     "insert" | "find" | "findByMessageIds" | "answer" | "close"
   >;
   readonly publisher: { publish(event: PagesEvent): void };
+  /**
+   * Tells Pica Mobile when a card changes; absent, only the live view of
+   * the web hears of it.
+   */
+  readonly events?: Pick<ConversationEvents, "publish">;
   readonly waiters?: AgentQuestionWaiters;
   readonly now?: () => Date;
   readonly createId?: () => string;
@@ -178,6 +187,8 @@ export class AgentChatQuestionService {
    * @param person - The signed-in person.
    * @param input - `questionId` and `answers`: per question the chosen
    * `optionIds` and an optional `freeText`.
+   * @param options - `originId` names the Pica Mobile connection that
+   * answers; it receives the locked card as the answer, not as an event.
    * @returns The locked card.
    * @throws {ConversationError} `not_found` for an unknown question or one
    * of a conversation the person is no member of, `forbidden` for an agent
@@ -187,6 +198,7 @@ export class AgentChatQuestionService {
   public async answer(
     person: User,
     input: { readonly questionId: unknown; readonly answers: unknown },
+    options: { readonly originId?: string } = {},
   ): Promise<AgentQuestionView> {
     if (typeof input.questionId !== "string")
       throw new ConversationError("invalid");
@@ -212,6 +224,7 @@ export class AgentChatQuestionService {
       answeredBy: person.displayName,
     });
     this.dependencies.publisher.publish(changedEvent(question.conversationId));
+    this.announceCard(question, members, options.originId);
     return this.view(
       {
         ...question,
@@ -238,6 +251,38 @@ export class AgentChatQuestionService {
       ),
     );
     return new Map(views);
+  }
+
+  /** Tells Pica Mobile that the card of a question changed. */
+  private announceCard(
+    question: Pick<StoredAgentQuestion, "conversationId" | "messageId">,
+    recipientIds: readonly string[],
+    originId?: string,
+  ): void {
+    this.dependencies.events?.publish({
+      kind: "question",
+      conversationId: question.conversationId,
+      messageId: question.messageId,
+      recipientIds,
+      ...(originId === undefined ? {} : { originId }),
+    });
+  }
+
+  /**
+   * Tells the members that the card of a question the agent asked or closed
+   * changed; it is a notice only, so a failure never ends the question.
+   */
+  private async announceAsked(
+    conversationId: string,
+    messageId: string,
+  ): Promise<void> {
+    if (!this.dependencies.events) return;
+    try {
+      const members = await this.dependencies.reader.memberIds(conversationId);
+      this.announceCard({ conversationId, messageId }, members);
+    } catch (error: unknown) {
+      logCaughtError(COMPONENT, error);
+    }
   }
 
   private async view(
@@ -319,6 +364,7 @@ export class AgentChatQuestionService {
       createdAt: now.toISOString(),
     });
     this.dependencies.publisher.publish(changedEvent(conversationId));
+    await this.announceAsked(conversationId, message.id);
     const reply = await this.await(questionId, {
       agentId,
       conversationId,
@@ -329,6 +375,7 @@ export class AgentChatQuestionService {
     const status = signal.aborted ? "cancelled" : "expired";
     await this.dependencies.questions.close(questionId, status);
     this.dependencies.publisher.publish(changedEvent(conversationId));
+    await this.announceAsked(conversationId, message.id);
     return { status, questionId };
   }
 

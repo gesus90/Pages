@@ -114,11 +114,18 @@ export interface PicaMobileConnectionOptions {
   /** Where the connection notes the conversation it shows; the process's own by default. */
   readonly presence?: Pick<PicaMobileConversationPresence, "set">;
   /**
-   * The answers agents are writing, for the connection of the
-   * signed-in browser alone: it announces `conversations.stream.v1` and
-   * receives their parts. The endpoint of Pica Mobile never sets it.
+   * The answers agents are writing: a connection that has them announces
+   * `conversations.stream.v1` and can receive their parts, as `streamMode`
+   * says.
    */
   readonly answers?: Pick<ConversationAnswerStream, "snapshots">;
+  /**
+   * `automatic`, the default of the signed-in browser, sends the parts of
+   * the answers right after the authentication; `on_request`, the endpoint of
+   * Pica Mobile, only after `conversation_stream_start`, and without thoughts
+   * and the input and result of tool calls.
+   */
+  readonly streamMode?: "automatic" | "on_request";
   /**
    * `http://<Host>` of the handshake; `chat_send` protects it as the web
    * route protects its origin. Absent for a missing or invalid host.
@@ -226,6 +233,7 @@ export class PicaMobileConnection {
         connectionId: options.connectionId,
         presence: options.presence ?? sharedPicaMobileConversationPresence(),
         ...(options.answers ? { answers: options.answers } : {}),
+        ...(options.streamMode ? { streamMode: options.streamMode } : {}),
       },
     );
   }

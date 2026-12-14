@@ -8,6 +8,8 @@
  * audio in the file store of Pages; its text arrives after the sending.
  */
 
+import type { AgentQuestionView } from "./AgentChatQuestion";
+import type { AgentChatSessionState } from "./AgentChatSession";
 import type {
   ConversationAttachment,
   ConversationAttachmentReference,
@@ -129,6 +131,12 @@ export type ConversationNotice =
 /** Where the text of a voice message stands. */
 export type ConversationTranscriptionState = "pending" | "done" | "failed";
 
+/**
+ * Whether an agent is available, answering in the conversation, or switched
+ * off, as the chat list shows it.
+ */
+export type ConversationAgentStatus = "active" | "working" | "off";
+
 /** A person or agent as a conversation shows it. */
 export interface ConversationParticipant {
   readonly id: string;
@@ -142,6 +150,17 @@ export interface ConversationParticipant {
    * deliverable image and in every answer that does not carry it.
    */
   readonly avatarVersion?: string;
+  /**
+   * The state of an agent in the conversation the participant is listed in;
+   * only Pica Mobile's `conversations.v1` sets it, for agents.
+   */
+  readonly status?: ConversationAgentStatus;
+  /**
+   * The chat session of an agent in a group it is a member of, as the web
+   * head of the chat shows it; only Pica Mobile's `conversations.v1` sets it,
+   * for the agents of a group that have a session in it.
+   */
+  readonly sessionState?: AgentChatSessionState;
 }
 
 /** A person or agent a new conversation can include. */
@@ -198,8 +217,17 @@ export interface ConversationMessage {
   readonly voice?: ConversationVoice;
   /** Present only for a hint why an agent did not answer; `text` then says it in German. */
   readonly notice?: ConversationNotice;
-  /** The measurement and tool details supplied to the web chat history. */
+  /**
+   * The measurement and tool details supplied to the web chat history. Pica
+   * Mobile receives the duration and, per tool call, its name and status
+   * only; the input, result, summary and error of a call never leave Pages.
+   */
   readonly agentAnswer?: StoredAgentAnswer;
+  /**
+   * The card of the question an agent asked with this message; Pica Mobile
+   * receives it in the history and with the changes of the message.
+   */
+  readonly question?: AgentQuestionView;
   /**
    * The decision of the decision model; only the chat page reads it.
    * On the message of a person it is the decision that nobody answers, which

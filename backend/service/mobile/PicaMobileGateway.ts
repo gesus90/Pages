@@ -17,6 +17,7 @@ import { PicaMobileConnection } from "./PicaMobileConnection";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import type { RawData, WebSocket } from "ws";
+import type { ConversationAnswerStream } from "@/backend/service/conversation/ConversationAnswerStream";
 import type { PicaMobilePortError } from "@/definition/PicaMobile";
 import type { PicaMobileAuthenticator } from "./PicaMobileAuthenticator";
 import type { PicaMobileDashboardProvider } from "./PicaMobileDashboardProvider";
@@ -48,6 +49,12 @@ export interface PicaMobileGatewayOptions {
    * `conversations.v1` is not announced and the endpoint answers 426.
    */
   readonly conversations?: PicaMobileConversationsProvider;
+  /**
+   * The answers agents are writing; with it `conversations.stream.v1` is
+   * announced, and a connection receives their parts, without thoughts and
+   * the input and result of tool calls, only after `conversation_stream_start`.
+   */
+  readonly answers?: Pick<ConversationAnswerStream, "snapshots">;
   /**
    * Resolves the services of the attachment endpoints of `conversations.v1`;
    * without it those addresses answer 426.
@@ -515,6 +522,9 @@ export class PicaMobileGateway {
       plans: this.options.plans,
       chat: this.options.chat,
       conversations: this.options.conversations,
+      ...(this.options.answers
+        ? { answers: this.options.answers, streamMode: "on_request" as const }
+        : {}),
       speech: this.options.speech,
       calendar: this.options.calendar,
       handshakeOrigin: readHandshakeOrigin(request.headers.host),

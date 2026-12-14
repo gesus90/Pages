@@ -2,7 +2,7 @@
 
 Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Dokument ist der Vertrag zwischen Pages und der App: Es beschreibt, wie ein Administrator den Endpunkt einrichtet, wie eine Verbindung aufgebaut wird und welche Nachrichten in Version 1 des Formats gelten.
 
-Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten und Push; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)).
+Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)) und `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)).
 
 ## Einrichtung durch einen Administrator
 
@@ -900,24 +900,28 @@ Pages nennt `conversations.v1` in `connected.server.capabilities`, wenn die Verb
 
 ### Anfragen und Antworten
 
-| App → Pages                 | Nutzlast                                                        | Antwort                                                                     |
-| --------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `conversations_list`        | `{ cursor? }`                                                   | `conversations` `{ items, nextCursor, totalUnread }`                        |
-| `conversation_history`      | `{ conversationId, beforeId? }`                                 | `conversation_messages` `{ conversationId, messages, hasMore }`             |
-| `conversation_participants` | `{}`                                                            | `conversation_participant_list` `{ people, agents }`                        |
-| `conversation_create`       | `{ kind: "direct" \| "group", participantIds, name? }`          | `conversation_event` `conversation`                                         |
-| `conversation_send`         | `{ conversationId, clientMessageId, text }`                     | `conversation_event` `message`                                              |
-| `conversation_read`         | `{ conversationId, upToMessageId }`                             | `conversation_event` `read`                                                 |
-| `conversation_mute`         | `{ conversationId, isMuted }`                                   | `conversation_event` `conversation`                                         |
-| `conversation_avatar_get`   | `{ conversationId, userId, version }`                           | `conversation_avatar` `{ conversationId, userId, version, mimeType, data }` |
-| `voice_start`               | `{ id, conversationId, clientMessageId, mimeType, durationMs }` | keine; nur eine Ablehnung als `conversation_error`                          |
-| `voice_chunk`               | `{ id, index, data }`                                           | keine; nur eine Ablehnung als `conversation_error`                          |
-| `voice_finish`              | `{ id, chunkCount }`                                            | `conversation_event` `message` mit `voice`                                  |
-| `voice_cancel`              | `{ id }`                                                        | keine                                                                       |
+| App → Pages                    | Nutzlast                                                        | Antwort                                                                     |
+| ------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `conversations_list`           | `{ cursor? }`                                                   | `conversations` `{ items, nextCursor, totalUnread }`                        |
+| `conversation_history`         | `{ conversationId, beforeId? }`                                 | `conversation_messages` `{ conversationId, messages, hasMore }`             |
+| `conversation_participants`    | `{}`                                                            | `conversation_participant_list` `{ people, agents }`                        |
+| `conversation_create`          | `{ kind: "direct" \| "group", participantIds, name? }`          | `conversation_event` `conversation`                                         |
+| `conversation_send`            | `{ conversationId, clientMessageId, text }`                     | `conversation_event` `message`                                              |
+| `conversation_read`            | `{ conversationId, upToMessageId }`                             | `conversation_event` `read`                                                 |
+| `conversation_mute`            | `{ conversationId, isMuted }`                                   | `conversation_event` `conversation`                                         |
+| `conversation_avatar_get`      | `{ conversationId, userId, version }`                           | `conversation_avatar` `{ conversationId, userId, version, mimeType, data }` |
+| `conversation_retry`           | `{ messageId }`                                                 | `conversation_retried` `{ messageId, isStarted }`                           |
+| `conversation_question_answer` | `{ questionId, answers }`                                       | `conversation_question` `{ question }`                                      |
+| `conversation_stop`            | `{ conversationId, agentId }`                                   | `conversation_stopped` `{ conversationId, agentId, isStopped }`             |
+| `conversation_stream_start`    | `{}`                                                            | `conversation_event` `answer_sync_complete`                                 |
+| `voice_start`                  | `{ id, conversationId, clientMessageId, mimeType, durationMs }` | keine; nur eine Ablehnung als `conversation_error`                          |
+| `voice_chunk`                  | `{ id, index, data }`                                           | keine; nur eine Ablehnung als `conversation_error`                          |
+| `voice_finish`                 | `{ id, chunkCount }`                                            | `conversation_event` `message` mit `voice`                                  |
+| `voice_cancel`                 | `{ id }`                                                        | keine                                                                       |
 
-- **Unterhaltung** (`items`, `conversation`): `{ id, kind, name, members, lastMessage, lastActivityAt, unreadCount, isMuted }`. `name` ist der Gruppenname oder bei einer Direktunterhaltung der Name des anderen Teilnehmers; `members` sind `{ id, kind, name, color, avatarVersion? }` (siehe [Profilbilder](#profilbilder-von-mitgliedern-und-absendern)). Die Liste ist nach letzter Aktivität sortiert, höchstens 50 je Seite; `nextCursor` setzt sie fort und ist auf der letzten Seite `null`.
+- **Unterhaltung** (`items`, `conversation`): `{ id, kind, name, members, lastMessage, lastActivityAt, unreadCount, isMuted }`. `name` ist der Gruppenname oder bei einer Direktunterhaltung der Name des anderen Teilnehmers; `members` sind `{ id, kind, name, color, avatarVersion?, status?, sessionState? }` (siehe [Profilbilder](#profilbilder-von-mitgliedern-und-absendern) und [Status der Agents](#status-der-agents)). Die Liste ist nach letzter Aktivität sortiert, höchstens 50 je Seite; `nextCursor` setzt sie fort und ist auf der letzten Seite `null`.
 - **`totalUnread`** zählt alle ungelesenen Nachrichten anderer, auch aus stummgeschalteten Unterhaltungen; `unreadCount` gilt je Unterhaltung und Mitglied.
-- **Nachricht:** `{ id, conversationId, clientMessageId, sender: { id, kind, name, color, avatarVersion? }, text, createdAt, mentions, voice? }`. `kind` ist `human` oder `agent`, `color` die Personenfarbe oder `null`. `mentions` sind die IDs der Mitglieder, die der Text mit `@Name` nennt: `@username`, oder der Anzeigename ohne Leerzeichen bzw. sein erstes Wort, solange kein anderes Mitglied denselben trägt. Ein Hinweis, warum ein Agent nicht geantwortet hat, trägt `notice` (`agent_inactive`, `agent_cost_limit`, `agent_unavailable` oder `agent_failed`); `text` sagt ihn dann auf Deutsch, und der Client darf ihn über den Code in seiner Sprache zeigen. Eine Sprachnachricht trägt `voice: { durationMs, transcriptionState, mimeType, sizeBytes }`; `transcriptionState` ist `pending`, `done` oder `failed`, `text` ist bis zur Erkennung leer.
+- **Nachricht:** `{ id, conversationId, clientMessageId, sender: { id, kind, name, color, avatarVersion? }, text, createdAt, mentions, voice? }`. `kind` ist `human` oder `agent`, `color` die Personenfarbe oder `null`. `mentions` sind die IDs der Mitglieder, die der Text mit `@Name` nennt: `@username`, oder der Anzeigename ohne Leerzeichen bzw. sein erstes Wort, solange kein anderes Mitglied denselben trägt. Ein Hinweis, warum ein Agent nicht geantwortet hat, trägt `notice` (`agent_inactive`, `agent_cost_limit`, `agent_unavailable` oder `agent_failed`); `text` sagt ihn dann auf Deutsch, und der Client darf ihn über den Code in seiner Sprache zeigen. Eine Sprachnachricht trägt `voice: { durationMs, transcriptionState, mimeType, sizeBytes }`; `transcriptionState` ist `pending`, `done` oder `failed`, `text` ist bis zur Erkennung leer. Die Antwort eines Agents trägt außerdem `agentAnswer` (siehe [Dauer und Werkzeuge einer Antwort](#dauer-und-werkzeuge-einer-antwort)), die Nachricht mit einer Rückfrage `question` (siehe [Rückfragen mit Knöpfen](#rückfragen-mit-knöpfen)).
 - **Verlauf:** älteste zuerst, je Seite die neuesten 50 Nachrichten und höchstens 400000 Zeichen, aber immer mindestens eine. `beforeId` ist die älteste gelieferte Nachricht und liest die Seite davor. Eine Anfrage ohne `beforeId` öffnet die Unterhaltung auf der Verbindung (siehe [Push](#push-bei-neuen-nachrichten)).
 - **`conversation_send`:** `clientMessageId` ist eine UUID; eine Wiederholung liefert die gespeicherte Nachricht und erzeugt keine zweite. `text` hat höchstens 16000 Zeichen, sonst `too_long`; ein leerer Text ist `invalid`.
 - **`conversation_create`:** `direct` braucht genau einen anderen Teilnehmer und liefert die vorhandene Unterhaltung des Paares, wenn es sie schon gibt. `group` braucht einen Namen (1 bis 80 Zeichen) und 1 bis 49 andere Teilnehmer. Die eigene ID, unbekannte und deaktivierte Konten ergeben `invalid`.
@@ -937,19 +941,19 @@ Agents nehmen an Unterhaltungen teil. In einer Direktunterhaltung antwortet der 
 
 `conversation_event` hat die Nutzlast `{ type, data }`. Als Antwort trägt es die `requestId` der Anfrage; was Pages von sich aus sendet, trägt `requestId: null`.
 
-| `type`            | `data`                                                            | Wer es erhält                                                                       |
-| ----------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `message`         | neue Nachricht, auch aus dem Web                                  | alle Mitglieder                                                                     |
-| `message_updated` | geänderte Nachricht, etwa der erkannte Text einer Sprachnachricht | alle Mitglieder                                                                     |
-| `conversation`    | neue oder geänderte Unterhaltung, wie das Mitglied sie sieht      | alle Mitglieder; nach `conversation_mute` nur das Konto                             |
-| `read`            | `{ conversationId, upToMessageId, unreadCount, totalUnread }`     | nur das Konto selbst                                                                |
-| `typing`          | `{ conversationId, participantId, isTyping }`                     | alle Mitglieder, wenn ein Agent eine Antwort beginnt (`true`) und beendet (`false`) |
+| `type`            | `data`                                                                                                     | Wer es erhält                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `message`         | neue Nachricht, auch aus dem Web                                                                           | alle Mitglieder                                                                     |
+| `message_updated` | geänderte Nachricht, etwa der erkannte Text einer Sprachnachricht oder die geänderte Karte einer Rückfrage | alle Mitglieder                                                                     |
+| `conversation`    | neue oder geänderte Unterhaltung, wie das Mitglied sie sieht                                               | alle Mitglieder; nach `conversation_mute` nur das Konto                             |
+| `read`            | `{ conversationId, upToMessageId, unreadCount, totalUnread }`                                              | nur das Konto selbst                                                                |
+| `typing`          | `{ conversationId, participantId, isTyping }`                                                              | alle Mitglieder, wenn ein Agent eine Antwort beginnt (`true`) und beendet (`false`) |
 
 Die Verbindung, die eine Änderung ausgelöst hat, erhält sie als Antwort und nicht noch einmal als Ereignis; andere Verbindungen desselben Kontos erhalten das Ereignis.
 
 ### Live-Antworten für die Chat-Seite (`conversations.stream.v1`)
 
-Die Chat-Seite im Browser spricht dasselbe `conversations.v1` über `ws(s)://<Pages-Host>/chat/conversations/socket` am Port von Pages. Die Verbindung nimmt die Sitzung aus dem Cookie der Seite (`auth` mit `{ method: "session", token: "cookie" }`, das echte Token liest die Seite nicht); nur der eigene Origin von Pages darf sie öffnen, und Sitzung und Rechte werden wie bei der App geprüft. Diese Verbindung nennt zusätzlich `conversations.stream.v1` und erhält als `conversation_event` die Teile einer entstehenden Antwort. Der Endpunkt von Pica Mobile nennt die Erweiterung nie und sendet diese Ereignisse nie; die App sieht keine Änderung.
+Die Chat-Seite im Browser spricht dasselbe `conversations.v1` über `ws(s)://<Pages-Host>/chat/conversations/socket` am Port von Pages. Die Verbindung nimmt die Sitzung aus dem Cookie der Seite (`auth` mit `{ method: "session", token: "cookie" }`, das echte Token liest die Seite nicht); nur der eigene Origin von Pages darf sie öffnen, und Sitzung und Rechte werden wie bei der App geprüft. Diese Verbindung nennt zusätzlich `conversations.stream.v1` und erhält als `conversation_event` die Teile einer entstehenden Antwort, sobald sie angemeldet ist. Auch der Endpunkt von Pica Mobile nennt `conversations.stream.v1`, sendet die Teile aber nur einer Verbindung, die sie mit `conversation_stream_start` anfordert (siehe [Live-Antworten in der App](#live-antworten-in-der-app)); eine Verbindung ohne diese Anforderung, wie die der bisherigen App, erhält weder Teile noch neue Ereignisse.
 
 Jeder Teil einer Antwort trägt `chatKind` (`agent` für den Direkt-Chat mit einem Agenten, dann ist `chatId` die ID des Agenten; `conversation` für eine gespeicherte Unterhaltung, dann ist `chatId` deren ID), `agentId`, `answerId`, `seq` (zählt je Antwort ab 1; ein Teil mit bekannter oder kleinerer Nummer ist eine Wiederholung), `at` und `answerStartedAt` für den serverseitigen Beginn. In einer gespeicherten Unterhaltung trägt jeder Teil zusätzlich `job` mit `{ roundId, jobId }`: `roundId` ist die Nachricht, die die Antwortrunde eröffnet hat, `jobId` kennzeichnet genau einen Lauf der Antwort dieses Agenten; eine wiederholte Antwort ist ein neuer Auftrag. Dieselbe Angabe steht im Ladezustand der Chat-Seite bei jedem Agenten, der gerade antwortet.
 
@@ -971,7 +975,70 @@ Eine Nachricht, die die Seite während einer Antwort sendet, trägt im Formular 
 
 ### Fehler
 
-`conversation_error` hat die Nutzlast `{ id, code }`. `id` ist bei `voice_*` die Upload-ID, sonst die genannte Unterhaltung oder `null`. `code` ist `forbidden` (Direktunterhaltung mit einem deaktivierten Konto; bei `conversation_avatar_get` ein Konto, das in der Unterhaltung weder Mitglied noch Absender ist), `not_found` (fehlende Unterhaltung, Nichtmitglied oder unbekannter Upload; ein Nichtmitglied und eine fehlende Unterhaltung antworten gleich), `invalid`, `too_large`, `too_long` oder `unsupported_format`.
+`conversation_error` hat die Nutzlast `{ id, code }`. `id` ist bei `voice_*` die Upload-ID, sonst die genannte Unterhaltung oder `null`; `conversation_retry` und `conversation_question_answer` nennen keine Unterhaltung, ihre Ablehnung trägt `null`. `code` ist `forbidden` (Direktunterhaltung mit einem deaktivierten Konto; bei `conversation_avatar_get` ein Konto, das in der Unterhaltung weder Mitglied noch Absender ist), `not_found` (fehlende Unterhaltung, Nichtmitglied oder unbekannter Upload; ein Nichtmitglied und eine fehlende Unterhaltung antworten gleich), `invalid`, `too_large`, `too_long` oder `unsupported_format`.
+
+### Dauer und Werkzeuge einer Antwort
+
+`conversation_history` und jedes `conversation_event` `message` oder `message_updated` einer Nachricht, die ein Agent geschrieben hat, tragen `agentAnswer: { answerId, durationMs, tools }`, wenn Pages die Antwort gemessen hat. `durationMs` ist die Gesamtdauer der Antwort. `tools` führt je Werkzeugaufruf in der Reihenfolge des Ablaufs `{ callId, name, status, isNative?, startedAt, endedAt? }`; `status` ist `running`, `completed`, `failed` oder `cancelled`, `endedAt` fehlt, solange der Aufruf läuft. Eingaben, Ergebnisse, Zusammenfassungen und Fehlertexte der Werkzeuge gehen nie an die App; sie bleiben der Chat-Seite des Webs vorbehalten. Höchstens 100 Aufrufe je Antwort werden genannt, `name` und `callId` höchstens 100 Zeichen.
+
+Ein Hinweis von Pages (`notice`) und die Nachricht eines Menschen tragen kein `agentAnswer`. Überschreitet eine Seite des Verlaufs mit diesen Angaben das Rahmenlimit, lässt Pages zuerst die Werkzeugaufrufe aller Antworten der Seite weg (`tools: []`), dann `agentAnswer` und `question`, bevor es die Seite ablehnt. Ein Client, der die Felder nicht kennt, ignoriert sie.
+
+### Erneut versuchen
+
+`conversation_retry` mit `{ messageId }` startet die fehlgeschlagene Antwort eines Agents noch einmal, wie der Knopf „Erneut versuchen“ unter dem Hinweis im Web. `messageId` ist die Nachricht mit `notice` `agent_failed`. Pages prüft die Sitzung und danach wie das Web, ob die Nachricht ein solcher Hinweis in einer Unterhaltung des Kontos ist, sonst `conversation_error` `not_found`. Der Hinweis wird gelöscht, die Antwort läuft im Hintergrund wie die erste (`typing`, Teile, gespeicherte Nachricht). Die Antwort **`conversation_retried`** trägt `{ messageId, isStarted }`: `isStarted` ist `false`, wenn die Antwort schon wieder lief oder ihre Runde sich nicht mehr herstellen ließ; es startet dann nichts. Ein zweiter Aufruf für denselben Hinweis findet ihn nicht mehr (`not_found`) und startet nichts doppelt. Warum die Antwort fehlschlug, steht im `text` des Hinweises.
+
+### Rückfragen mit Knöpfen
+
+Ein Agent kann den Mitgliedern 1 bis 3 Fragen mit je 2 bis 4 Antworten stellen. Die Frage ist eine Nachricht des Agents; ihr `text` nennt Fragen und Antworten als Liste, `question` trägt die Karte wie im Web:
+
+```json
+{
+  "id": "…",
+  "status": "open",
+  "items": [
+    {
+      "id": "q1",
+      "text": "…",
+      "options": [{ "id": "o1", "label": "…", "isRecommended": true }],
+      "isMultipleChoice": false
+    }
+  ],
+  "confirmsTool": null,
+  "answers": [],
+  "answeredBy": null,
+  "answeredAt": null,
+  "expiresAt": "2026-12-14T16:15:00.000Z",
+  "canAnswer": true
+}
+```
+
+`status` ist `open`, `answered`, `expired` oder `cancelled`; `answers` führt je Frage `{ questionId, optionIds, freeText }`; `canAnswer` sagt, ob das angemeldete Konto sie jetzt beantworten darf. Die Karte steht im Verlauf und in `message` und `message_updated`. Ändert sie sich, weil die Frage gestellt, beantwortet, nicht rechtzeitig beantwortet oder mit ihrer Runde beendet wurde, erhalten die Mitglieder `message_updated` mit der Nachricht und der neuen Karte, aber nur mit Verbindungen, die `conversation_stream_start` gesendet haben (siehe [Live-Antworten in der App](#live-antworten-in-der-app)); die antwortende Verbindung nicht, sie erhält die Karte als Antwort. Eine Verbindung ohne diese Anforderung sieht die Karte im Verlauf und in `message`, aber keine Änderung.
+
+`conversation_question_answer` mit `{ questionId, answers }` beantwortet die Frage; `answers` führt je Frage `{ questionId, optionIds, freeText? }`. Jede Frage braucht einen Knopf oder einen freien Text (höchstens 2000 Zeichen, sonst `too_long`), eine Frage ohne Mehrfachauswahl höchstens einen Knopf. Es gelten dieselben Regeln wie im Web: Nur Menschen antworten; in einer Direktunterhaltung die Person, in einer Gruppe die Person, die den Agent angesprochen hat, sonst jedes menschliche Mitglied. Die erste Antwort sperrt die Karte. Die Antwort **`conversation_question`** trägt `{ question }` mit der gesperrten Karte. Ein Nichtmitglied oder eine unbekannte Frage ergibt `conversation_error` `not_found`, ein Konto, das nicht antworten darf, `forbidden`, eine fehlerhafte Antwort oder eine Frage, die nicht mehr offen ist (auch bei einem zweiten Aufruf), `invalid`.
+
+### Antwort stoppen
+
+`conversation_stop` mit `{ conversationId, agentId }` stoppt die laufende Antwort eines Agents in einer Unterhaltung des Kontos, wie „Stopp“ im Web; andere Agents und Unterhaltungen antworten weiter. Die Antwort **`conversation_stopped`** trägt `{ conversationId, agentId, isStopped }`: `isStopped` ist `false`, wenn der Agent nicht antwortete; ein zweiter Aufruf stoppt nichts weiter. Ein Nichtmitglied und eine fehlende Unterhaltung ergeben `conversation_error` `not_found`. Die gestoppte Antwort endet mit `answer_end` `state: "stopped"` und einem Hinweis `agent_stopped`.
+
+### Live-Antworten in der App
+
+Der Endpunkt von Pica Mobile nennt `conversations.stream.v1` in `connected.server.capabilities`. Die Teile der Antworten, die Agents gerade schreiben, erhält eine Verbindung aber nur, wenn sie `conversation_stream_start` mit `{}` sendet. Pages prüft die Sitzung wie bei jeder Anfrage; ohne sie endet die Verbindung wie sonst. Danach sendet Pages als Ereignisse (`requestId: null`) einen `answer_snapshot` je laufender und kürzlich beendeter Antwort, die das Konto lesen darf, und beantwortet die Anfrage mit `conversation_event` `answer_sync_complete` und ihrer `requestId`; erst dann kommen die späteren Teile. Eine zweite Anforderung auf derselben Verbindung ändert nichts. Nach einer Wiederverbindung fordert die App erneut an und erhält den Stand der laufenden Antworten, ohne Teile doppelt: Ein Teil, den ein Snapshot schon enthält, kommt nicht noch einmal, und die `seq` zählt je Antwort ab 1 weiter, sodass die App einen Teil mit bekannter oder kleinerer Nummer ohnehin verwirft.
+
+Die Teile und Snapshots haben die Form der Chat-Seite (siehe oben). Für die App gilt: `answer_thought` gibt es nie, `thought` eines Snapshots ist immer `null`, und ein Werkzeugaufruf in `answer_tool` und in `tools` eines Snapshots trägt nur `{ callId, name, status, isNative?, startedAt, endedAt? }`. Überschreitet ein Snapshot das Rahmenlimit, entfallen wie bei der Chat-Seite zuerst die Werkzeugaufrufe und bei Bedarf der Antworttext. Mit der Anforderung erhält die Verbindung zusätzlich ein `conversation_event` `conversation` mit der geänderten Unterhaltung, wenn ein Agent eine Antwort beginnt oder beendet (zusammen mit `typing`), damit `status` und `sessionState` sich ändern, und `message_updated`, wenn sich die Karte einer Rückfrage ändert. Eine Verbindung ohne Anforderung erhält keines dieser Ereignisse.
+
+### Status der Agents
+
+Jedes Mitglied der Unterhaltungen, die Pages in `conversations` und als `conversation` zeigt, trägt für einen Agent `status`:
+
+| `status`  | Bedeutung                                                      |
+| --------- | -------------------------------------------------------------- |
+| `active`  | der Agent ist aktiv und antwortet in dieser Unterhaltung nicht |
+| `working` | der Agent schreibt in dieser Unterhaltung gerade eine Antwort  |
+| `off`     | der Agent ist deaktiviert oder das Konto entfernt              |
+
+Ein Agent in einer Gruppe, die eine Sitzung mit ihm führt, trägt zusätzlich `sessionState` wie im Kopf der Chat-Seite: `working` (antwortet jetzt), `ready` (die Sitzung hält einen laufenden Prozess), `resting` (kein Prozess, die nächste Nachricht setzt die Sitzung fort) oder `restart_needed` (die Sitzung erreichte die Grenze ihres Kontexts und startet mit einer Zusammenfassung neu). In einer Direktunterhaltung und vor der ersten Nachricht des Agents fehlt `sessionState`; Menschen tragen keines der beiden Felder. Kann Pages die Zustände kurzzeitig nicht lesen, kommt die Unterhaltung ohne die Felder.
+
+Wechselt der Zustand, weil ein Agent eine Antwort beginnt oder beendet, erhält eine Verbindung, die `conversation_stream_start` gesendet hat, die Unterhaltung als `conversation_event` `conversation` neu. Andere Wechsel, etwa das Ruhen einer Sitzung nach ihrer Leerlaufzeit oder die Deaktivierung eines Agents, zeigt die nächste Liste oder das nächste `conversation`.
 
 ### Profilbilder von Mitgliedern und Absendern
 

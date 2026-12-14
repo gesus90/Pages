@@ -101,6 +101,18 @@ function setup(): Setup {
     conversationReader: reader,
     conversationService: writer,
     userService: {},
+    agentReplies: {
+      retry: vi.fn(async () => true),
+      stop: vi.fn(async () => true),
+      workingJobs: vi.fn(() => new Map()),
+      queuedFor: vi.fn(() => 0),
+    },
+    agentQuestions: {
+      answer: vi.fn(),
+      views: vi.fn(async () => new Map()),
+    },
+    agentDirectory: { read: vi.fn(async () => ({ find: () => undefined })) },
+    agentSessions: { groupBriefs: vi.fn(async () => []) },
   });
 
   return {

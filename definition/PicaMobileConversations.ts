@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { picaMobileAvatarVersionSchema } from "./PicaMobileProtocol";
 
+import type { AgentQuestionView } from "./AgentChatQuestion";
 import type { PicaMobileAvatarPayload } from "./PicaMobileProtocol";
 import type {
   LiveAnswerEventPayload,
@@ -31,6 +32,19 @@ const conversationIdSchema = z.string().regex(/^[a-zA-Z0-9-]{1,100}$/u);
 
 /** Upload IDs are chosen by the app; short, printable and safe to echo. */
 const voiceUploadIdSchema = z.string().regex(/^[\w.:-]{1,64}$/u);
+
+/**
+ * The free answer to one question in UTF-16 code units; Pages counts its
+ * characters against the 2,000 of the card of the web.
+ */
+const QUESTION_FREE_TEXT_UNITS = 4_000;
+
+/** The answer to one question of a card: its chosen buttons and a free text. */
+const questionAnswerSchema = z.object({
+  questionId: conversationIdSchema,
+  optionIds: z.array(conversationIdSchema).max(8),
+  freeText: z.string().max(QUESTION_FREE_TEXT_UNITS).nullable().optional(),
+});
 
 /**
  * The requests of `conversations.v1`, each with its payload.
@@ -96,6 +110,28 @@ export const picaMobileConversationRequestSchema = z.discriminatedUnion(
         userId: conversationIdSchema,
         version: picaMobileAvatarVersionSchema,
       }),
+    }),
+    z.object({
+      type: z.literal("conversation_retry"),
+      payload: z.object({ messageId: conversationIdSchema }),
+    }),
+    z.object({
+      type: z.literal("conversation_question_answer"),
+      payload: z.object({
+        questionId: conversationIdSchema,
+        answers: z.array(questionAnswerSchema).min(1).max(3),
+      }),
+    }),
+    z.object({
+      type: z.literal("conversation_stop"),
+      payload: z.object({
+        conversationId: conversationIdSchema,
+        agentId: conversationIdSchema,
+      }),
+    }),
+    z.object({
+      type: z.literal("conversation_stream_start"),
+      payload: z.object({}),
     }),
     z.object({
       type: z.literal("voice_start"),
@@ -168,6 +204,33 @@ export interface PicaMobileConversationAvatarPayload extends PicaMobileAvatarPay
   readonly userId: string;
 }
 
+/**
+ * The answer to `conversation_retry`: the failed answer of an agent was
+ * opened again, or it had started again already.
+ */
+export interface PicaMobileConversationRetriedPayload {
+  /** The hint of the failed answer; it is gone once the answer is opened again. */
+  readonly messageId: string;
+  /** `false` when nothing was started because the answer already ran again. */
+  readonly isStarted: boolean;
+}
+
+/**
+ * The answer to `conversation_question_answer`: the locked card of the
+ * question, as the web shows it after the answer.
+ */
+export interface PicaMobileConversationQuestionPayload {
+  readonly question: AgentQuestionView;
+}
+
+/** The answer to `conversation_stop`. */
+export interface PicaMobileConversationStoppedPayload {
+  readonly conversationId: string;
+  readonly agentId: string;
+  /** `false` when the agent was not answering, so nothing was stopped. */
+  readonly isStopped: boolean;
+}
+
 /** An agent that starts (`isTyping: true`) or ends an answer in a conversation. */
 export interface PicaMobileConversationTyping {
   readonly conversationId: string;
@@ -185,8 +248,12 @@ export interface PicaMobileConversationTyping {
  * `conversation_read`, `conversation_mute` and `voice_finish` are events
  * with the request's identifier; Pages sends every other event on its own.
  * The `answer_*` events carry the parts of an answer an agent is writing;
- * only a connection that announced `conversations.stream.v1`
- * receives them, the web chat page, so Pica Mobile sees no new event.
+ * only a connection that announced `conversations.stream.v1` and asked for
+ * them receives them: the web chat page at once, Pica Mobile with
+ * `conversation_stream_start`. Pica Mobile gets no thoughts and no input or
+ * result of a tool call in them. With the request it also gets
+ * `conversation` events that carry the changed `status` and `sessionState`
+ * of agents and `message_updated` events for a changed question card.
  */
 export type PicaMobileConversationEventPayload =
   | {
@@ -227,6 +294,18 @@ export type PicaMobileConversationAnswer =
   | {
       readonly type: "conversation_avatar";
       readonly payload: PicaMobileConversationAvatarPayload;
+    }
+  | {
+      readonly type: "conversation_retried";
+      readonly payload: PicaMobileConversationRetriedPayload;
+    }
+  | {
+      readonly type: "conversation_question";
+      readonly payload: PicaMobileConversationQuestionPayload;
+    }
+  | {
+      readonly type: "conversation_stopped";
+      readonly payload: PicaMobileConversationStoppedPayload;
     }
   | {
       readonly type: "conversation_error";

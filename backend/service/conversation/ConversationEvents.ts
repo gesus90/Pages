@@ -19,6 +19,10 @@ import type {
  * only to the person of a direct chat or the owner of a group. Nothing is
  * stored for it either. `delivery` of a message says how a person sent it
  * while agents answered: into their running answers or after them.
+ * `question` names the message that carries the card of a question of an
+ * agent whose card changed: it was asked, answered, expired or cancelled;
+ * the card is stored apart from the message, so the message alone does not
+ * announce it.
  */
 export type ConversationEvent =
   | {
@@ -51,6 +55,13 @@ export type ConversationEvent =
   | {
       readonly kind: "answer";
       readonly payload: LiveAnswerEventPayload;
+      readonly recipientIds: readonly string[];
+      readonly originId?: string;
+    }
+  | {
+      readonly kind: "question";
+      readonly conversationId: string;
+      readonly messageId: string;
       readonly recipientIds: readonly string[];
       readonly originId?: string;
     }

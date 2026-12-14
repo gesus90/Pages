@@ -4,6 +4,7 @@ import { PagesPicaMobileAuthenticator } from "@/backend/service/mobile/PicaMobil
 import { PagesPicaMobileDashboard } from "@/backend/service/mobile/PicaMobileDashboardService";
 import { PicaMobileGateway } from "@/backend/service/mobile/PicaMobileGateway";
 import { PicaMobileRelay } from "@/backend/service/mobile/PicaMobileRelay";
+import { sharedConversationAnswerStream } from "@/backend/service/conversation/ConversationAnswerStream";
 import { sharedConversationEvents } from "@/backend/service/conversation/ConversationEvents";
 import { PagesPicaMobileCalendar } from "@/backend/service/mobile/calendar/PagesPicaMobileCalendar";
 import { PagesPicaMobileChat } from "@/backend/service/mobile/chat/PagesPicaMobileChat";
@@ -65,6 +66,10 @@ export function createMobileConversations(): PagesPicaMobileConversations {
         conversationReader: services.conversationReader,
         conversationService: services.conversationService,
         userService: services.userService,
+        agentReplies: services.conversationAgentReplies,
+        agentQuestions: services.agentChatQuestions,
+        agentDirectory: services.conversationDirectory,
+        agentSessions: services.agentChatSessionService,
       };
     },
     events: sharedConversationEvents(),
@@ -141,6 +146,7 @@ export function obtainPicaMobileGateway(
         };
       }),
       conversations: createMobileConversations(),
+      answers: sharedConversationAnswerStream(),
       attachments: async () => {
         const services = await getApplicationServices();
 

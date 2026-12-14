@@ -5,11 +5,18 @@ import {
 } from "@/definition/PicaMobileProtocol";
 
 import { encodePicaMobileConversation } from "../PicaMobileMessages";
+import { lightenHistory } from "./PicaMobileAnswerDetails";
+import {
+  mobileLivePart,
+  mobileSnapshot,
+  PicaMobileLiveAnswerSequence,
+} from "./PicaMobileLiveAnswers";
 import { PicaMobileVoiceUploads } from "./PicaMobileVoiceUploads";
 
 import type { ConversationAnswerStream } from "@/backend/service/conversation/ConversationAnswerStream";
 import type { ConversationEvent } from "@/backend/service/conversation/ConversationEvents";
 import type { LiveAnswerSnapshot } from "@/definition/ConversationLiveAnswer";
+import type { PicaMobileConversationAnswer } from "@/definition/PicaMobileConversations";
 import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
 import type { PicaMobileConversationClientMessage } from "../PicaMobileMessages";
 import type { PicaMobilePlansHost } from "../plans/PicaMobilePlansHandler";
@@ -26,12 +33,20 @@ export interface PicaMobileConversationsHandlerOptions {
   readonly connectionId: string;
   readonly presence: Pick<PicaMobileConversationPresence, "set">;
   /**
-   * The answers agents are writing: present only for the
-   * connection of the signed-in browser, which receives their parts and a
-   * snapshot and a completion marker after authentication; absent, as for Pica Mobile, the
-   * connection receives none of them.
+   * The answers agents are writing, which the `answer_*` events and the
+   * snapshots come from; absent, the connection does not announce
+   * `conversations.stream.v1` and receives none of them.
    */
   readonly answers?: Pick<ConversationAnswerStream, "snapshots">;
+  /**
+   * When the connection receives the answers agents are writing: right
+   * after the authentication, as the web chat page does and as it is the
+   * default, or only after `conversation_stream_start`, as Pica Mobile asks.
+   * The second connection is the app's: it gets no thoughts and no input or
+   * result of a tool call, and with the request also the changed state of
+   * agents and the changed cards of questions.
+   */
+  readonly streamMode?: "automatic" | "on_request";
 }
 
 const COMPONENT = "PicaMobileConversationsHandler";
@@ -80,6 +95,10 @@ function openedConversation(
     case "conversation_create":
     case "conversation_mute":
     case "conversation_avatar_get":
+    case "conversation_retry":
+    case "conversation_question_answer":
+    case "conversation_stop":
+    case "conversation_stream_start":
       return undefined;
   }
 }
@@ -95,14 +114,21 @@ function openedConversation(
  * change of a conversation of its account, except the changes it made
  * itself, which it receives as the answers to its requests. The
  * conversation it shows counts as open, so its new messages send no push.
+ * The parts of the answers agents are writing follow `streamMode`: the web
+ * chat page gets them at once, the app only after it asked with
+ * `conversation_stream_start`; a part that a snapshot delivered is never
+ * sent again.
  */
 export class PicaMobileConversationsHandler {
   private readonly provider: PicaMobileConversationsProvider | undefined;
   private readonly host: PicaMobilePlansHost;
   private readonly options: PicaMobileConversationsHandlerOptions;
   private readonly uploads: PicaMobileVoiceUploads | null;
+  private readonly sequence = new PicaMobileLiveAnswerSequence();
   private stopFollowing: (() => void) | null = null;
   private isStopped = false;
+  private isStreaming = false;
+  private isRequested = false;
 
   /**
    * Creates the handler.
@@ -132,7 +158,10 @@ export class PicaMobileConversationsHandler {
     const { provider } = this;
     if (provider === undefined || this.isStopped || this.stopFollowing) return;
     this.stopFollowing = provider.follow((event) => this.receive(event));
-    this.sendSnapshots();
+    if (this.options.answers && !this.isOnRequest()) {
+      this.isStreaming = true;
+      this.sendSnapshots();
+    }
   }
 
   /** Stops the events, drops unfinished uploads and closes the open conversation. */
@@ -162,7 +191,11 @@ export class PicaMobileConversationsHandler {
     // A request queued behind a message that ended the connection is moot.
     if (!host.isOpen()) return;
 
-    if (provider === undefined || uploads === null) {
+    if (
+      provider === undefined ||
+      uploads === null ||
+      (message.type === "conversation_stream_start" && !this.options.answers)
+    ) {
       host.reject({
         code: PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
         message: "The message type is not known.",
@@ -211,7 +244,25 @@ export class PicaMobileConversationsHandler {
 
     if (outcome.answer.type !== "conversation_error")
       this.notePresence(session, openedConversation(message));
+    // The snapshots go first; the answer to the request ends them.
+    if (
+      message.type === "conversation_stream_start" &&
+      outcome.answer.type !== "conversation_error"
+    )
+      this.requestStream(session);
     this.deliver(message.requestId, outcome);
+  }
+
+  /**
+   * Starts the parts of live answers, the changed state of agents and the
+   * changed question cards for a connection that asked; asking again changes
+   * nothing.
+   */
+  private requestStream(session: PicaMobileSessionIdentity): void {
+    this.isRequested = true;
+    if (this.isStreaming) return;
+    this.isStreaming = true;
+    this.writeSnapshots(session);
   }
 
   private notePresence(
@@ -230,9 +281,9 @@ export class PicaMobileConversationsHandler {
     requestId: string,
     outcome: Extract<PicaMobileConversationOutcome, { kind: "answer" }>,
   ): void {
-    const frame = encodePicaMobileConversation(requestId, outcome.answer);
+    const frame = this.fitFrame(requestId, outcome.answer);
 
-    if (frame.length > PICA_MOBILE_MAXIMUM_CHAT_FRAME_LENGTH) {
+    if (frame === null) {
       this.host.reject({
         code: PICA_MOBILE_ERROR_CODE.SERVER_UNAVAILABLE,
         message: "Pages cannot answer this conversation request.",
@@ -246,26 +297,58 @@ export class PicaMobileConversationsHandler {
   }
 
   /**
+   * The frame of an answer within the size limit; a history page that is
+   * too long loses its tool calls first, then its details, before it is refused.
+   */
+  private fitFrame(
+    requestId: string,
+    answer: PicaMobileConversationAnswer,
+  ): string | null {
+    const full = encodePicaMobileConversation(requestId, answer);
+    if (full.length <= PICA_MOBILE_MAXIMUM_CHAT_FRAME_LENGTH) return full;
+    if (answer.type !== "conversation_messages") return null;
+    for (const level of ["tools", "details"] as const) {
+      const lighter = encodePicaMobileConversation(
+        requestId,
+        lightenHistory(answer, level),
+      );
+      if (lighter.length <= PICA_MOBILE_MAXIMUM_CHAT_FRAME_LENGTH)
+        return lighter;
+    }
+    return null;
+  }
+
+  /**
    * Sends the answers the account may read that are written now or ended a
    * short while ago, before any later part of them; a part a
    * snapshot already holds is told apart by its number.
    */
   private sendSnapshots(): void {
-    const { answers } = this.options;
     const session = this.host.session();
-    if (answers === undefined || session === null) return;
+    if (this.options.answers === undefined || session === null) return;
     this.host.enqueue(() => {
       if (this.isStopped || !this.host.isOpen()) return Promise.resolve();
-      for (const snapshot of answers.snapshots(session.userId))
-        if (!this.sendFrame(snapshotFrame(snapshot))) return Promise.resolve();
-      this.sendFrame(
-        encodePicaMobileConversation(null, {
-          type: "conversation_event",
-          payload: { type: "answer_sync_complete", data: {} },
-        }),
-      );
+      if (this.writeSnapshots(session))
+        this.sendFrame(
+          encodePicaMobileConversation(null, {
+            type: "conversation_event",
+            payload: { type: "answer_sync_complete", data: {} },
+          }),
+        );
       return Promise.resolve();
     });
+  }
+
+  /** Writes a snapshot of every answer the account may read; tells whether all went out. */
+  private writeSnapshots(session: PicaMobileSessionIdentity): boolean {
+    const { answers } = this.options;
+    if (answers === undefined) return false;
+    for (const snapshot of answers.snapshots(session.userId)) {
+      const shown = this.isOnRequest() ? mobileSnapshot(snapshot) : snapshot;
+      this.sequence.admit({ type: "answer_snapshot", data: shown });
+      if (!this.sendFrame(snapshotFrame(shown))) return false;
+    }
+    return true;
   }
 
   /** Queues the event of a change for the account of this connection. */
@@ -278,9 +361,32 @@ export class PicaMobileConversationsHandler {
       !event.recipientIds.includes(session.userId)
     )
       return;
-    // Only the browser's connection takes the parts of live answers.
-    if (event.kind === "answer" && this.options.answers === undefined) return;
+    // Only a connection that streams takes the parts of live answers, and
+    // only one that asked takes the changes of question cards.
+    if (event.kind === "answer" && !this.isStreaming) return;
+    if (event.kind === "question" && !this.isRequested) return;
     this.host.enqueue(() => this.send(session, event));
+    if (this.isRequested && event.kind === "typing")
+      this.enqueueStatus(session, event.conversationId, event.recipientIds);
+  }
+
+  /** An agent that starts or ends an answer changes its state in the conversation. */
+  private enqueueStatus(
+    session: PicaMobileSessionIdentity,
+    conversationId: string,
+    recipientIds: readonly string[],
+  ): void {
+    this.host.enqueue(() =>
+      this.send(session, {
+        kind: "conversation",
+        conversationId,
+        recipientIds,
+      }),
+    );
+  }
+
+  private isOnRequest(): boolean {
+    return this.options.streamMode === "on_request";
   }
 
   private async send(
@@ -295,10 +401,12 @@ export class PicaMobileConversationsHandler {
       this.host.endSession(null);
       return;
     }
+    const shown = this.isOnRequest() ? mobileLivePart(payload) : payload;
+    if (shown === null || !this.sequence.admit(shown)) return;
     this.sendFrame(
       encodePicaMobileConversation(null, {
         type: "conversation_event",
-        payload,
+        payload: shown,
       }),
     );
   }

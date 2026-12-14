@@ -409,6 +409,7 @@ function createMessagingServices(
       reader: parts.conversationReader,
       questions: new AgentChatQuestionRepository(database),
       publisher: input.events,
+      events: parts.events,
     }),
     agentChatService: new AgentChatService({
       users,
