@@ -7,6 +7,7 @@ import { truncatePlanText } from "./PicaMobilePlanRows";
 
 import type { AgentPlanActiveRun } from "@/backend/service/agents/AgentPlanActiveRuns";
 import type {
+  AgentPlanRunStructure,
   AgentPlanStructureKind,
   AgentPlanStructureNode,
 } from "@/backend/service/agents/AgentPlanRunStructure";
@@ -205,4 +206,44 @@ export function toPlanFlow(entry: AgentPlanActiveRun): PicaMobileRunFlow {
       toStage(nodes.map((node) => outerNode(node, results, loops))),
     ),
   };
+}
+
+/** A node of a saved plan: its identity, and for a loop the stages of one iteration. */
+function savedNode(node: AgentPlanStructureNode): PicaMobileFlowNode {
+  const name = displayName(node, undefined);
+
+  return {
+    id: node.id,
+    kind: FLOW_KIND[node.kind],
+    ...(node.number === null ? {} : { number: node.number }),
+    ...(name === undefined ? {} : { name }),
+    counted: node.isStep,
+    ...(node.kind === "loop"
+      ? {
+          loop: {
+            stages: (node.iteration ?? []).flatMap((entries) =>
+              toStage(entries.map((entry) => innerNode(entry, undefined))),
+            ),
+            iterationCount: 0,
+            iterations: [],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Maps the structure of a saved plan onto the stages of `plans.edit.v1`.
+ * @param structure - The structure a run of the plan would show.
+ * @returns The stages in the form of `plans.flow.v1`, without any state: no
+ * node has a `status`, `pass` or `branch`, and a loop lists the stages of
+ * one iteration and no iteration.
+ * @remarks
+ * `counted` names the nodes the progress of a run would count; only
+ * identifiers, kinds, numbers and names enter the mapping.
+ */
+export function toSavedPlanFlow(
+  structure: AgentPlanRunStructure,
+): PicaMobileFlowStage[] {
+  return structure.flatMap((nodes) => toStage(nodes.map(savedNode)));
 }

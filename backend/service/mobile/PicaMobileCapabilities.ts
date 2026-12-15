@@ -20,18 +20,20 @@ async function isSpeechAvailable(
   }
 }
 
-// `plans.control.v1` is named only while the plans provider offers run control.
+// `plans.control.v1` and `plans.edit.v1` are named only while the plans
+// provider offers run control and plan editing.
 function planCapabilities(
   plans: PicaMobileConnectionOptions["plans"],
 ): readonly PicaMobileCapability[] {
   if (plans === undefined) return [];
-  const reading = [
+  return [
     PICA_MOBILE_CAPABILITY.PLANS_V1,
     PICA_MOBILE_CAPABILITY.PLANS_FLOW_V1,
+    ...(plans.control === undefined
+      ? []
+      : [PICA_MOBILE_CAPABILITY.PLANS_CONTROL_V1]),
+    ...(plans.edit === undefined ? [] : [PICA_MOBILE_CAPABILITY.PLANS_EDIT_V1]),
   ];
-  return plans.control === undefined
-    ? reading
-    : [...reading, PICA_MOBILE_CAPABILITY.PLANS_CONTROL_V1];
 }
 
 /**

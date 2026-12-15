@@ -14,6 +14,7 @@ import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
 import type { PicaMobilePlanRunObserver } from "./PicaMobilePlanRunObserver";
 import type {
   PicaMobilePlanControl,
+  PicaMobilePlanEditor,
   PicaMobilePlanOutcome,
   PicaMobilePlanReadOptions,
   PicaMobilePlansOutcome,
@@ -42,6 +43,8 @@ export interface PagesPicaMobilePlansOptions {
   readonly observer: Pick<PicaMobilePlanRunObserver, "watch">;
   /** Pauses, resumes and stops own runs; without it `plans.control.v1` is not announced. */
   readonly control?: PicaMobilePlanControl;
+  /** Reads, edits and starts plans; without it `plans.edit.v1` is not announced. */
+  readonly edit?: PicaMobilePlanEditor;
   /** Clock in milliseconds; tests replace it. */
   readonly now?: () => number;
 }
@@ -152,15 +155,18 @@ class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
 export class PagesPicaMobilePlans implements PicaMobilePlansProvider {
   /** The run control of `plans.control.v1`; absent while it is not offered. */
   public readonly control: PicaMobilePlanControl | undefined;
+  /** The plan editing of `plans.edit.v1`; absent while it is not offered. */
+  public readonly edit: PicaMobilePlanEditor | undefined;
   private readonly options: PagesPicaMobilePlansOptions;
 
   /**
    * Creates the provider.
-   * @param options - Services, run observer, run control and clock.
+   * @param options - Services, run observer, run control, plan editing and clock.
    */
   public constructor(options: PagesPicaMobilePlansOptions) {
     this.options = options;
     this.control = options.control;
+    this.edit = options.edit;
   }
 
   /** Creates the reader of one connection with its own checked runs. */

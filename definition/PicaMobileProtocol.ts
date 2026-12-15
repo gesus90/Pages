@@ -197,6 +197,15 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * refused request is answered with `error` and `forbidden`, `not_found`,
  * `conflict` or `invalid_request`. A server names it only together with
  * `plans.v1` and only while the run control is available.
+ * `plans.edit.v1` stands for `plan_edit_get`, `plan_ticket_search`,
+ * `plan_stack_save` and `plan_start` with their answers `plan_edit`,
+ * `plan_tickets`, `plan_stack_saved` and `plan_started`: reading a plan
+ * without an own run, choosing, ordering and saving the tickets of its
+ * stacks and starting it through the same services as the plan page.
+ * Changing the structure of a plan and controlling runs are no part of it.
+ * A refused request is answered with `error` and `forbidden`, `not_found`,
+ * `conflict`, `invalid_request` or `plan_locked`. A server names it only
+ * together with `plans.v1` and only while the plan editing is available.
  * `speech.v1` stands for the speech recognition of the instance:
  * `speech_config_get` with its answer `speech_config`, and the chunked
  * recording `speech_start`, `speech_chunk`, `speech_finish`, `speech_cancel`
@@ -220,6 +229,7 @@ export const PICA_MOBILE_CAPABILITY = {
   PLANS_V1: "plans.v1",
   PLANS_FLOW_V1: "plans.flow.v1",
   PLANS_CONTROL_V1: "plans.control.v1",
+  PLANS_EDIT_V1: "plans.edit.v1",
   CHAT_V1: "chat.v1",
   CHAT_DELETE: "chat.delete",
   CONVERSATIONS_V1: "conversations.v1",
@@ -248,17 +258,33 @@ export const PICA_MOBILE_ERROR_CODE = {
   ALREADY_AUTHENTICATED: "already_authenticated",
   RATE_LIMITED: "rate_limited",
   SERVER_UNAVAILABLE: "server_unavailable",
-  /** `calendar.v1` and `plans.control.v1`: the account may not do this with the entry or run. */
+  /**
+   * `calendar.v1`, `plans.control.v1` and `plans.edit.v1`: the account may
+   * not do this with the entry, run or plan.
+   */
   FORBIDDEN: "forbidden",
-  /** `calendar.v1` and `plans.control.v1`: the entry or run is missing or not visible to the account. */
+  /**
+   * `calendar.v1`, `plans.control.v1` and `plans.edit.v1`: the entry, run or
+   * plan is missing or not visible to the account.
+   */
   NOT_FOUND: "not_found",
   /**
    * `calendar.v1`: the request breaks a rule, such as an end before its start;
-   * `plans.control.v1`: the action does not fit the state of the run.
+   * `plans.control.v1`: the action does not fit the state of the run;
+   * `plans.edit.v1`: the stack or start breaks a rule of the plan page, with
+   * its Pages code in `reason`.
    */
   INVALID_REQUEST: "invalid_request",
-  /** `plans.control.v1`: the run changed since the revision the client named. */
+  /**
+   * `plans.control.v1`: the run changed since the revision the client named;
+   * `plans.edit.v1`: the plan did, and `plan` carries it as it is now.
+   */
   CONFLICT: "conflict",
+  /**
+   * `plans.edit.v1`: a run of the plan is running, pausing, paused or
+   * stopping, so its stack cannot be saved; `plan` carries the plan.
+   */
+  PLAN_LOCKED: "plan_locked",
 } as const;
 
 /** One reason of {@link PICA_MOBILE_ERROR_CODE}. */

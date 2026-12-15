@@ -35,6 +35,7 @@ import { remoteReferenceIssues } from "./AgentPlanReferences";
 import { planBindings } from "./AgentPlanBindings";
 import { arePlanNodesOrdered, planSteps } from "./AgentPlanGraph";
 import { planStepDirectory } from "./AgentPlanSnapshot";
+import { planStructure } from "./AgentPlanRunStructure";
 import { validatePlanWorkingCopies } from "./AgentPlanWorkingCopies";
 import {
   bindEntryInputs,
@@ -60,6 +61,10 @@ import type { AgentDefinitionChoice } from "@/definition/AgentAvailability";
 import type { AgentProfile } from "@/definition/AgentProfile";
 import type { AgentPlan, AgentPlanStep } from "@/definition/AgentPlan";
 import type { AgentPlanLoop } from "@/definition/AgentPlanLoop";
+import type {
+  AgentPlanRunStructure,
+  AgentPlanStructureSource,
+} from "./AgentPlanRunStructure";
 import type { AgentProfileService } from "./AgentProfileService";
 import type { AgentParameterService } from "./AgentParameterService";
 import type { AgentPlanTasks } from "./AgentPlanTasks";
@@ -533,6 +538,26 @@ function flattenPlanLoopGroups(plan: AgentPlan): AgentPlan {
         : node,
     ),
   };
+}
+
+/**
+ * Reads the flow structure a run of the saved plan would show, before it runs.
+ * @param plan - The saved plan.
+ * @param agentName - The display name of an agent node.
+ * @returns The structure of `planStructure` for the part of the plan a start
+ * by a person executes, its groups expanded as in the snapshot of a run.
+ * @remarks
+ * Only the graph is read: nothing is prepared, checked or authorized, so the
+ * structure of a draft that cannot start is shown as well.
+ */
+export function savedPlanStructure(
+  plan: AgentPlan,
+  agentName: AgentPlanStructureSource["agentName"],
+): AgentPlanRunStructure {
+  return planStructure({
+    plan: flattenPlanLoopGroups(expandPlanGroups(executablePlan(plan))),
+    agentName,
+  });
 }
 
 function loopMembership(

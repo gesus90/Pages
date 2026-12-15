@@ -8,6 +8,7 @@ import {
   encodePicaMobilePlanRunControlled,
   encodePicaMobilePlans,
 } from "../PicaMobileMessages";
+import { encodePicaMobilePlanEdit } from "./PicaMobilePlanEditMessages";
 import { encodePlanWithinLimit } from "./PicaMobilePlanFrame";
 import { diffPlanRows, selectPlanRows } from "./PicaMobilePlanRows";
 
@@ -20,8 +21,11 @@ import type {
   PicaMobilePlansClientMessage,
   PicaMobileRejection,
 } from "../PicaMobileMessages";
+import type { PicaMobilePlanEditClientMessage } from "./PicaMobilePlanEditMessages";
 import type {
   PicaMobilePlanControl,
+  PicaMobilePlanEditOutcome,
+  PicaMobilePlanEditor,
   PicaMobilePlansProvider,
   PicaMobilePlansReader,
 } from "./PicaMobilePlansProvider";
@@ -70,6 +74,38 @@ type ControlMessage = Extract<
   { readonly type: "plan_run_control" }
 >;
 
+type PlanEditRefusal = Extract<PicaMobilePlanEditOutcome, { kind: "refused" }>;
+
+/** The rejection of a refused plan request; a plan too large for the frame stays out. */
+function toEditRejection(
+  requestId: string,
+  refusal: PlanEditRefusal,
+): PicaMobileRejection {
+  const { details } = refusal;
+  const plan =
+    details?.plan !== undefined &&
+    JSON.stringify(details.plan).length < PICA_MOBILE_MAXIMUM_PLANS_FRAME_LENGTH
+      ? { plan: details.plan }
+      : {};
+
+  return {
+    code: refusal.code,
+    message: refusal.message,
+    requestId,
+    ...(refusal.currentRevision === undefined
+      ? {}
+      : { currentRevision: refusal.currentRevision }),
+    ...(details === undefined
+      ? {}
+      : {
+          planEdit: {
+            ...(details.reason === undefined ? {} : { reason: details.reason }),
+            ...plan,
+          },
+        }),
+  };
+}
+
 /** The rows to leave out so a frame that is `excess` code units too long can fit. */
 function rowsToDrop(
   rows: readonly PicaMobilePlanRow[],
@@ -87,8 +123,8 @@ function rowsToDrop(
 }
 
 /**
- * Answers `plans.v1` and `plans.control.v1` for one connection and sends the
- * changes of `plans.v1` on its own.
+ * Answers `plans.v1`, `plans.control.v1` and `plans.edit.v1` for one
+ * connection and sends the changes of `plans.v1` on its own.
  * @remarks
  * The handler keeps the `seq` of the connection and the rows it sent last, so
  * an answer to `plans_sync` and a change Pages sends on its own come from
@@ -101,7 +137,8 @@ function rowsToDrop(
  * change is compared against the rows as they were sent, so switching it
  * sends the keys as changed fields. A run action of `plan_run_control` is
  * answered with `plan_run_controlled` and then reaches the rows like any
- * other change of the run.
+ * other change of the run. A start of `plan_start` is answered with
+ * `plan_started` and reaches the rows the same way.
  */
 export class PicaMobilePlansHandler {
   private readonly provider: PicaMobilePlansProvider | undefined;
@@ -166,6 +203,48 @@ export class PicaMobilePlansHandler {
       await this.answer(provider, reader, session, message);
     } catch (error: unknown) {
       // The rows the connection holds stay as they are; the next sync compares against them.
+      logCaughtError(COMPONENT, error);
+
+      host.reportFailure(message.requestId, error);
+    }
+  }
+
+  /**
+   * Handles one request of `plans.edit.v1`.
+   * @param message - A request that passed every check of its payload.
+   */
+  public async handleEdit(
+    message: PicaMobilePlanEditClientMessage,
+  ): Promise<void> {
+    const { host } = this;
+    const editor = this.provider?.edit;
+
+    // A request queued behind a message that ended the connection is moot.
+    if (!host.isOpen()) {
+      return;
+    }
+
+    if (editor === undefined) {
+      host.reject({
+        code: PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
+        message: "The message type is not known.",
+        requestId: message.requestId,
+      });
+
+      return;
+    }
+
+    const session = host.session();
+
+    if (session === null) {
+      host.rejectUnauthenticated(message.requestId);
+
+      return;
+    }
+
+    try {
+      await this.answerEdit(editor, session, message);
+    } catch (error: unknown) {
       logCaughtError(COMPONENT, error);
 
       host.reportFailure(message.requestId, error);
@@ -332,6 +411,57 @@ export class PicaMobilePlansHandler {
     // The run observer tells every connection of the account; this one
     // reads at once as well, so its rows never wait for another change.
     if (this.stopWatching !== null) {
+      this.schedulePush();
+    }
+  }
+
+  private async answerEdit(
+    editor: PicaMobilePlanEditor,
+    session: PicaMobileSessionIdentity,
+    message: PicaMobilePlanEditClientMessage,
+  ): Promise<void> {
+    const { requestId } = message;
+    const outcome = await editor.answer(session, message);
+
+    if (!this.host.isOpen()) {
+      return;
+    }
+
+    if (outcome.kind === "sessionEnded") {
+      this.host.endSession(requestId);
+
+      return;
+    }
+
+    if (outcome.kind === "refused") {
+      this.host.reject(toEditRejection(requestId, outcome));
+
+      return;
+    }
+
+    const frame = encodePicaMobilePlanEdit(requestId, outcome.answer);
+
+    if (frame.length > PICA_MOBILE_MAXIMUM_PLANS_FRAME_LENGTH) {
+      logEvent({
+        level: "warn",
+        event: "pica_mobile.plan_edit.too_large",
+        component: COMPONENT,
+        message: "A Pica Mobile plan edit answer exceeds the frame limit",
+      });
+      this.host.reject({
+        code: PICA_MOBILE_ERROR_CODE.SERVER_UNAVAILABLE,
+        message: "Pages cannot deliver this plan.",
+        requestId,
+      });
+
+      return;
+    }
+
+    this.host.acknowledge();
+    this.host.send(frame);
+
+    // A started run reaches the rows like a run action; this connection reads at once.
+    if (outcome.answer.type === "plan_started" && this.stopWatching !== null) {
       this.schedulePush();
     }
   }

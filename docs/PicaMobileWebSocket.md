@@ -2,7 +2,7 @@
 
 Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Dokument ist der Vertrag zwischen Pages und der App: Es beschreibt, wie ein Administrator den Endpunkt einrichtet, wie eine Verbindung aufgebaut wird und welche Nachrichten in Version 1 des Formats gelten.
 
-Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
+Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
 
 ## Einrichtung durch einen Administrator
 
@@ -131,7 +131,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 
 `sessionToken` ist bei `method: "password"` das neu ausgestellte Sitzungstoken und sonst `null`. Die App speichert das Token im sicheren Speicher des Geräts und meldet sich danach mit `method: "session"` an; das Passwort behält sie nicht.
 
-`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
+`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist (siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
 
 **`pong`** antwortet auf `ping`:
 
@@ -158,26 +158,26 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 }
 ```
 
-`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`) und `currentRevision` (bei `conflict` von `plan_run_control`).
+`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`), `currentRevision` (bei `conflict` von `plan_run_control` und von `plans.edit.v1`), `reason` (bei `invalid_request` von `plans.edit.v1`: der Pages-Code der Ablehnung) und `plan` (bei `conflict` und `plan_locked` von `plans.edit.v1`: der Plan, wie er jetzt ist).
 
 ### Fehlercodes
 
-| `code`                     | Wann                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Folge                                                                                |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `invalid_message`          | kein JSON-Objekt, Pflichtfeld fehlt oder ungültig, Payload ungültig, Binärframe; `avatar_get` mit einer Version, die nicht (mehr) die aktuelle des Kontos ist; `notification_register` mit einer anderen Plattform als `android`, einem anderen Provider als `fcm` oder ungültigem Token, `preview` oder `deviceId`                                                                                                                                            | Verbindung bleibt                                                                    |
-| `unsupported_version`      | `version` nicht unterstützt (`supportedVersions` nennt die erlaubten)                                                                                                                                                                                                                                                                                                                                                                                          | Verbindung bleibt                                                                    |
-| `unknown_type`             | `type` unbekannt, auch `dashboard_get` und `avatar_get` bei einem Pages ohne `dashboard.v1`, die drei `notification_*`-Anfragen bei einem Pages ohne `notifications.v1`, `notification_settings_get` und `notification_settings_set` bei einem Pages ohne `notifications.team.v1` und `plans_sync` und `plan_get` bei einem Pages ohne `plans.v1`, die acht `chat_*`-Anfragen bei einem Pages ohne `chat.v1`, `chat_delete` bei einem Pages ohne `chat.delete` | Verbindung bleibt                                                                    |
-| `authentication_required`  | andere Nachricht als `auth` vor erfolgreicher Authentifizierung                                                                                                                                                                                                                                                                                                                                                                                                | Verbindung bleibt                                                                    |
-| `authentication_failed`    | Zugangsdaten oder Sitzungstoken ungültig, Konto deaktiviert; auch bei später beendeter Sitzung, auch als Antwort auf ein `dashboard_get` oder `avatar_get`                                                                                                                                                                                                                                                                                                     | nach 3 Fehlversuchen getrennt; ist die Sitzung beendet, wird die Verbindung getrennt |
-| `password_change_required` | das Konto muss in Pages zuerst sein Passwort ändern                                                                                                                                                                                                                                                                                                                                                                                                            | wie `authentication_failed`                                                          |
-| `too_many_attempts`        | die Anmeldesperre von Pages greift (`retryAfterSeconds`)                                                                                                                                                                                                                                                                                                                                                                                                       | wie `authentication_failed`                                                          |
-| `already_authenticated`    | zweites `auth` auf einer authentifizierten Verbindung                                                                                                                                                                                                                                                                                                                                                                                                          | Verbindung bleibt                                                                    |
-| `rate_limited`             | mehr als 30 Nachrichten in 10 Sekunden                                                                                                                                                                                                                                                                                                                                                                                                                         | Verbindung wird getrennt                                                             |
-| `server_unavailable`       | Pages kann die Nachricht gerade nicht entscheiden (zum Beispiel vor Abschluss des Setups); `notification_register`, solange Pages keinen verwendbaren FCM-Sender hat                                                                                                                                                                                                                                                                                           | Verbindung bleibt                                                                    |
+| `code`                     | Wann                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Folge                                                                                |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `invalid_message`          | kein JSON-Objekt, Pflichtfeld fehlt oder ungültig, Payload ungültig, Binärframe; `avatar_get` mit einer Version, die nicht (mehr) die aktuelle des Kontos ist; `notification_register` mit einer anderen Plattform als `android`, einem anderen Provider als `fcm` oder ungültigem Token, `preview` oder `deviceId`                                                                                                                                                                                                                        | Verbindung bleibt                                                                    |
+| `unsupported_version`      | `version` nicht unterstützt (`supportedVersions` nennt die erlaubten)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Verbindung bleibt                                                                    |
+| `unknown_type`             | `type` unbekannt, auch `dashboard_get` und `avatar_get` bei einem Pages ohne `dashboard.v1`, die drei `notification_*`-Anfragen bei einem Pages ohne `notifications.v1`, `notification_settings_get` und `notification_settings_set` bei einem Pages ohne `notifications.team.v1` und `plans_sync` und `plan_get` bei einem Pages ohne `plans.v1`, die vier Anfragen von `plans.edit.v1` bei einem Pages ohne `plans.edit.v1`, die acht `chat_*`-Anfragen bei einem Pages ohne `chat.v1`, `chat_delete` bei einem Pages ohne `chat.delete` | Verbindung bleibt                                                                    |
+| `authentication_required`  | andere Nachricht als `auth` vor erfolgreicher Authentifizierung                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Verbindung bleibt                                                                    |
+| `authentication_failed`    | Zugangsdaten oder Sitzungstoken ungültig, Konto deaktiviert; auch bei später beendeter Sitzung, auch als Antwort auf ein `dashboard_get` oder `avatar_get`                                                                                                                                                                                                                                                                                                                                                                                 | nach 3 Fehlversuchen getrennt; ist die Sitzung beendet, wird die Verbindung getrennt |
+| `password_change_required` | das Konto muss in Pages zuerst sein Passwort ändern                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | wie `authentication_failed`                                                          |
+| `too_many_attempts`        | die Anmeldesperre von Pages greift (`retryAfterSeconds`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | wie `authentication_failed`                                                          |
+| `already_authenticated`    | zweites `auth` auf einer authentifizierten Verbindung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Verbindung bleibt                                                                    |
+| `rate_limited`             | mehr als 30 Nachrichten in 10 Sekunden                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Verbindung wird getrennt                                                             |
+| `server_unavailable`       | Pages kann die Nachricht gerade nicht entscheiden (zum Beispiel vor Abschluss des Setups); `notification_register`, solange Pages keinen verwendbaren FCM-Sender hat                                                                                                                                                                                                                                                                                                                                                                       | Verbindung bleibt                                                                    |
 
 Fünf abgelehnte Nachrichten in Folge trennen die Verbindung (Code 1008, „Too many rejected messages“); eine gültige Nachricht setzt den Zähler zurück.
 
-Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `calendar.v1` und `plans.control.v1` sowie `conflict` von `plans.control.v1` lassen die Verbindung bestehen; ihre Bedeutung beschreiben die Abschnitte der Erweiterungen. `plan_run_control` ergibt bei einem Pages ohne `plans.control.v1` `unknown_type`.
+Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `calendar.v1`, `plans.control.v1` und `plans.edit.v1`, `conflict` von `plans.control.v1` und `plans.edit.v1` sowie `plan_locked` von `plans.edit.v1` lassen die Verbindung bestehen; ihre Bedeutung beschreiben die Abschnitte der Erweiterungen. `plan_run_control` ergibt bei einem Pages ohne `plans.control.v1` `unknown_type`.
 
 ## Erweiterung dashboard.v1
 
@@ -701,7 +701,7 @@ Pages ist über ein isoliertes Pages mit eigener Datenbank auf einem freien Loop
 
 ## Erweiterung plans.control.v1
 
-Die Erweiterung ergänzt [plans.v1](#erweiterung-plansv1) um die Steuerung eines eigenen Laufs: Pausieren, Fortsetzen und Stoppen. **Starten gehört ausdrücklich nicht dazu**; einen Plan startet die App weiterhin nicht. Pages führt jede Aktion über denselben Dienst aus wie die Planseite (dieselben Befehle `plans.pause`, `plans.resume` und `plans.stop`, dieselben Rechte, dieselben Zustandsregeln) und trägt sie wie dort in den Verlauf ein.
+Die Erweiterung ergänzt [plans.v1](#erweiterung-plansv1) um die Steuerung eines eigenen Laufs: Pausieren, Fortsetzen und Stoppen. **Starten gehört ausdrücklich nicht dazu**; einen Plan startet die App nur mit `plan_start` der Erweiterung [plans.edit.v1](#erweiterung-planseditv1). Pages führt jede Aktion über denselben Dienst aus wie die Planseite (dieselben Befehle `plans.pause`, `plans.resume` und `plans.stop`, dieselben Rechte, dieselben Zustandsregeln) und trägt sie wie dort in den Verlauf ein.
 
 Pages nennt `plans.control.v1` in `connected.payload.server.capabilities` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist. Ohne die Fähigkeit beantwortet Pages `plan_run_control` mit `unknown_type`. Eine App, die die Erweiterung nicht kennt, sieht keine Änderung: Keine Nachricht von `plans.v1`, `plans.flow.v1` oder `dashboard.v1` erhält ein neues Feld, und Pages sendet `plan_run_controlled` nur als Antwort auf `plan_run_control`. Die Anfrage ist nur nach erfolgreichem `auth` zulässig, sonst gilt `authentication_required`.
 
@@ -771,6 +771,281 @@ Pages prüft jede Anfrage frisch in dieser Reihenfolge; eine abgelehnte Anfrage 
 ### Live-Aktualisierungen
 
 Das Ergebnis einer Aktion erreicht `plans.v1` wie jede andere Änderung eines eigenen Laufs: Jede Verbindung des Kontos, die schon `plans_sync` beantwortet bekam, erhält die geänderte Zeile von sich aus (siehe [Rechte, Sitzung, Aktualität und Fehler](#rechte-sitzung-aktualität-und-fehler)); die Verbindung, die die Aktion auslöste, liest zusätzlich sofort neu. Dasselbe gilt für eine Aktion auf der Planseite oder durch Pica.
+
+## Erweiterung plans.edit.v1
+
+Die Erweiterung ergänzt [plans.v1](#erweiterung-plansv1) um das, was die App braucht, um Agent-Pläne wie die Planseite zu bedienen: einen Plan auch ohne eigenen Lauf lesen (Ablauf, Stapel, Revision, Rechte, Laufzustand und Fortsetzen), Tickets für einen Stapel suchen, die Tickets eines Stapels ausdrücklich speichern und den Plan starten. Pages führt jede Anfrage über dieselben Dienste aus wie die Planseite: dieselbe Sichtbarkeit, dieselben Rechte zum Ändern (`canEdit`) und Ausführen (`canRun`), dasselbe Speichern mit Revisionsprüfung und denselben Befehl `plans.play` wie „Starten“. Die Struktur eines Plans (Schritte, Schleifen, Kanten) ändert die App nicht; Pausieren, Fortsetzen und Stoppen bleiben bei [plans.control.v1](#erweiterung-planscontrolv1).
+
+Pages nennt `plans.edit.v1` in `connected.payload.server.capabilities` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist. Ohne die Fähigkeit beantwortet Pages die vier Anfragen mit `unknown_type`. Eine App, die die Erweiterung nicht kennt, sieht keine Änderung: `plans.v1`, `plans.flow.v1` und `plans.control.v1` bleiben unverändert, keine ihrer Nachrichten erhält ein neues Feld, und Pages sendet `plan_edit`, `plan_tickets`, `plan_stack_saved` und `plan_started` nur als Antwort auf die Anfragen dieser Erweiterung. Die Anfragen sind nur nach erfolgreichem `auth` zulässig, sonst gilt `authentication_required`. Ein Payload mit unbekannten oder ungültigen Feldern ergibt `invalid_message`.
+
+### plan_edit_get und plan_edit
+
+```json
+{
+  "version": 1,
+  "type": "plan_edit_get",
+  "requestId": "e1",
+  "payload": { "planId": "…" }
+}
+```
+
+Pages antwortet mit dem gespeicherten Plan, auch wenn das Konto keinen eigenen Lauf davon hat:
+
+```json
+{
+  "version": 1,
+  "type": "plan_edit",
+  "requestId": "e1",
+  "payload": {
+    "planId": "…",
+    "name": "Pages Session 3",
+    "revision": 121,
+    "canEdit": true,
+    "canRun": true,
+    "state": "idle",
+    "latestRun": { "runId": "…", "status": "completed" },
+    "canPlay": true,
+    "canRestart": true,
+    "canResume": false,
+    "flow": [
+      {
+        "id": "stage-…",
+        "nodes": [{ "id": "…", "kind": "start", "number": 1, "counted": false }]
+      },
+      {
+        "id": "stage-…",
+        "nodes": [
+          {
+            "id": "…",
+            "kind": "loop",
+            "number": 2,
+            "name": "Tickets abarbeiten",
+            "counted": true,
+            "loop": {
+              "stages": [
+                {
+                  "id": "stage-…",
+                  "nodes": [
+                    {
+                      "id": "…",
+                      "kind": "stack",
+                      "name": "Tickets",
+                      "counted": false
+                    }
+                  ]
+                },
+                {
+                  "id": "stage-…",
+                  "nodes": [
+                    {
+                      "id": "…",
+                      "kind": "agent",
+                      "name": "Ticket umsetzen",
+                      "counted": false
+                    }
+                  ]
+                }
+              ],
+              "iterationCount": 0,
+              "iterations": []
+            }
+          }
+        ]
+      }
+    ],
+    "stacks": [
+      {
+        "id": "…",
+        "name": "Tickets",
+        "entries": [
+          {
+            "id": "…",
+            "type": "task",
+            "taskId": "…",
+            "ticket": {
+              "id": "…",
+              "key": "DEMO-12",
+              "title": "…",
+              "statusKey": "todo",
+              "statusName": "To Do",
+              "isDone": false
+            }
+          },
+          { "id": "…", "type": "parameter", "name": "Hinweis" },
+          { "id": "…", "type": "asset", "name": "spec.pdf" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+| Feld                                 | Inhalt                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `revision`                           | Revision des gespeicherten Plans; die `expectedRevision` von `plan_stack_save` und `plan_start`                                                                                                                                                                                                                                   |
+| `canEdit`, `canRun`                  | die getrennten Rechte des Kontos, den Plan zu ändern und auszuführen, wie die Planseite sie prüft                                                                                                                                                                                                                                 |
+| `state`                              | `running`, `pausing`, `paused` oder `stopping`, solange der neueste Lauf des Plans (gleich wer ihn startete) in diesem Zustand ist, sonst `idle`. In jedem Zustand außer `idle` sind die Stapel gesperrt                                                                                                                          |
+| `latestRun`                          | der neueste Lauf des Plans mit `status` (Werte von `plans.v1`); `runId` nur bei einem Lauf, den das Konto steuern darf (ein eigener, für Administratoren jeder); `null` ohne Lauf                                                                                                                                                 |
+| `canPlay`, `canRestart`, `canResume` | dieselben Angaben wie die Steuerung der Planseite: ob „Starten“ jetzt möglich ist, ob ein beendeter Lauf neu gestartet werden kann und ob „Fortsetzen“ möglich ist                                                                                                                                                                |
+| `resumeKind`                         | welchen Zustand „Fortsetzen“ fortsetzt: `paused`, `failed`, `interrupted`, `blocked`, `closeout_open` oder `stopped`; fehlt, solange es nichts fortzusetzen gibt                                                                                                                                                                  |
+| `resumeBlock`                        | warum ein fortsetzbarer Lauf gerade nicht fortgesetzt werden kann: `code` (Pages-Code), `action` (`admin_mode`, `release`, `restart`, `wait` oder `none`) und bei einem belegten Arbeitsbereich `holderRunId`; fehlt sonst                                                                                                        |
+| `flow`                               | die Schritte des gespeicherten Plans so, wie ein Lauf sie zeigen würde, in der Form von `run.flow.stages` aus [plans.flow.v1](#runflow-in-plan) ohne jeden Zustand: kein Knoten hat `status`, `pass` oder `branch`. Ein Stapel ist ein Knoten der Art `stack`; eine Schleife nennt die Stufen einer Iteration und keine Iteration |
+| `stacks`                             | jeder Stapel des Plans mit seinen Einträgen in der Reihenfolge der Übergabe: Tickets (`task` mit `taskId` und `ticket`), Werte (`parameter`) und Dateien (`asset`) mit ihrem Namen. `ticket` ist `null`, wenn das Ticket fehlt oder das Konto es nicht sehen darf                                                                 |
+
+Lesen braucht weder `canEdit` noch `canRun`; es genügt, dass das Konto den Plan sehen darf. Einen Plan, den es nicht gibt oder den das Konto nicht sehen darf, beantwortet Pages mit `not_found`. Darf das Konto den Arbeitsbereich des Plans nicht nutzen, liest es den Plan ohne Ticket- und Agentnamen. Nach einem erfolgreichen Lauf entfernt Pages die abgearbeiteten Tickets aus dem gespeicherten Stapel, wie auf der Planseite; ein erneutes `plan_edit_get` zeigt sie nicht mehr. Die Namen von Plan, Stapeln und Einträgen und die Tickettitel sind höchstens 200 Zeichen lang.
+
+### plan_ticket_search und plan_tickets
+
+```json
+{
+  "version": 1,
+  "type": "plan_ticket_search",
+  "requestId": "q1",
+  "payload": { "planId": "…", "query": "stapel", "statusKey": "todo" }
+}
+```
+
+| Feld        | Inhalt                                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `planId`    | ID des Plans, 1 bis 200 Zeichen                                                                                                      |
+| `query`     | optional, höchstens 200 Zeichen: Wörter, die alle im Key oder Titel vorkommen müssen, ohne Unterschied von Groß- und Kleinschreibung |
+| `statusKey` | optional: der `key` einer Phase aus `phases`, zum Beispiel To Do oder Backlog; ohne das Feld alle Phasen                             |
+| `cursor`    | optional: `nextCursor` der vorigen Seite derselben Suche                                                                             |
+
+```json
+{
+  "version": 1,
+  "type": "plan_tickets",
+  "requestId": "q1",
+  "payload": {
+    "planId": "…",
+    "tickets": [
+      {
+        "id": "…",
+        "key": "DEMO-12",
+        "title": "…",
+        "statusKey": "todo",
+        "statusName": "To Do",
+        "isDone": false
+      }
+    ],
+    "total": 1,
+    "nextCursor": null,
+    "phases": [
+      { "key": "backlog", "name": "Backlog", "isDone": false },
+      { "key": "todo", "name": "To Do", "isDone": false }
+    ]
+  }
+}
+```
+
+Die Suche liest dieselben Tickets wie die Ticketauswahl der Planseite: Aufgaben und Unteraufgaben des Projekts des Plans, die das Konto sehen darf, zuletzt geänderte zuerst, höchstens 50 je Seite. `total` zählt alle Treffer, `nextCursor` führt zur nächsten Seite und ist auf der letzten `null`; `phases` nennt die Phasen des Projekts in der Reihenfolge des Boards. Pages liest die Liste für jede Seite neu, ein Ticket, das sich zwischen zwei Seiten ändert, kann sich daher verschieben. Ein leeres Ergebnis ist immer `plan_tickets` mit `tickets: []` und `total: 0`, ein Fehler immer `error`: `not_found` für einen Plan, den das Konto nicht sehen darf, `forbidden`, wenn es den Arbeitsbereich des Plans nicht nutzen darf.
+
+### plan_stack_save und plan_stack_saved
+
+```json
+{
+  "version": 1,
+  "type": "plan_stack_save",
+  "requestId": "w1",
+  "payload": {
+    "planId": "…",
+    "stackId": "…",
+    "expectedRevision": 121,
+    "entries": [{ "taskId": "…" }, { "entryId": "…" }, { "taskId": "…" }]
+  }
+}
+```
+
+`entries` ist die vollständige neue Reihenfolge des Stapels, höchstens 200 Einträge; ein leerer Stapel ist erlaubt. Jeder Eintrag nennt genau eines von zwei Feldern:
+
+- `{ "taskId": … }` ist ein Ticket. Hält der Stapel das Ticket schon, behält es seinen Eintrag; jedes andere Ticket wird ein neuer Eintrag und muss eines sein, das `plan_ticket_search` dem Konto anbietet.
+- `{ "entryId": … }` behält einen Eintrag des Stapels unverändert, ein Ticket, einen Wert oder eine Datei. Jeder Wert und jede Datei des Stapels muss so genannt werden; die App entfernt oder ändert sie nie.
+
+Tickets, die `entries` nicht nennt, verlassen den Stapel; das Ticket selbst bleibt unberührt. Jedes Ticket und jeder Eintrag darf höchstens einmal vorkommen. 200 Einträge mit UUIDs passen in die Grenze von 16 KiB je Nachricht. Pages antwortet mit dem gespeicherten Stand:
+
+```json
+{
+  "version": 1,
+  "type": "plan_stack_saved",
+  "requestId": "w1",
+  "payload": {
+    "stackId": "…",
+    "plan": { "planId": "…", "revision": 122, "…": "…" }
+  }
+}
+```
+
+`plan` ist der Plan wie in `plan_edit` nach dem Speichern; `plan.revision` ist die neue Revision und damit die `expectedRevision` der nächsten Anfrage. Ändert `entries` nichts, speichert Pages keine neue Revision und antwortet mit dem unveränderten Plan.
+
+Pages prüft jede Anfrage frisch in dieser Reihenfolge; eine abgelehnte Anfrage schreibt nichts:
+
+| `code`            | Wann                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`       | Den Plan gibt es nicht oder das Konto darf ihn nicht sehen                                                                                                                                                                                                                                                                                                                                   |
+| `forbidden`       | Das Konto darf den Plan nicht ändern (`canEdit` ist `false`)                                                                                                                                                                                                                                                                                                                                 |
+| `conflict`        | `expectedRevision` ist nicht die aktuelle `revision` des Plans, oder eine andere Änderung kam dem Speichern zuvor. `currentRevision` nennt die aktuelle Revision, `plan` den Plan, wie er jetzt ist                                                                                                                                                                                          |
+| `plan_locked`     | Der neueste Lauf des Plans läuft, pausiert gerade, ist pausiert oder stoppt. Strenger als die Planseite, die einen pausierten Plan ändern lässt: Ein geänderter Plan kann das Fortsetzen sperren. `plan` nennt den Plan                                                                                                                                                                      |
+| `not_found`       | Der Plan hat keinen Stapel mit `stackId`                                                                                                                                                                                                                                                                                                                                                     |
+| `invalid_request` | `entries` verletzt eine Regel; `reason` nennt sie: `stack_entry_unknown` (der Stapel hat keinen Eintrag mit `entryId`), `stack_entry_repeated`, `stack_ticket_repeated`, `stack_ticket_unavailable` (ein neues Ticket, das das Konto nicht wählen kann) oder `stack_entry_missing` (ein Wert oder eine Datei fehlt). Lehnt die Planprüfung das Speichern ab, nennt `reason` deren Pages-Code |
+
+### plan_start und plan_started
+
+```json
+{
+  "version": 1,
+  "type": "plan_start",
+  "requestId": "p1",
+  "payload": {
+    "planId": "…",
+    "operationId": "0f6a3a4e-5f0e-4a43-9a4c-0c1f4f8f1c2d",
+    "expectedRevision": 122
+  }
+}
+```
+
+`operationId` ist eine UUID, die die App für jeden Startwunsch einmal wählt und bei einer Wiederholung, etwa nach einem Verbindungsabbruch, unverändert sendet. Pages startet die gespeicherte Revision mit dem Befehl der Planseite; der Lauf läuft mit den Rechten des Kontos, nicht mit denen des Besitzers.
+
+```json
+{
+  "version": 1,
+  "type": "plan_started",
+  "requestId": "p1",
+  "payload": {
+    "planId": "…",
+    "runId": "…",
+    "status": "running",
+    "planRevision": 122
+  }
+}
+```
+
+`status` ist der Zustand des Laufs mit den Werten von `plans.v1`, `planRevision` die Revision des Plans, die er ausführt.
+
+- **Wiederholung.** Dieselbe `operationId` ergibt dieselbe Antwort und nie eine zweite Aktion: einen gestarteten Lauf wieder, eine Ablehnung wieder als Ablehnung. Einen neuen Startversuch nach einer Ablehnung schickt die App mit einer neuen `operationId`.
+- **Offener Lauf.** Ist ein eigener Lauf des Plans noch offen (`running`, `pausing`, `paused` oder `stopping`), gibt `plan_start` genau diesen Lauf zurück; ein zweiter Lauf entsteht nicht. Ein offener Lauf einer anderen Person wird nie zurückgegeben, sondern abgelehnt.
+- **Revision.** Pages prüft `expectedRevision` unmittelbar vor dem Start.
+
+| `code`            | Wann                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`       | Den Plan gibt es nicht oder das Konto darf ihn nicht sehen                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `forbidden`       | Das Konto darf den Plan nicht ausführen (`canRun` ist `false`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `conflict`        | `expectedRevision` ist nicht die aktuelle `revision`; es startet nichts. `currentRevision` und `plan` nennen den aktuellen Stand                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `invalid_request` | Pages lehnt den Start ab; `reason` nennt den Pages-Code, den die Planseite als Startablehnung verzeichnet, zum Beispiel `plan_workspace_conflict` (ein anderer Lauf belegt den Arbeitsbereich), `plan_run_unavailable` (ein offener Lauf einer anderen Person), `plan_invalid` oder `plan_start_end_disconnected` (die Planprüfung) oder `plan_script_approval_required`. Bei einer wiederholten `operationId` nennt `reason` den Code, den Pages zur Operation gespeichert hat, für Planprüfungen `graph_invalid`. `operation_id_reused`: die `operationId` gehörte schon zu einer anderen Anfrage |
+
+### Rechte, Aktualität und Fehler
+
+| Anfrage                               | Nötiges Recht                       |
+| ------------------------------------- | ----------------------------------- |
+| `plan_edit_get`, `plan_ticket_search` | der Plan ist für das Konto sichtbar |
+| `plan_stack_save`                     | `canEdit`                           |
+| `plan_start`                          | `canRun`                            |
+
+Pages prüft die Rechte bei jeder Anfrage frisch gegen das Konto der Sitzung; was die App anzeigt, entscheidet nichts. Ein Lauf einer anderen Person bleibt über `plan_run_control` unsteuerbar, `plans.edit.v1` ändert daran nichts. Ein gestarteter Lauf erreicht `plans.v1` wie jede andere Änderung eines eigenen Laufs; die Verbindung, die ihn startete, liest zusätzlich sofort neu. `message` ist englischer Entwicklertext. Kann Pages eine Anfrage nicht entscheiden oder wäre die Antwort größer als 262 144 Zeichen, antwortet es mit `server_unavailable`; endet die Sitzung, mit `authentication_failed` und der Trennung wie bei `plans.v1`. Ein `plan`, der in einer Ablehnung nicht in diese Grenze passt, fehlt; die App liest ihn dann mit `plan_edit_get`. Wie jede Nachricht zählen die Anfragen zum Rate-Limit und, wenn abgelehnt, zu den fünf abgelehnten Nachrichten in Folge.
+
+### Abnahme
+
+Pages ist über eine direkte Ausführung von Nachrichtenprüfung, Verbindung und Dienst mit nachgebildeten Pages-Diensten geprüft: Lesen mit und ohne Lauf und Rechte, Suche mit Phasen, Seiten und leeren Ergebnissen, Speichern mit Umsortieren, neuen und entfernten Tickets, erhaltenen Werten und Dateien, veralteter Revision und Sperre, Start mit Wiederholung, offenem Lauf und Ablehnung sowie eine Verbindung ohne `plans.edit.v1`. Eine Abnahme mit der App Pica Mobile steht aus, bis die App die Erweiterung umsetzt.
 
 ## Erweiterung chat.v1
 
@@ -1434,7 +1709,7 @@ Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
 - `method: "session"` weist eine solche Sitzung vor. Sie ist 14 Tage gültig, wie im Browser.
 - Konten, die ihr Passwort erst ändern müssen, können sich nicht verbinden (`password_change_required`), ebenso wenig wie sie Pages im Browser nutzen können.
 
-Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1`), `plan_run_control` der Erweiterung `plans.control.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1` und `chat_delete` der Erweiterung `chat.delete`.
+Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1` und `chat_delete` der Erweiterung `chat.delete`.
 
 Pages prüft die Sitzung einer Verbindung etwa jede Minute neu. Wurde sie beendet oder das Konto deaktiviert, sendet Pages `authentication_failed` und trennt mit Code 1008 („Session ended“). Schlägt nur die Prüfung selbst fehl (zum Beispiel wegen einer Störung der Datenbank), bleibt die Verbindung bestehen.
 

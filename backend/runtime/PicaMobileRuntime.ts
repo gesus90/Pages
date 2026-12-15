@@ -12,6 +12,7 @@ import { PagesPicaMobileConversations } from "@/backend/service/mobile/conversat
 import { PagesPicaMobileNotifications } from "@/backend/service/mobile/notifications/PagesPicaMobileNotifications";
 import { PagesPicaMobilePlans } from "@/backend/service/mobile/plans/PagesPicaMobilePlans";
 import { PagesPicaMobilePlanControl } from "@/backend/service/mobile/plans/PagesPicaMobilePlanControl";
+import { PagesPicaMobilePlanEdit } from "@/backend/service/mobile/plans/PagesPicaMobilePlanEdit";
 import { PagesPicaMobileSpeech } from "@/backend/service/mobile/speech/PagesPicaMobileSpeech";
 import { PicaMobilePlanRunObserver } from "@/backend/service/mobile/plans/PicaMobilePlanRunObserver";
 import { sharedAgentPlanRunObservers } from "@/backend/service/agents/AgentPlanRunObservers";
@@ -76,6 +77,102 @@ export function createMobileConversations(): PagesPicaMobileConversations {
   });
 }
 
+function createGateway(
+  runtime: PagesRuntime,
+  webPort: number | undefined,
+  runs: PicaMobilePlanRunObserver,
+): PicaMobileGateway {
+  return new PicaMobileGateway({
+    authenticator: new PagesPicaMobileAuthenticator(
+      async () => (await getApplicationServices()).authService,
+    ),
+    dashboard: new PagesPicaMobileDashboard(async () => {
+      const services = await getApplicationServices();
+
+      return {
+        authService: services.authService,
+        agentPlanActiveRunService: services.agentPlanActiveRunService,
+        projectService: services.projectService,
+        userService: services.userService,
+      };
+    }),
+    notifications: new PagesPicaMobileNotifications(async () => {
+      const services = await getApplicationServices();
+
+      return {
+        authService: services.authService,
+        sessionService: services.sessionService,
+        picaMobileNotifications: services.picaMobileNotifications,
+      };
+    }),
+    plans: new PagesPicaMobilePlans({
+      resolveServices: async () => {
+        const services = await getApplicationServices();
+
+        return {
+          authService: services.authService,
+          agentPlanOverviewService: services.agentPlanOverviewService,
+        };
+      },
+      observer: runs,
+      control: new PagesPicaMobilePlanControl(async () => {
+        const services = await getApplicationServices();
+
+        return {
+          authService: services.authService,
+          agentPlanOverviewService: services.agentPlanOverviewService,
+          agentPlanService: services.agentPlanService,
+          agentPlanCommands: services.agentPlanCommands,
+        };
+      }),
+      edit: new PagesPicaMobilePlanEdit(async () => {
+        const services = await getApplicationServices();
+
+        return {
+          authService: services.authService,
+          agentPlanService: services.agentPlanService,
+          agentPlanCommands: services.agentPlanCommands,
+        };
+      }),
+    }),
+    chat: new PagesPicaMobileChat(async () => {
+      const services = await getApplicationServices();
+
+      return {
+        authService: services.authService,
+        chatSessionService: services.chatSessionService,
+        chatService: services.chatService,
+        picaAcpService: services.picaAcpService,
+        chatAttachmentService: services.chatAttachmentService,
+        picaAdminService: services.picaAdminService,
+      };
+    }),
+    conversations: createMobileConversations(),
+    answers: sharedConversationAnswerStream(),
+    attachments: async () => {
+      const services = await getApplicationServices();
+
+      return {
+        authService: services.authService,
+        conversationAttachments: services.conversationAttachments,
+      };
+    },
+    speech: new PagesPicaMobileSpeech(async () => {
+      const services = await getApplicationServices();
+
+      return {
+        authService: services.authService,
+        speechRecognitionService: services.speechRecognitionService,
+      };
+    }),
+    calendar: createMobileCalendar(),
+    serverVersion: PAGES_VERSION,
+    listenAddress: runtime.getConfig().listenAddress,
+    relay: createRelay(runtime.getConfig()),
+    reservedPort: webPort,
+  });
+}
+
 /**
  * Returns the Pica Mobile endpoint of the process, creating it on first use.
  * @param runtime - Runtime of the process.
@@ -89,86 +186,7 @@ export function obtainPicaMobileGateway(
 ): PicaMobileGateway {
   if (globalThis.pagesPicaMobileGateway === undefined) {
     const runs = new PicaMobilePlanRunObserver();
-    const gateway = new PicaMobileGateway({
-      authenticator: new PagesPicaMobileAuthenticator(
-        async () => (await getApplicationServices()).authService,
-      ),
-      dashboard: new PagesPicaMobileDashboard(async () => {
-        const services = await getApplicationServices();
-
-        return {
-          authService: services.authService,
-          agentPlanActiveRunService: services.agentPlanActiveRunService,
-          projectService: services.projectService,
-          userService: services.userService,
-        };
-      }),
-      notifications: new PagesPicaMobileNotifications(async () => {
-        const services = await getApplicationServices();
-
-        return {
-          authService: services.authService,
-          sessionService: services.sessionService,
-          picaMobileNotifications: services.picaMobileNotifications,
-        };
-      }),
-      plans: new PagesPicaMobilePlans({
-        resolveServices: async () => {
-          const services = await getApplicationServices();
-
-          return {
-            authService: services.authService,
-            agentPlanOverviewService: services.agentPlanOverviewService,
-          };
-        },
-        observer: runs,
-        control: new PagesPicaMobilePlanControl(async () => {
-          const services = await getApplicationServices();
-
-          return {
-            authService: services.authService,
-            agentPlanOverviewService: services.agentPlanOverviewService,
-            agentPlanService: services.agentPlanService,
-            agentPlanCommands: services.agentPlanCommands,
-          };
-        }),
-      }),
-      chat: new PagesPicaMobileChat(async () => {
-        const services = await getApplicationServices();
-
-        return {
-          authService: services.authService,
-          chatSessionService: services.chatSessionService,
-          chatService: services.chatService,
-          picaAcpService: services.picaAcpService,
-          chatAttachmentService: services.chatAttachmentService,
-          picaAdminService: services.picaAdminService,
-        };
-      }),
-      conversations: createMobileConversations(),
-      answers: sharedConversationAnswerStream(),
-      attachments: async () => {
-        const services = await getApplicationServices();
-
-        return {
-          authService: services.authService,
-          conversationAttachments: services.conversationAttachments,
-        };
-      },
-      speech: new PagesPicaMobileSpeech(async () => {
-        const services = await getApplicationServices();
-
-        return {
-          authService: services.authService,
-          speechRecognitionService: services.speechRecognitionService,
-        };
-      }),
-      calendar: createMobileCalendar(),
-      serverVersion: PAGES_VERSION,
-      listenAddress: runtime.getConfig().listenAddress,
-      relay: createRelay(runtime.getConfig()),
-      reservedPort: webPort,
-    });
+    const gateway = createGateway(runtime, webPort, runs);
 
     const stopObserving = sharedAgentPlanRunObservers().add(runs);
 

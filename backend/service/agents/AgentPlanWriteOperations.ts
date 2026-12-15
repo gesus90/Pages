@@ -109,7 +109,13 @@ function planKey(plan: AgentPlanInput): string {
   ]);
 }
 
-function editable(plan: AgentPlanView): AgentPlanInput {
+/**
+ * The editable part of a plan as a save takes it, based on the revision read.
+ * @param plan - The plan as the person reads it now.
+ * @returns What the plan page sends to save the plan unchanged; a change
+ * replaces parts of it.
+ */
+export function editablePlanInput(plan: AgentPlanView): AgentPlanInput {
   return {
     name: plan.name,
     workspaceId: plan.workspaceId,
@@ -359,7 +365,7 @@ export class AgentPlanWriteOperations {
     const access = accessChange(request);
     if (access) requireAccessRights(current, access);
     const workspace = await this.targetWorkspace(userId, current, request);
-    const before = editable(current);
+    const before = editablePlanInput(current);
     const changed = applyPlanChanges(before, request.changes, {
       ...(await this.context(
         userId,

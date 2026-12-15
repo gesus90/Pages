@@ -6,7 +6,11 @@ import {
 } from "@/definition/AgentPlanSequence";
 import { planLoopStacks } from "@/definition/AgentPlanStack";
 
-import type { AgentPlanNode } from "@/definition/AgentPlan";
+import type {
+  AgentPlan,
+  AgentPlanNode,
+  AgentPlanStep,
+} from "@/definition/AgentPlan";
 import type { AgentPlanLoop } from "@/definition/AgentPlanLoop";
 import type { AgentPlanSnapshot } from "./AgentPlanSnapshot";
 
@@ -57,6 +61,14 @@ type StructureSnapshot = Pick<
   AgentPlanSnapshot,
   "plan" | "steps" | "remoteSteps"
 >;
+
+/** A plan a structure is read from, with the name each of its agent nodes shows. */
+export interface AgentPlanStructureSource {
+  /** The plan as a run executes it: its groups expanded, the groups of its loops dissolved. */
+  readonly plan: AgentPlan;
+  /** The display name of an agent node; `null` when it has none. */
+  readonly agentName: (step: AgentPlanStep) => string | null;
+}
 
 const STEP_KINDS: ReadonlySet<AgentPlanStructureKind> = new Set([
   "agent",
@@ -109,10 +121,10 @@ function agentName(snapshot: StructureSnapshot, id: string): string | null {
 }
 
 function nodeName(
-  snapshot: StructureSnapshot,
+  source: AgentPlanStructureSource,
   node: AgentPlanNode,
 ): string | null {
-  if (node.type === "agent") return agentName(snapshot, node.id);
+  if (node.type === "agent") return source.agentName(node);
   if (node.type === "decision") return node.name ?? null;
   if (node.type === "jump")
     return node.direction === "in" ? node.name : (node.name ?? null);
@@ -126,16 +138,16 @@ function nodeName(
 }
 
 function iterationStages(
-  snapshot: StructureSnapshot,
+  source: AgentPlanStructureSource,
   loop: AgentPlanLoop,
 ): readonly (readonly AgentPlanStructureNode[])[] {
   const nodes = new Map<string, AgentPlanNode>([
     ...planLoopMembers(loop).map((member) => [member.id, member] as const),
-    ...planLoopStacks(snapshot.plan, loop.id).map(
+    ...planLoopStacks(source.plan, loop.id).map(
       (stack) => [stack.id, stack] as const,
     ),
   ]);
-  return planLoopStages(snapshot.plan, loop)
+  return planLoopStages(source.plan, loop)
     .map((ids) =>
       ids.flatMap((id) => {
         const node = nodes.get(id);
@@ -146,7 +158,7 @@ function iterationStages(
             id,
             kind,
             number: null,
-            name: nodeName(snapshot, node),
+            name: nodeName(source, node),
             isStep: false,
           },
         ];
@@ -156,19 +168,16 @@ function iterationStages(
 }
 
 /**
- * Reads the flow structure of the plan revision a run executes.
- * @param snapshot - The private snapshot of the run.
+ * Reads the flow structure of a plan as a run of it shows it.
+ * @param source - The plan as a run executes it and the names of its agents.
  * @returns The nodes grouped by their step along the flow edges, Start first
  * and End last, numbered as the plan page numbers them; a loop carries the
  * stages of one iteration. Nodes the flow does not number are left out.
- * @remarks
- * The structure comes from the snapshot, never from the plan as it is saved
- * now, so a later edit of the plan never changes how a run is shown.
  */
-export function planRunStructure(
-  snapshot: StructureSnapshot,
+export function planStructure(
+  source: AgentPlanStructureSource,
 ): AgentPlanRunStructure {
-  const { plan } = snapshot;
+  const { plan } = source;
   const numbers = new Map(
     planFlowSequence(plan).order.map((id, index) => [id, index + 1]),
   );
@@ -184,14 +193,32 @@ export function planRunStructure(
             id,
             kind,
             number: numbers.get(id) ?? null,
-            name: nodeName(snapshot, node),
+            name: nodeName(source, node),
             isStep: STEP_KINDS.has(kind),
             ...(node.type === "loop"
-              ? { iteration: iterationStages(snapshot, node) }
+              ? { iteration: iterationStages(source, node) }
               : {}),
           },
         ];
       }),
     )
     .filter((stage) => stage.length > 0);
+}
+
+/**
+ * Reads the flow structure of the plan revision a run executes.
+ * @param snapshot - The private snapshot of the run.
+ * @returns The structure of {@link planStructure}, with the agent names the
+ * run was prepared with.
+ * @remarks
+ * The structure comes from the snapshot, never from the plan as it is saved
+ * now, so a later edit of the plan never changes how a run is shown.
+ */
+export function planRunStructure(
+  snapshot: StructureSnapshot,
+): AgentPlanRunStructure {
+  return planStructure({
+    plan: snapshot.plan,
+    agentName: (step) => agentName(snapshot, step.id),
+  });
 }

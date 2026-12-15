@@ -5,6 +5,11 @@ import type {
   PicaMobilePlanRunControlledPayload,
 } from "@/definition/PicaMobileProtocol";
 import type { PicaMobilePlanRunControlPayload } from "@/definition/PicaMobilePlanControl";
+import type {
+  PicaMobilePlanEditAnswer,
+  PicaMobilePlanEditErrorDetails,
+  PicaMobilePlanEditRequest,
+} from "@/definition/PicaMobilePlanEdit";
 import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
 
 /**
@@ -87,6 +92,35 @@ export interface PicaMobilePlanControl {
 }
 
 /**
+ * What the plan editing answers to one request of `plans.edit.v1`.
+ * @remarks
+ * `refused` carries `forbidden`, `not_found`, `conflict`, `invalid_request`
+ * or `plan_locked` and a message without foreign data; a refused request
+ * changed nothing. `sessionEnded` means the session or the account no longer
+ * holds; the connection ends then.
+ */
+export type PicaMobilePlanEditOutcome =
+  | { readonly kind: "answered"; readonly answer: PicaMobilePlanEditAnswer }
+  | {
+      readonly kind: "refused";
+      readonly code: PicaMobileErrorCode;
+      readonly message: string;
+      /** The revision the plan has now; only for `conflict`. */
+      readonly currentRevision?: number;
+      readonly details?: PicaMobilePlanEditErrorDetails;
+    }
+  | { readonly kind: "sessionEnded" };
+
+/** Reads plans, chooses the tickets of their stacks and starts them for Pica Mobile (`plans.edit.v1`). */
+export interface PicaMobilePlanEditor {
+  /** Answers one request for the account behind the session. */
+  answer(
+    session: PicaMobileSessionIdentity,
+    request: PicaMobilePlanEditRequest,
+  ): Promise<PicaMobilePlanEditOutcome>;
+}
+
+/**
  * The business answers of an authenticated Pica Mobile connection for `plans.v1`.
  * @remarks
  * A connection without a provider does not announce `plans.v1` and answers
@@ -98,6 +132,11 @@ export interface PicaMobilePlansProvider {
    * `plans.control.v1` and answers `plan_run_control` as unknown.
    */
   readonly control?: PicaMobilePlanControl;
+  /**
+   * Reads and edits plans and starts them; without it the connection does
+   * not announce `plans.edit.v1` and answers its requests as unknown.
+   */
+  readonly edit?: PicaMobilePlanEditor;
   /** Creates the reader of one connection. */
   open(): PicaMobilePlansReader;
   /**

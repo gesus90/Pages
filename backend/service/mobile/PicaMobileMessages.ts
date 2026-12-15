@@ -19,6 +19,7 @@ import { picaMobilePlanRunControlPayloadSchema } from "@/definition/PicaMobilePl
 
 import { parsePicaMobileCalendarPayload } from "./calendar/PicaMobileCalendarMessages";
 import { parsePicaMobileNotificationPayload } from "./notifications/PicaMobileNotificationMessages";
+import { parsePicaMobilePlanEditPayload } from "./plans/PicaMobilePlanEditMessages";
 import { parsePicaMobileSpeechPayload } from "./speech/PicaMobileSpeechMessages";
 
 import type {
@@ -37,6 +38,7 @@ import type {
   PicaMobileServerMessage,
 } from "@/definition/PicaMobileProtocol";
 import type { PicaMobilePlanRunControlPayload } from "@/definition/PicaMobilePlanControl";
+import type { PicaMobilePlanEditErrorDetails } from "@/definition/PicaMobilePlanEdit";
 import type {
   PicaMobileConversationAnswer,
   PicaMobileConversationRequest,
@@ -45,6 +47,7 @@ import type {
 import type { PicaMobileAuthOutcome } from "./PicaMobileAuthenticator";
 import type { PicaMobileCalendarClientMessage } from "./calendar/PicaMobileCalendarMessages";
 import type { PicaMobileNotificationClientMessage } from "./notifications/PicaMobileNotificationMessages";
+import type { PicaMobilePlanEditClientMessage } from "./plans/PicaMobilePlanEditMessages";
 import type { PicaMobileSpeechClientMessage } from "./speech/PicaMobileSpeechMessages";
 
 /** A message of a client that passed every check of the envelope and its payload. */
@@ -63,6 +66,7 @@ export type PicaMobileClientMessage =
     }
   | PicaMobileNotificationClientMessage
   | PicaMobilePlansClientMessage
+  | PicaMobilePlanEditClientMessage
   | PicaMobileChatClientMessage
   | PicaMobileConversationClientMessage
   | PicaMobileSpeechClientMessage
@@ -109,6 +113,8 @@ export interface PicaMobileRejection {
   readonly supportedVersions?: readonly number[];
   readonly retryAfterSeconds?: number;
   readonly currentRevision?: number;
+  /** `plans.edit.v1`: the Pages code of the refusal and the plan as it is now. */
+  readonly planEdit?: PicaMobilePlanEditErrorDetails;
 }
 
 /** The outcome of reading one text frame. */
@@ -395,6 +401,7 @@ function parsePayload(
     default:
       return (
         parsePicaMobileNotificationPayload(type, requestId, payload) ??
+        parsePicaMobilePlanEditPayload(type, requestId, payload) ??
         parseChatPayload(type, requestId, payload) ??
         parseConversationPayload(type, requestId, payload) ??
         parsePicaMobileSpeechPayload(type, requestId, payload) ??
@@ -497,7 +504,7 @@ export function describePicaMobileAuthenticationFailure(
  * @returns The frame content.
  */
 export function encodePicaMobileError(rejection: PicaMobileRejection): string {
-  const payload: PicaMobileErrorPayload = {
+  const payload: PicaMobileErrorPayload & PicaMobilePlanEditErrorDetails = {
     code: rejection.code,
     message: rejection.message,
     ...(rejection.supportedVersions === undefined
@@ -509,6 +516,7 @@ export function encodePicaMobileError(rejection: PicaMobileRejection): string {
     ...(rejection.currentRevision === undefined
       ? {}
       : { currentRevision: rejection.currentRevision }),
+    ...rejection.planEdit,
   };
 
   return encode({

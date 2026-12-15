@@ -16,6 +16,7 @@ import { PicaMobileChatHandler } from "./chat/PicaMobileChatHandler";
 import { sharedPicaMobileConversationPresence } from "./conversations/PicaMobileConversationPresence";
 import { PicaMobileConversationsHandler } from "./conversations/PicaMobileConversationsHandler";
 import { PicaMobileNotificationHandler } from "./notifications/PicaMobileNotificationHandler";
+import { isPicaMobilePlanEditMessage } from "./plans/PicaMobilePlanEditMessages";
 import { PicaMobilePlansHandler } from "./plans/PicaMobilePlansHandler";
 import { PicaMobileSpeechHandler } from "./speech/PicaMobileSpeechHandler";
 import { isPicaMobileSpeechType } from "./speech/PicaMobileSpeechMessages";
@@ -88,9 +89,10 @@ export interface PicaMobileConnectionOptions {
    */
   readonly notifications?: PicaMobileNotificationProvider;
   /**
-   * Answers `plans_sync` and `plan_get`, and `plan_run_control` when it
-   * offers run control; without it the connection does not announce
-   * `plans.v1` or `plans.control.v1` and treats the messages as unknown.
+   * Answers `plans_sync` and `plan_get`, `plan_run_control` when it offers
+   * run control and the requests of `plans.edit.v1` when it offers plan
+   * editing; without it the connection announces none of `plans.v1`,
+   * `plans.control.v1` and `plans.edit.v1` and treats the messages as unknown.
    */
   readonly plans?: PicaMobilePlansProvider;
   /**
@@ -449,6 +451,12 @@ export class PicaMobileConnection {
 
     if (isPicaMobileCalendarMessage(message)) {
       await this.calendar.handle(message);
+
+      return;
+    }
+
+    if (isPicaMobilePlanEditMessage(message)) {
+      await this.plans.handleEdit(message);
 
       return;
     }
