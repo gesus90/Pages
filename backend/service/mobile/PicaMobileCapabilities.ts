@@ -75,7 +75,10 @@ export async function readPicaMobileCapabilities(
   }
 
   if (conversations !== undefined) {
-    capabilities.push(PICA_MOBILE_CAPABILITY.CONVERSATIONS_V1);
+    capabilities.push(
+      PICA_MOBILE_CAPABILITY.CONVERSATIONS_V1,
+      PICA_MOBILE_CAPABILITY.CONVERSATIONS_MENTIONS_V1,
+    );
   }
 
   if (conversations !== undefined && options.answers !== undefined) {

@@ -1,4 +1,8 @@
-import { CONVERSATION_ALL_ALIASES } from "@/definition/ConversationMention";
+import {
+  conversationAliasAgentCount,
+  conversationMentionAgents,
+  CONVERSATION_ALL_ALIASES,
+} from "@/definition/ConversationMention";
 
 import type { ConversationMentionDirectory } from "@/definition/ConversationMention";
 
@@ -21,9 +25,7 @@ export function mentionChoices(
   directory: ConversationMentionDirectory,
   memberIds: readonly string[],
 ): MentionChoice[] {
-  const agents = directory.members.filter(
-    (member) => memberIds.includes(member.id) && member.kind === "agent",
-  );
+  const agents = conversationMentionAgents(directory, memberIds);
   const all: MentionChoice = {
     key: "all",
     name: "@alle",
@@ -34,17 +36,19 @@ export function mentionChoices(
     count: agents.length,
     isSelectable: agents.length > 0,
   };
-  const aliases = directory.aliases.map((alias): MentionChoice => ({
-    key: `${alias.kind}:${alias.name}`,
-    name: `@${alias.name}`,
-    username: alias.name,
-    alternatives: [],
-    section: "aliases",
-    role: alias.kind,
-    count: agents.filter((member) => alias.memberIds.includes(member.id))
-      .length,
-    isSelectable: agents.some((member) => alias.memberIds.includes(member.id)),
-  }));
+  const aliases = directory.aliases.map((alias): MentionChoice => {
+    const count = conversationAliasAgentCount(alias, agents);
+    return {
+      key: `${alias.kind}:${alias.name}`,
+      name: `@${alias.name}`,
+      username: alias.name,
+      alternatives: [],
+      section: "aliases",
+      role: alias.kind,
+      count,
+      isSelectable: count > 0,
+    };
+  });
   const members = directory.members
     .filter((member) => member.id !== directory.selfId)
     .map((member): MentionChoice => ({

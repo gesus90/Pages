@@ -131,20 +131,25 @@ export class ConversationDirectory {
     const activeIds = new Set(active.map((user) => user.id));
     return new ConversationAccounts(
       new Map(
-        users.map((user): [string, ConversationAccount] => [
-          user.id,
-          {
-            user,
-            participant: {
-              id: user.id,
-              kind: user.isAgent === true ? "agent" : "human",
-              name: user.displayName,
-              color: user.avatarColor ?? null,
+        users.map((user): [string, ConversationAccount] => {
+          const role = titles.get(user.id) ?? "";
+          return [
+            user.id,
+            {
+              user,
+              participant: {
+                id: user.id,
+                kind: user.isAgent === true ? "agent" : "human",
+                name: user.displayName,
+                color: user.avatarColor ?? null,
+                username: user.username,
+                ...(role === "" ? {} : { role }),
+              },
+              role,
+              isAvailable: user.isActive && activeIds.has(user.id),
             },
-            role: titles.get(user.id) ?? "",
-            isAvailable: user.isActive && activeIds.has(user.id),
-          },
-        ]),
+          ];
+        }),
       ),
       aliases,
     );

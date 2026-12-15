@@ -36,6 +36,7 @@ describe("readPicaMobileCapabilities", () => {
       "plans.flow.v1",
       "chat.v1",
       "conversations.v1",
+      "conversations.mentions.v1",
       "calendar.v1",
     ]);
   });
@@ -55,6 +56,7 @@ describe("readPicaMobileCapabilities", () => {
       "chat.v1",
       "chat.delete",
       "conversations.v1",
+      "conversations.mentions.v1",
       "conversations.stream.v1",
     ]);
   });

@@ -182,6 +182,11 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * of every such answer after the authentication. Only the connection of the
  * signed-in browser on the Pages port names it; the endpoint of Pica Mobile
  * never does and never sends these events.
+ * `conversations.mentions.v1` adds `conversation_mentions` with its answer
+ * `conversation_mention_directory` to `conversations.v1`: the mention
+ * directory of the web chat page for one conversation. Independently of it,
+ * members and senders carry the optional `username` and, for agents with a
+ * job title, `role`.
  * `plans.flow.v1` stands for the opt-in `flow` of `plans_sync` and
  * `plan_get`: the frozen structure of a run with every node, its
  * states, loop iterations, progress and revision in `plan`, and the `state`
@@ -219,6 +224,7 @@ export const PICA_MOBILE_CAPABILITY = {
   CHAT_DELETE: "chat.delete",
   CONVERSATIONS_V1: "conversations.v1",
   CONVERSATIONS_STREAM_V1: "conversations.stream.v1",
+  CONVERSATIONS_MENTIONS_V1: "conversations.mentions.v1",
   NOTIFICATIONS_V1: "notifications.v1",
   NOTIFICATIONS_PUSH_FCM: "notifications.push.fcm",
   NOTIFICATIONS_TEAM_V1: "notifications.team.v1",
@@ -269,10 +275,7 @@ export const picaMobileRequestIdSchema = z.string().regex(/^[\w.:-]{1,64}$/u);
  * signs in with the Pages account and receives such a token in the answer.
  */
 export const picaMobileAuthPayloadSchema = z.discriminatedUnion("method", [
-  z.object({
-    method: z.literal("session"),
-    token: z.string().min(1).max(256),
-  }),
+  z.object({ method: z.literal("session"), token: z.string().min(1).max(256) }),
   z.object({
     method: z.literal("password"),
     username: z.string().min(1).max(200),

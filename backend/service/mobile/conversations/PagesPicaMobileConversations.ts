@@ -18,6 +18,7 @@ import {
   changeEventParticipants,
   withAvatarVersion,
 } from "./PicaMobileParticipantChanges";
+import { readPicaMobileMentionDirectory } from "./PicaMobileMentionDirectory";
 import { PicaMobileVoiceFeed } from "./PicaMobileVoiceFeed";
 
 import type { AuthService } from "@/backend/auth/AuthService";
@@ -402,6 +403,15 @@ export class PagesPicaMobileConversations implements PicaMobileConversationsProv
         };
       case "conversation_avatar_get":
         return this.readMemberAvatar(services, user, request.payload);
+      case "conversation_mentions":
+        return {
+          type: "conversation_mention_directory",
+          payload: await readPicaMobileMentionDirectory(
+            { reader, directory: services.agentDirectory },
+            user,
+            request.payload.conversationId,
+          ),
+        };
     }
   }
 

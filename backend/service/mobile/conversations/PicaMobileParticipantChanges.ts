@@ -108,6 +108,7 @@ export function changeAnswerParticipants(
     case "conversation_retried":
     case "conversation_question":
     case "conversation_stopped":
+    case "conversation_mention_directory":
     case "conversation_error":
       return conversationAnswer;
   }

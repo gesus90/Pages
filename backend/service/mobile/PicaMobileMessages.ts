@@ -147,6 +147,7 @@ const CONVERSATION_REQUEST_TYPES: ReadonlySet<string> =
     "conversation_question_answer",
     "conversation_stop",
     "conversation_stream_start",
+    "conversation_mentions",
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_START,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_CHUNK,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.VOICE_FINISH,

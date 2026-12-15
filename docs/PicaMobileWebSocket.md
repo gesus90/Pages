@@ -2,7 +2,7 @@
 
 Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Dokument ist der Vertrag zwischen Pages und der App: Es beschreibt, wie ein Administrator den Endpunkt einrichtet, wie eine Verbindung aufgebaut wird und welche Nachrichten in Version 1 des Formats gelten.
 
-Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)) und `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)).
+Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
 
 ## Einrichtung durch einen Administrator
 
@@ -914,14 +914,15 @@ Pages nennt `conversations.v1` in `connected.server.capabilities`, wenn die Verb
 | `conversation_question_answer` | `{ questionId, answers }`                                       | `conversation_question` `{ question }`                                      |
 | `conversation_stop`            | `{ conversationId, agentId }`                                   | `conversation_stopped` `{ conversationId, agentId, isStopped }`             |
 | `conversation_stream_start`    | `{}`                                                            | `conversation_event` `answer_sync_complete`                                 |
+| `conversation_mentions`        | `{ conversationId }`                                            | `conversation_mention_directory` (nur mit `conversations.mentions.v1`)      |
 | `voice_start`                  | `{ id, conversationId, clientMessageId, mimeType, durationMs }` | keine; nur eine Ablehnung als `conversation_error`                          |
 | `voice_chunk`                  | `{ id, index, data }`                                           | keine; nur eine Ablehnung als `conversation_error`                          |
 | `voice_finish`                 | `{ id, chunkCount }`                                            | `conversation_event` `message` mit `voice`                                  |
 | `voice_cancel`                 | `{ id }`                                                        | keine                                                                       |
 
-- **Unterhaltung** (`items`, `conversation`): `{ id, kind, name, members, lastMessage, lastActivityAt, unreadCount, isMuted }`. `name` ist der Gruppenname oder bei einer Direktunterhaltung der Name des anderen Teilnehmers; `members` sind `{ id, kind, name, color, avatarVersion?, status?, sessionState? }` (siehe [Profilbilder](#profilbilder-von-mitgliedern-und-absendern) und [Status der Agents](#status-der-agents)). Die Liste ist nach letzter Aktivität sortiert, höchstens 50 je Seite; `nextCursor` setzt sie fort und ist auf der letzten Seite `null`.
+- **Unterhaltung** (`items`, `conversation`): `{ id, kind, name, members, lastMessage, lastActivityAt, unreadCount, isMuted }`. `name` ist der Gruppenname oder bei einer Direktunterhaltung der Name des anderen Teilnehmers; `members` sind `{ id, kind, name, color, username?, role?, avatarVersion?, status?, sessionState? }` (siehe [Profilbilder](#profilbilder-von-mitgliedern-und-absendern) und [Status der Agents](#status-der-agents)). Die Liste ist nach letzter Aktivität sortiert, höchstens 50 je Seite; `nextCursor` setzt sie fort und ist auf der letzten Seite `null`.
 - **`totalUnread`** zählt alle ungelesenen Nachrichten anderer, auch aus stummgeschalteten Unterhaltungen; `unreadCount` gilt je Unterhaltung und Mitglied.
-- **Nachricht:** `{ id, conversationId, clientMessageId, sender: { id, kind, name, color, avatarVersion? }, text, createdAt, mentions, voice? }`. `kind` ist `human` oder `agent`, `color` die Personenfarbe oder `null`. `mentions` sind die IDs der Mitglieder, die der Text mit `@Name` nennt: `@username`, oder der Anzeigename ohne Leerzeichen bzw. sein erstes Wort, solange kein anderes Mitglied denselben trägt. Ein Hinweis, warum ein Agent nicht geantwortet hat, trägt `notice` (`agent_inactive`, `agent_cost_limit`, `agent_unavailable` oder `agent_failed`); `text` sagt ihn dann auf Deutsch, und der Client darf ihn über den Code in seiner Sprache zeigen. Eine Sprachnachricht trägt `voice: { durationMs, transcriptionState, mimeType, sizeBytes }`; `transcriptionState` ist `pending`, `done` oder `failed`, `text` ist bis zur Erkennung leer. Die Antwort eines Agents trägt außerdem `agentAnswer` (siehe [Dauer und Werkzeuge einer Antwort](#dauer-und-werkzeuge-einer-antwort)), die Nachricht mit einer Rückfrage `question` (siehe [Rückfragen mit Knöpfen](#rückfragen-mit-knöpfen)).
+- **Nachricht:** `{ id, conversationId, clientMessageId, sender: { id, kind, name, color, username?, role?, avatarVersion? }, text, createdAt, mentions, voice? }`. `kind` ist `human` oder `agent`, `color` die Personenfarbe oder `null`. `username` und `role` (Stellenbezeichnung eines Agents, fehlt ohne eine) sind optional; eine App, die nur `id`, `kind`, `name` und `color` liest, arbeitet unverändert. `mentions` sind die IDs der Mitglieder, die der Text mit `@Name` nennt: `@username`, der volle Anzeigename, auch mit Leerzeichen wie `@All Might`, oder der Anzeigename ohne Leerzeichen bzw. sein erstes Wort, solange kein anderes Mitglied denselben trägt. Der volle Anzeigename geht dabei `@alle`, `@all` und `@team` vor; diese drei allein erwähnen alle verfügbaren Agents der Unterhaltung. Erwähnungen in Inline-Code und in Code-Blöcken (Backticks, Dreifach-Backticks, eingerückter Code) zählen nicht. Unbekannte Namen erwähnen niemanden. Ein Hinweis, warum ein Agent nicht geantwortet hat, trägt `notice` (`agent_inactive`, `agent_cost_limit`, `agent_unavailable` oder `agent_failed`); `text` sagt ihn dann auf Deutsch, und der Client darf ihn über den Code in seiner Sprache zeigen. Eine Sprachnachricht trägt `voice: { durationMs, transcriptionState, mimeType, sizeBytes }`; `transcriptionState` ist `pending`, `done` oder `failed`, `text` ist bis zur Erkennung leer. Die Antwort eines Agents trägt außerdem `agentAnswer` (siehe [Dauer und Werkzeuge einer Antwort](#dauer-und-werkzeuge-einer-antwort)), die Nachricht mit einer Rückfrage `question` (siehe [Rückfragen mit Knöpfen](#rückfragen-mit-knöpfen)).
 - **Verlauf:** älteste zuerst, je Seite die neuesten 50 Nachrichten und höchstens 400000 Zeichen, aber immer mindestens eine. `beforeId` ist die älteste gelieferte Nachricht und liest die Seite davor. Eine Anfrage ohne `beforeId` öffnet die Unterhaltung auf der Verbindung (siehe [Push](#push-bei-neuen-nachrichten)).
 - **`conversation_send`:** `clientMessageId` ist eine UUID; eine Wiederholung liefert die gespeicherte Nachricht und erzeugt keine zweite. `text` hat höchstens 16000 Zeichen, sonst `too_long`; ein leerer Text ist `invalid`.
 - **`conversation_create`:** `direct` braucht genau einen anderen Teilnehmer und liefert die vorhandene Unterhaltung des Paares, wenn es sie schon gibt. `group` braucht einen Namen (1 bis 80 Zeichen) und 1 bis 49 andere Teilnehmer. Die eigene ID, unbekannte und deaktivierte Konten ergeben `invalid`.
@@ -1019,6 +1020,43 @@ Ein Agent kann den Mitgliedern 1 bis 3 Fragen mit je 2 bis 4 Antworten stellen. 
 ### Antwort stoppen
 
 `conversation_stop` mit `{ conversationId, agentId }` stoppt die laufende Antwort eines Agents in einer Unterhaltung des Kontos, wie „Stopp“ im Web; andere Agents und Unterhaltungen antworten weiter. Die Antwort **`conversation_stopped`** trägt `{ conversationId, agentId, isStopped }`: `isStopped` ist `false`, wenn der Agent nicht antwortete; ein zweiter Aufruf stoppt nichts weiter. Ein Nichtmitglied und eine fehlende Unterhaltung ergeben `conversation_error` `not_found`. Die gestoppte Antwort endet mit `answer_end` `state: "stopped"` und einem Hinweis `agent_stopped`.
+
+### Erwähnungsverzeichnis (`conversations.mentions.v1`)
+
+Pages nennt `conversations.mentions.v1` zusammen mit `conversations.v1`. Die Anfrage **`conversation_mentions`** mit `{ conversationId }` liefert **`conversation_mention_directory`** mit dem Verzeichnis, das die Chat-Seite für die Auswahl nach `@` bekommt, nach den Rechten des angemeldeten Kontos gefiltert wie im Web:
+
+```json
+{
+  "conversationId": "…",
+  "selfId": "…",
+  "collective": { "names": ["alle", "all", "team"], "agentCount": 2 },
+  "aliases": [
+    {
+      "name": "a-team",
+      "kind": "group",
+      "memberIds": ["…"],
+      "agentCount": 1
+    }
+  ],
+  "members": [
+    {
+      "id": "…",
+      "name": "All Might",
+      "username": "all-might",
+      "kind": "agent",
+      "role": "…",
+      "color": null,
+      "isInConversation": true
+    }
+  ]
+}
+```
+
+- **`collective`** sind die reservierten Schreibweisen für alle verfügbaren Agents der Unterhaltung; das Web zeigt sie als eine Zeile `@alle` oben in der Liste, wählbar nur mit `agentCount` über 0.
+- **`aliases`** sind die sichtbaren Gruppen (`group`) und Abteilungen (`department`) mit `agentCount`, der Zahl der Agents der Unterhaltung, die sie erreichen; wählbar nur über 0.
+- **`members`** sind alle aktiven Konten, die das Konto nennen darf, das eigene (`selfId`) eingeschlossen. `isInConversation: false` heißt „Nicht in dieser Gruppe“: Das Konto kann hier nicht antworten und ist nicht wählbar. `role` ist leer für Personen und Agents ohne Stellenbezeichnung. Eingefügt wird `@username`.
+
+Ein Nichtmitglied und eine fehlende Unterhaltung ergeben `conversation_error` `not_found`. Fehlt die Capability, nutzt die App weiter `conversation_participants` und die Mitglieder der Unterhaltung.
 
 ### Live-Antworten in der App
 

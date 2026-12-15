@@ -9,6 +9,10 @@ import type {
   LiveAnswerSyncComplete,
 } from "./ConversationLiveAnswer";
 import type {
+  ConversationMentionAlias,
+  ConversationMentionMember,
+} from "./ConversationMention";
+import type {
   ConversationContacts,
   ConversationErrorCode,
   ConversationHistoryPage,
@@ -134,6 +138,10 @@ export const picaMobileConversationRequestSchema = z.discriminatedUnion(
       payload: z.object({}),
     }),
     z.object({
+      type: z.literal("conversation_mentions"),
+      payload: z.object({ conversationId: conversationIdSchema }),
+    }),
+    z.object({
       type: z.literal("voice_start"),
       payload: z.object({
         id: voiceUploadIdSchema,
@@ -231,6 +239,49 @@ export interface PicaMobileConversationStoppedPayload {
   readonly isStopped: boolean;
 }
 
+/** The fields of an account of the web mention directory; the image URL of the web stays there. */
+type MentionMemberFields = Omit<ConversationMentionMember, "avatarImageUrl">;
+
+/**
+ * An account of the mention directory of `conversations.mentions.v1`, with
+ * the fields of the directory of the web chat page.
+ */
+export interface PicaMobileMentionMember extends MentionMemberFields {
+  /**
+   * Whether the account is a member of the conversation; an account outside
+   * it is listed under "Nicht in dieser Gruppe", cannot answer there and
+   * cannot be chosen.
+   */
+  readonly isInConversation: boolean;
+}
+
+/** A visible group or department alias with the agents of the conversation it reaches. */
+export interface PicaMobileMentionAlias extends ConversationMentionAlias {
+  /** The agents of the conversation the alias reaches; it can be chosen only above zero. */
+  readonly agentCount: number;
+}
+
+/**
+ * The answer to `conversation_mentions`: the mention directory of the
+ * signed-in account for one conversation, filtered by its rights as for the
+ * web chat page.
+ * @remarks
+ * `members` holds every active account the account may name, the own one
+ * (`selfId`) included, as the web directory does. `collective` names the
+ * reserved spellings that reach every agent of the conversation.
+ */
+export interface PicaMobileConversationMentionsPayload {
+  readonly conversationId: string;
+  readonly selfId: string;
+  readonly collective: {
+    /** `alle`, `all` and `team`; the web picker shows them as one row `@alle`. */
+    readonly names: readonly string[];
+    readonly agentCount: number;
+  };
+  readonly aliases: readonly PicaMobileMentionAlias[];
+  readonly members: readonly PicaMobileMentionMember[];
+}
+
 /** An agent that starts (`isTyping: true`) or ends an answer in a conversation. */
 export interface PicaMobileConversationTyping {
   readonly conversationId: string;
@@ -306,6 +357,10 @@ export type PicaMobileConversationAnswer =
   | {
       readonly type: "conversation_stopped";
       readonly payload: PicaMobileConversationStoppedPayload;
+    }
+  | {
+      readonly type: "conversation_mention_directory";
+      readonly payload: PicaMobileConversationMentionsPayload;
     }
   | {
       readonly type: "conversation_error";

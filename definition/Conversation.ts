@@ -161,6 +161,13 @@ export interface ConversationParticipant {
    * for the agents of a group that have a session in it.
    */
   readonly sessionState?: AgentChatSessionState;
+  /**
+   * The username `@username` names; missing for an account that no longer
+   * exists.
+   */
+  readonly username?: string;
+  /** The job title of an agent; missing for a person and an agent without one. */
+  readonly role?: string;
 }
 
 /** A person or agent a new conversation can include. */

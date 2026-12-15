@@ -99,6 +99,7 @@ function openedConversation(
     case "conversation_question_answer":
     case "conversation_stop":
     case "conversation_stream_start":
+    case "conversation_mentions":
       return undefined;
   }
 }
