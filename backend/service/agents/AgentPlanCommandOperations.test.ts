@@ -23,6 +23,9 @@ import type { AgentPlanService } from "./AgentPlanService";
 import type { AgentPlanTemplateService } from "./AgentPlanTemplateService";
 
 const lockCommands = vi.hoisted(() => ({ write: vi.fn(async () => "locks") }));
+const forcedCommands = vi.hoisted(() => ({
+  write: vi.fn(async () => "forced"),
+}));
 const templateCommands = vi.hoisted(() => ({
   write: vi.fn(async () => "templates"),
 }));
@@ -33,6 +36,11 @@ vi.mock("@/backend/database/repositories/agent/AgentPlanRepository", () => ({
 vi.mock("./AgentPlanWorkspaceLockCommands", () => ({
   AgentPlanWorkspaceLockCommands: class {
     public write = lockCommands.write;
+  },
+}));
+vi.mock("./AgentPlanForcedReleaseCommands", () => ({
+  AgentPlanForcedReleaseCommands: class {
+    public write = forcedCommands.write;
   },
 }));
 vi.mock("./AgentPlanTemplateCommands", () => ({
@@ -251,6 +259,20 @@ beforeEach(() => {
 });
 
 describe("write", () => {
+  it("hands the forced release on", async () => {
+    const subject = fixture();
+    expect(
+      await subject.operations.write(
+        "user",
+        "plans.workspace_locks.force_release",
+        { planId: "plan" },
+      ),
+    ).toBe("forced");
+    expect(forcedCommands.write).toHaveBeenCalledWith("user", {
+      planId: "plan",
+    });
+  });
+
   it("hands the workspace lock release and template commands on", async () => {
     const subject = fixture();
     expect(

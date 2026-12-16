@@ -310,3 +310,117 @@ describe("release", () => {
     );
   });
 });
+
+describe("release blockers", () => {
+  const ended = run("r", "failed");
+
+  it.each([
+    [null, undefined],
+    [
+      "step",
+      { stepId: "step", kind: "local_session", reason: "worker_unit_active" },
+    ],
+  ])("names the node of a lease for step %s", async (stepId, blocker) => {
+    const { locks, repository } = setup();
+    repository.leases.mockResolvedValue([{ instanceId: "l", stepId }]);
+    vi.mocked(hasNoLeaseWriter).mockResolvedValue(false);
+    await expect(locks.release(ended)).rejects.toMatchObject({
+      code: "cleanup_unconfirmed",
+      cleanupFailure: blocker,
+    });
+  });
+
+  it.each([
+    ["session-owner", "session-node", "local_session"],
+    ["script-owner", "script-node", "local_script"],
+  ])("names the node of the owner %s", async (instanceId, stepId, kind) => {
+    const { locks, repository } = setup();
+    repository.owners.mockResolvedValue([{ instanceId }]);
+    const held = double({
+      id: "r",
+      status: "failed",
+      steps: [
+        { id: "session-node", session: { instanceId: "session-owner" } },
+        { id: "script-node", script: { instanceId: "script-owner" } },
+      ],
+    });
+    await expect(locks.release(held)).rejects.toMatchObject({
+      cleanupFailure: { stepId, kind, reason: "worker_unit_active" },
+    });
+  });
+});
+
+describe("release with runner closeout", () => {
+  const open = double({
+    id: "r",
+    status: "failed",
+    steps: [],
+    runnerJobs: [{ closeout: "pending" }],
+  });
+  const loopOpen = double({
+    id: "r",
+    status: "failed",
+    steps: [],
+    loops: [{ cleanup: "pending", sessions: [], iterations: [] }],
+  });
+
+  function withRunner(reconcileCloseout: () => Promise<never>): {
+    readonly locks: AgentPlanWorkspaceLocks;
+    readonly release: Mock;
+  } {
+    const { repository, resources, engine } = setup();
+    const locks = new AgentPlanWorkspaceLocks({
+      repository: repository as never,
+      resources: resources as never,
+      engine: engine as never,
+      runnerCloseout: { reconcileCloseout },
+    });
+    return { locks, release: repository.release };
+  }
+
+  it.each([
+    ["claim", open],
+    ["loop", loopOpen],
+  ])("releases with the reconciled facts of an open %s", async (name, held) => {
+    const reconciled = double({ id: "r", status: "failed", steps: [] });
+    const reconcile = vi.fn(async () => reconciled);
+    const { locks, release } = withRunner(reconcile);
+    await locks.release(held);
+    expect(reconcile).toHaveBeenCalledWith(held);
+    expect(release.mock.calls[0]?.[0]).toBe(reconciled);
+  });
+
+  it("keeps the stored run when the facts are unavailable or settled", async () => {
+    const reconcile = vi.fn(async (): Promise<never> => {
+      throw new Error("journal");
+    });
+    const { locks, release } = withRunner(reconcile);
+    await locks.release(open);
+    expect(release.mock.calls[0]?.[0]).toBe(open);
+    expect(logCaughtError).toHaveBeenCalled();
+    await locks.release(run("r", "failed"));
+    expect(reconcile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("views with forced release", () => {
+  it.each([
+    ["failed", true],
+    ["running", false],
+  ])("offers it for a %s holder: %s", async (status, expected) => {
+    const { locks } = setup([
+      {
+        run: run("r", status),
+        resource: "x",
+        acquiredAt: "2026-01-09T00:00:00Z",
+      },
+    ]);
+    const [view] = await locks.views(
+      "plan",
+      [],
+      async () => true,
+      async () => true,
+    );
+    expect(view?.canForceRelease).toBe(expected);
+  });
+});

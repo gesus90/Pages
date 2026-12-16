@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { AgentError } from "@/backend/error/AgentErrors";
 import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
 import { AgentOperationError } from "@/backend/error/AgentOperationError";
+import { AgentPlanForcedReleaseError } from "@/backend/error/AgentPlanForcedReleaseError";
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 import { AgentPlanValidationError } from "@/backend/error/AgentPlanValidationError";
 
@@ -116,5 +117,21 @@ describe("translatePlanError", () => {
         new AgentPlanRecoveryError("zzz" as AgentPlanRecoveryErrorCode),
       ).code,
     ).toBe("INVALID_REQUEST");
+  });
+});
+
+describe("translatePlanError forced release", () => {
+  it.each([
+    ["preview_changed", "CONFLICT"],
+    ["lease_open", "INVALID_REQUEST"],
+  ] as const)("names the forced release refusal %s", (refusal, code) => {
+    const result = translated(
+      new AgentPlanForcedReleaseError({ code: refusal }),
+    );
+    expect(result.code).toBe(code);
+    expect(result.details).toEqual({
+      reason: "plan_forced_release_refused",
+      refusal: { code: refusal },
+    });
   });
 });

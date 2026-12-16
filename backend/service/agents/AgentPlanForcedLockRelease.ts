@@ -73,6 +73,8 @@ export interface ForcedReleaseExecution {
 interface ForcedReleaseState {
   readonly run: AgentPlanRun;
   readonly holdings: readonly HeldPlanResource[];
+  /** The reservation the run has held the longest. */
+  readonly oldest: HeldPlanResource;
   readonly stored: readonly ForcedReleaseStoredState[];
   readonly facts: readonly ForcedReleaseRunnerFact[];
   readonly evaluation: ForcedReleaseEvaluation;
@@ -102,8 +104,7 @@ export class AgentPlanForcedLockRelease {
     target: ForcedReleaseTarget,
   ): Promise<ForcedReleasePreview> {
     const state = await this.read(target);
-    const [first] = state.holdings;
-    const acquiredAt = first?.acquiredAt ?? new Date().toISOString();
+    const { acquiredAt } = state.oldest;
     return {
       planId: target.plan.id,
       planName: target.plan.name,
@@ -205,7 +206,8 @@ export class AgentPlanForcedLockRelease {
     if (!run || run.planId !== target.plan.id)
       throw new AgentError("plan_run_unavailable");
     const holdings = await repository.holdings(run.id);
-    if (holdings.length === 0)
+    const [oldest] = holdings;
+    if (!oldest)
       throw new AgentPlanForcedReleaseError({ code: "no_reservation" });
     const [isEngineActive, obstacles, facts, localWriter] = await Promise.all([
       engine.isActive(run.id),
@@ -228,6 +230,7 @@ export class AgentPlanForcedLockRelease {
     return {
       run,
       holdings,
+      oldest,
       stored,
       facts,
       evaluation: evaluateForcedRelease(input),

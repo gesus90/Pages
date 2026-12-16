@@ -291,6 +291,21 @@ describe("delegation", () => {
   });
 });
 
+describe("reconcileCloseout", () => {
+  it("returns the stored run, or the given one when none is stored", async () => {
+    const { remote, d } = fixtureOf();
+    const open = stubOf({ id: "run", runnerJobs: [] });
+    vi.mocked(recoverRunnerRunInBatch).mockResolvedValue(open);
+    const stored = { id: "run", runnerJobs: [], status: "failed" };
+    vi.mocked(d.runs.find).mockResolvedValueOnce(undefined);
+    vi.mocked(d.runs.find).mockResolvedValueOnce(stored);
+    expect(await remote.reconcileCloseout(open)).toBe(stored);
+    vi.mocked(d.runs.find).mockResolvedValue(undefined);
+    expect(await remote.reconcileCloseout(open)).toBe(open);
+    expect(recoverRunnerRunInBatch).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("prepare", () => {
   const plan = stubOf({ revision: 3, projectId: "project" });
 

@@ -11,6 +11,8 @@ import {
 
 import { hasNoSessionProcesses } from "./AgentPlanRecovery";
 import {
+  checkPlanWriters,
+  findLiveLocalWriter,
   hasEndedWriter,
   hasNoLeaseWriter,
   hasNoPlanWriters,
@@ -185,5 +187,87 @@ describe("hasNoPlanWriters", () => {
         steps: [remoteTarget, anonymous],
       } as unknown as never),
     ).toBe(true);
+  });
+});
+
+describe("checkPlanWriters closeout blockers", () => {
+  it("confirms loops whose sessions were proven ended and names a resource", async () => {
+    vi.mocked(hasNoSessionProcesses).mockResolvedValue(false);
+    const loop = {
+      id: "loop",
+      cleanup: "pending",
+      sessions: [{ instanceId: "a", state: "open", closeout: "pending" }],
+      iterations: [{ nodes: [] }],
+    };
+    const run = { steps: [], loops: [loop] } as unknown as AgentPlanRun;
+    expect(await checkPlanWriters(run)).toEqual({
+      hasEnded: false,
+      blocker: {
+        stepId: "loop",
+        kind: "loop",
+        reason: "closeout_unconfirmed",
+      },
+    });
+    expect(await checkPlanWriters(run, new Set(["a"]))).toEqual({
+      hasEnded: false,
+    });
+  });
+});
+
+describe("checkPlanWriters runner claims", () => {
+  it("names the first claim without a confirmed closeout", async () => {
+    vi.mocked(hasNoSessionProcesses).mockResolvedValue(false);
+    const run = {
+      steps: [],
+      runnerJobs: [
+        { stepId: "done", closeout: "confirmed" },
+        { stepId: "open", closeout: "pending" },
+      ],
+    } as unknown as AgentPlanRun;
+    expect(await checkPlanWriters(run)).toEqual({
+      hasEnded: false,
+      blocker: {
+        stepId: "open",
+        kind: "remote_attempt",
+        reason: "closeout_unconfirmed",
+      },
+    });
+  });
+});
+
+describe("findLiveLocalWriter", () => {
+  const step = (id: string): object => ({
+    id,
+    status: "failed",
+    script: { instanceId: id, namespace, closeout: "failed" },
+  });
+
+  it("finds none when every local writer ended", async () => {
+    const remote = {
+      id: "remote",
+      status: "failed",
+      execution: { target: { kind: "remote" } },
+      remote: { closeout: "confirmed" },
+    };
+    const unconfirmed = {
+      id: "claimed",
+      status: "failed",
+      session: { runnerOwned: true, closeout: "failed", namespace },
+    };
+    const run = {
+      steps: [remote, unconfirmed, step("a")],
+    } as unknown as AgentPlanRun;
+    expect(await findLiveLocalWriter(run)).toBeNull();
+    expect(previousBootNamespaceState).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the first local step whose processes remain", async () => {
+    vi.mocked(hasEndedOwnedNamespace).mockResolvedValue(false);
+    const run = { steps: [step("a"), step("b")] } as unknown as AgentPlanRun;
+    expect(await findLiveLocalWriter(run)).toEqual({
+      stepId: "a",
+      kind: "local_script",
+      reason: "processes_remaining",
+    });
   });
 });

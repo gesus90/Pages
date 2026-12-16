@@ -3,11 +3,21 @@ import { expect, it, vi } from "vitest";
 import { emptyAgentPlan } from "@/definition/AgentPlan";
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 
-import { releasePlanWorkspaceLocks } from "./AgentPlanLockRelease";
+import {
+  forceReleasePlanWorkspaceLocks,
+  previewForcedWorkspaceRelease,
+  releasePlanWorkspaceLocks,
+} from "./AgentPlanLockRelease";
+import { AgentPlanLockReleases } from "./AgentPlanLockReleases";
 import { AgentPlanWorkspaceLocks } from "./AgentPlanWorkspaceLocks";
 
 import type { AgentPlanRun, AgentPlanView } from "@/definition/AgentPlan";
 import type { DatabaseTransaction } from "@/backend/database/Database";
+
+/** Passes a partial test double where the unit expects a complete collaborator. */
+function double(value: unknown): never {
+  return value as never;
+}
 
 const run: AgentPlanRun = {
   id: "older-run",
@@ -173,4 +183,141 @@ it("releases without a plan binding and without a journal", async () => {
   const { plans, release } = fixture();
   await releasePlanWorkspaceLocks(plans, "current-owner", run.id);
   expect(release).toHaveBeenCalledWith(run, "user_requested", undefined);
+});
+
+const administrator: AgentPlanView = {
+  ...emptyAgentPlan(),
+  id: "plan",
+  ownerId: "current-owner",
+  projectId: "project",
+  revision: 1,
+  canEdit: true,
+  projectName: "Fixture",
+  github: null,
+  rights: {
+    canRead: true,
+    canEdit: true,
+    canRun: true,
+    canManageTeams: true,
+    canChangeOwner: true,
+    canDelete: true,
+    isAdministrator: true,
+    isAdminAccess: false,
+  },
+};
+
+type ForcedServices = Parameters<typeof previewForcedWorkspaceRelease>[0];
+type ForcedRelease = NonNullable<ForcedServices["forcedLockRelease"]>;
+
+function forcedFixture(plan: AgentPlanView = administrator): {
+  readonly services: ForcedServices;
+  readonly preview: ReturnType<typeof vi.fn<ForcedRelease["preview"]>>;
+  readonly release: ReturnType<typeof vi.fn<ForcedRelease["release"]>>;
+  readonly require: ReturnType<typeof vi.fn<() => Promise<AgentPlanView>>>;
+} {
+  const require = vi.fn<() => Promise<AgentPlanView>>(async () => plan);
+  const preview = vi.fn<ForcedRelease["preview"]>(async () =>
+    double({ runId: run.id }),
+  );
+  const release = vi.fn<ForcedRelease["release"]>(async (execution) => {
+    await execution.verifyActor();
+    return ["ws"];
+  });
+  return {
+    preview,
+    release,
+    require,
+    services: {
+      runs: { find: async () => run },
+      access: { require },
+      forcedLockRelease: { preview, release },
+    },
+  };
+}
+
+const OPTIONS = {
+  source: "ui",
+  reason: "stale",
+  previewDigest: "digest",
+  isUnverifiedEndConfirmed: true,
+} as const;
+
+it("reads the preview of a forced release for an administrator", async () => {
+  const { services, preview } = forcedFixture();
+  await previewForcedWorkspaceRelease(services, "admin", run.id);
+  expect(preview).toHaveBeenCalledWith({
+    actorId: "admin",
+    plan: administrator,
+    runId: run.id,
+  });
+});
+
+it("forwards a confirmed forced release and rechecks the rights", async () => {
+  const { services, release, require } = forcedFixture();
+  expect(
+    await forceReleasePlanWorkspaceLocks(services, "admin", run.id, {
+      ...OPTIONS,
+      planId: "plan",
+    }),
+  ).toEqual(["ws"]);
+  expect(release.mock.calls[0]?.[0]).toMatchObject(OPTIONS);
+  expect(require).toHaveBeenCalledTimes(2);
+});
+
+it("stops when the administrator right was withdrawn meanwhile", async () => {
+  const { services, require } = forcedFixture();
+  require.mockResolvedValueOnce(administrator).mockResolvedValue({
+    ...administrator,
+    rights: undefined,
+  });
+  await expect(
+    forceReleasePlanWorkspaceLocks(services, "admin", run.id, OPTIONS),
+  ).rejects.toMatchObject({ code: "plan_access_denied" });
+});
+
+it("refuses a forced release without the administrator right", async () => {
+  const { services, preview, release } = forcedFixture({
+    ...administrator,
+    rights: undefined,
+  });
+  await expect(
+    previewForcedWorkspaceRelease(services, "owner", run.id),
+  ).rejects.toMatchObject({ code: "plan_access_denied" });
+  await expect(
+    forceReleasePlanWorkspaceLocks(services, "owner", run.id, OPTIONS),
+  ).rejects.toMatchObject({ code: "plan_access_denied" });
+  expect(preview).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+});
+
+it("refuses an unknown run, another plan and a missing service", async () => {
+  const { services } = forcedFixture();
+  const unknown = { ...services, runs: { find: async () => null } };
+  const without = { runs: services.runs, access: services.access };
+  for (const attempt of [
+    previewForcedWorkspaceRelease(unknown, "admin", run.id),
+    previewForcedWorkspaceRelease(services, "admin", run.id, "other"),
+    previewForcedWorkspaceRelease(without, "admin", run.id),
+    forceReleasePlanWorkspaceLocks(without, "admin", run.id, OPTIONS),
+  ])
+    await expect(attempt).rejects.toMatchObject({
+      code: "plan_run_unavailable",
+    });
+});
+
+it("offers every release through the plan service", async () => {
+  const { services, preview, release } = forcedFixture();
+  const locks = { release: vi.fn(async () => {}) };
+  const releases = new AgentPlanLockReleases(
+    double({
+      ...services,
+      workspaceLocks: locks,
+    }),
+  );
+  await releases.releaseWorkspaceLocks("current-owner", run.id);
+  await releases.previewForcedWorkspaceRelease("admin", run.id, "plan");
+  await releases.forceReleaseWorkspaceLocks("admin", run.id, OPTIONS);
+  expect(locks.release).toHaveBeenCalledTimes(1);
+  expect(preview).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
 });
