@@ -261,9 +261,10 @@ export class PicaMobileConversationsHandler {
    */
   private requestStream(session: PicaMobileSessionIdentity): void {
     this.isRequested = true;
-    if (this.isStreaming) return;
+    const { answers } = this.options;
+    if (this.isStreaming || answers === undefined) return;
     this.isStreaming = true;
-    this.writeSnapshots(session);
+    this.writeSnapshots(answers, session);
   }
 
   private notePresence(
@@ -326,10 +327,11 @@ export class PicaMobileConversationsHandler {
    */
   private sendSnapshots(): void {
     const session = this.host.session();
-    if (this.options.answers === undefined || session === null) return;
+    const { answers } = this.options;
+    if (answers === undefined || session === null) return;
     this.host.enqueue(() => {
       if (this.isStopped || !this.host.isOpen()) return Promise.resolve();
-      if (this.writeSnapshots(session))
+      if (this.writeSnapshots(answers, session))
         this.sendFrame(
           encodePicaMobileConversation(null, {
             type: "conversation_event",
@@ -341,9 +343,10 @@ export class PicaMobileConversationsHandler {
   }
 
   /** Writes a snapshot of every answer the account may read; tells whether all went out. */
-  private writeSnapshots(session: PicaMobileSessionIdentity): boolean {
-    const { answers } = this.options;
-    if (answers === undefined) return false;
+  private writeSnapshots(
+    answers: Pick<ConversationAnswerStream, "snapshots">,
+    session: PicaMobileSessionIdentity,
+  ): boolean {
     for (const snapshot of answers.snapshots(session.userId)) {
       const shown = this.isOnRequest() ? mobileSnapshot(snapshot) : snapshot;
       this.sequence.admit({ type: "answer_snapshot", data: shown });

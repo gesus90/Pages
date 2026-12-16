@@ -48,7 +48,11 @@ function asyncMock(implementation: () => unknown): AsyncMock {
 let listening: ((event: ConversationEvent) => void) | null = null;
 
 function setup(
-  options: { withProvider?: boolean; withAnswers?: boolean } = {},
+  options: {
+    withProvider?: boolean;
+    withAnswers?: boolean;
+    streamMode?: "automatic" | "on_request";
+  } = {},
 ): Setup {
   const host = {
     session: vi.fn(() => session),
@@ -68,7 +72,7 @@ function setup(
     })),
     beginVoice: asyncMock(() => undefined),
     openVoice: vi.fn(),
-    describe: asyncMock(() => ({ type: "message_added", data: {} })),
+    describe: asyncMock(() => ({ type: "message", data: {} })),
     follow: vi.fn((next: (event: ConversationEvent) => void) => {
       listening = next;
       return vi.fn();
@@ -84,6 +88,7 @@ function setup(
     {
       connectionId: "connection",
       presence,
+      ...(options.streamMode ? { streamMode: options.streamMode } : {}),
       ...(options.withAnswers === true
         ? { answers: stub<{ snapshots: () => [] }>(answers) }
         : {}),
@@ -330,7 +335,7 @@ describe("PicaMobileConversationsHandler events", () => {
     expect(held.sent()[0]).toMatchObject({
       requestId: null,
       type: "conversation_event",
-      payload: { type: "message_added", data: {} },
+      payload: { type: "message", data: {} },
     });
   });
 
@@ -402,7 +407,7 @@ describe("PicaMobileConversationsHandler event delivery", () => {
     const held = setup();
     held.provider.describe.mockImplementation(async (): Promise<unknown> => {
       held.host.isOpen.mockReturnValue(false);
-      return { type: "message_added", data: {} };
+      return { type: "message", data: {} };
     });
     held.handler.start();
     held.listener()(event());
@@ -424,7 +429,7 @@ describe("PicaMobileConversationsHandler event delivery", () => {
   it("does not send an event frame beyond the frame limit", async () => {
     const held = setup();
     held.provider.describe.mockResolvedValue({
-      type: "message_added",
+      type: "message",
       data: { text: "x".repeat(PICA_MOBILE_MAXIMUM_CHAT_FRAME_LENGTH) },
     });
     held.handler.start();
@@ -504,5 +509,161 @@ describe("PicaMobileConversationsHandler snapshots", () => {
     stopped.handler.stop();
     await runQueued(stopped);
     expect(stopped.answers.snapshots).not.toHaveBeenCalled();
+  });
+});
+
+describe("PicaMobileConversationsHandler requested streaming", () => {
+  const snapshot = {
+    answerId: "answer",
+    seq: 3,
+    text: "hello",
+    thought: { text: "private" },
+    tools: [{ callId: "c", name: "tool", status: "running", input: "secret" }],
+    end: null,
+  };
+
+  function app(): Setup {
+    const held = setup({ withAnswers: true, streamMode: "on_request" });
+    held.answers.snapshots.mockReturnValue([snapshot]);
+    held.provider.answer.mockResolvedValue({
+      kind: "answer",
+      answer: {
+        type: "conversation_event",
+        payload: { type: "answer_sync_complete", data: {} },
+      },
+    });
+    held.handler.start();
+    return held;
+  }
+
+  it("rejects the request without live answers", async () => {
+    const held = setup();
+
+    await held.handler.handle(message("conversation_stream_start"));
+
+    expect(held.host.reject).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "unknown_type" }),
+    );
+    expect(held.provider.answer).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing of live answers before the app asks", () => {
+    const held = app();
+
+    held.listener()(event({ kind: "answer" }));
+    held.listener()(event({ kind: "question" }));
+
+    expect(held.host.enqueue).not.toHaveBeenCalled();
+    expect(held.host.send).not.toHaveBeenCalled();
+  });
+
+  it("sends the snapshots once, without thoughts or tool input", async () => {
+    const held = app();
+
+    await held.handler.handle(message("conversation_stream_start"));
+    await held.handler.handle(message("conversation_stream_start"));
+
+    expect(held.sent().map((frame) => frame.payload.type)).toEqual([
+      "answer_snapshot",
+      "answer_sync_complete",
+      "answer_sync_complete",
+    ]);
+    const frame = JSON.stringify(held.sent()[0]);
+    expect(frame).not.toContain("private");
+    expect(frame).not.toContain("secret");
+    expect(held.presence.set).not.toHaveBeenCalled();
+  });
+
+  it("starts no stream when the provider refuses the request", async () => {
+    const held = app();
+    held.provider.answer.mockResolvedValue({
+      kind: "answer",
+      answer: { type: "conversation_error", payload: {} },
+    });
+
+    await held.handler.handle(message("conversation_stream_start"));
+    held.listener()(event({ kind: "answer" }));
+
+    expect(held.answers.snapshots).not.toHaveBeenCalled();
+    expect(held.host.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("drops thoughts and parts a snapshot delivered", async () => {
+    const held = app();
+    await held.handler.handle(message("conversation_stream_start"));
+    held.host.send.mockClear();
+    const parts = [
+      { type: "answer_thought", data: { answerId: "answer", seq: 4 } },
+      { type: "answer_text", data: { answerId: "answer", seq: 3 } },
+      { type: "answer_text", data: { answerId: "answer", seq: 4 } },
+    ];
+    for (const [index, payload] of parts.entries()) {
+      held.provider.describe.mockResolvedValueOnce(payload);
+      held.listener()(event({ kind: "answer" }));
+      await runQueued(held, index);
+    }
+
+    expect(held.sent().map((frame) => frame.payload.data)).toEqual([
+      { answerId: "answer", seq: 4 },
+    ]);
+  });
+
+  it("follows a typing change with the state of the conversation", async () => {
+    const held = app();
+    await held.handler.handle(message("conversation_stream_start"));
+
+    held.listener()(event({ kind: "typing", conversationId: "c1" }));
+    held.listener()(event({ kind: "question" }));
+    await runQueued(held, 1);
+
+    expect(held.host.enqueue).toHaveBeenCalledTimes(3);
+    expect(held.provider.describe).toHaveBeenCalledWith(session, {
+      kind: "conversation",
+      conversationId: "c1",
+      recipientIds: ["user"],
+    });
+  });
+});
+
+describe("PicaMobileConversationsHandler long history", () => {
+  const huge = "x".repeat(PICA_MOBILE_MAXIMUM_CHAT_FRAME_LENGTH);
+
+  async function read(extra: Record<string, unknown>): Promise<Setup> {
+    const held = setup();
+    held.provider.answer.mockResolvedValue({
+      kind: "answer",
+      answer: {
+        type: "conversation_messages",
+        payload: { messages: [{ id: "m", ...extra }] },
+      },
+    });
+    await held.handler.handle(
+      message("conversation_history", { conversationId: "c" }),
+    );
+    return held;
+  }
+
+  it("drops the tool calls first and the details after them", async () => {
+    const tools = await read({
+      agentAnswer: { durationMs: 1, tools: [{ name: huge }] },
+    });
+    const details = await read({
+      agentAnswer: { durationMs: 1, tools: [] },
+      question: { text: huge },
+    });
+
+    expect(tools.sent()[0]?.payload.messages).toEqual([
+      { id: "m", agentAnswer: { durationMs: 1, tools: [] } },
+    ]);
+    expect(details.sent()[0]?.payload.messages).toEqual([{ id: "m" }]);
+  });
+
+  it("refuses a page that stays too long", async () => {
+    const held = await read({ text: huge });
+
+    expect(held.host.send).not.toHaveBeenCalled();
+    expect(held.host.reject).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "server_unavailable" }),
+    );
   });
 });

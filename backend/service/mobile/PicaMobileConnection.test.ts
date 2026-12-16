@@ -18,6 +18,7 @@ interface HandlerDouble {
   handle: ReturnType<typeof vi.fn>;
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
+  handleEdit: ReturnType<typeof vi.fn>;
 }
 
 /** The handlers the connection creates, recorded by name. */
@@ -29,6 +30,7 @@ const world = vi.hoisted(() => {
     makeHandler: (name: string) =>
       class {
         public readonly handle = vi.fn(async () => undefined);
+        public readonly handleEdit = vi.fn(async () => undefined);
         public readonly start = vi.fn();
         public readonly stop = vi.fn();
         public readonly provider: unknown;
@@ -133,6 +135,12 @@ function harness(
 
   return { connection, channel, authenticate, isSessionActive };
 }
+
+const rejection = {
+  code: "invalid_message",
+  message: "m",
+  requestId: null,
+} as const;
 
 function message(
   type: string,
@@ -494,6 +502,7 @@ describe("PicaMobileConnection dispatch", () => {
     ],
     ["plans_sync", { since: null }, "plans"],
     ["plan_get", { planId: "p" }, "plans"],
+    ["plan_edit_get", { planId: "p" }, "plans"],
     [
       "plan_run_control",
       { planId: "p", runId: "r", action: "stop", expectedRevision: 1 },
@@ -503,11 +512,12 @@ describe("PicaMobileConnection dispatch", () => {
 
   it.each(routes)("hands %s to its handler", async (type, payload, name) => {
     const subject = await authenticated();
+    const method = type === "plan_edit_get" ? "handleEdit" : "handle";
 
     subject.connection.receiveText(message(type, payload));
     await flush();
 
-    expect(handler(name).handle).toHaveBeenCalledWith(
+    expect(handler(name)[method]).toHaveBeenCalledWith(
       expect.objectContaining({ type, requestId: "r1" }),
     );
   });
@@ -515,14 +525,14 @@ describe("PicaMobileConnection dispatch", () => {
   it("creates the handlers with their collaborators", () => {
     const presence = { set: vi.fn() };
     const answers = { snapshots: vi.fn() };
+    const shared = { presence, answers, streamMode: "on_request" } as const;
 
-    harness({ handshakeOrigin: "http://pages", presence, answers });
+    harness({ handshakeOrigin: "http://pages", ...shared });
 
     expect(handler("chat").extra).toBe("http://pages");
     expect(handler("conversations").extra).toEqual({
       connectionId: "c1",
-      presence,
-      answers,
+      ...shared,
     });
   });
 
@@ -551,12 +561,6 @@ describe("PicaMobileConnection host", () => {
   it("resets the count of rejections on acknowledge", async () => {
     const subject = await authenticated();
     const { host } = handler("plans");
-    const rejection = {
-      code: stub<"invalid_message">("invalid_message"),
-      message: "m",
-      requestId: null,
-    };
-
     for (let count = 0; count < 4; count += 1) host.reject(rejection);
     host.acknowledge();
     for (let count = 0; count < 4; count += 1) host.reject(rejection);
@@ -568,13 +572,7 @@ describe("PicaMobileConnection host", () => {
     const subject = await authenticated();
     const { host } = handler("plans");
 
-    for (let count = 0; count < 6; count += 1) {
-      host.reject({
-        code: stub<"invalid_message">("invalid_message"),
-        message: "m",
-        requestId: null,
-      });
-    }
+    for (let count = 0; count < 6; count += 1) host.reject(rejection);
 
     expect(subject.channel.close).toHaveBeenCalledWith(
       1008,

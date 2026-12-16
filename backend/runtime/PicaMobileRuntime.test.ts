@@ -130,6 +130,13 @@ vi.mock("@/backend/service/mobile/plans/PagesPicaMobilePlanControl", () => ({
     }
   },
 }));
+vi.mock("@/backend/service/mobile/plans/PagesPicaMobilePlanEdit", () => ({
+  PagesPicaMobilePlanEdit: class {
+    public constructor(resolver: unknown) {
+      mocks.record("edit", resolver);
+    }
+  },
+}));
 vi.mock("@/backend/service/mobile/plans/PicaMobilePlanRunObserver", () => ({
   PicaMobilePlanRunObserver: class {
     public constructor() {
@@ -360,6 +367,16 @@ describe("obtainPicaMobileGateway endpoints", () => {
     ).resolves.toEqual({
       authService: "auth",
       agentPlanOverviewService: "overview",
+      agentPlanService: "plan-service",
+      agentPlanCommands: "plan-commands",
+    });
+  });
+
+  it("gives the plan editing its services on demand", async () => {
+    obtainPicaMobileGateway(new StubRuntime(createConfig()));
+
+    await expect(resolveWith(firstConstructed("edit"), null)).resolves.toEqual({
+      authService: "auth",
       agentPlanService: "plan-service",
       agentPlanCommands: "plan-commands",
     });

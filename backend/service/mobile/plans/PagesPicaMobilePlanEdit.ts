@@ -58,7 +58,10 @@ export interface PicaMobilePlanEditServices {
     AgentPlanService,
     "view" | "control" | "sources" | "save"
   >;
-  readonly agentPlanCommands: Pick<AgentPlanCommandOperations, "write">;
+  readonly agentPlanCommands: Pick<
+    AgentPlanCommandOperations,
+    "write" | "isRecorded"
+  >;
 }
 
 type ServicesResolver = () => Promise<PicaMobilePlanEditServices>;
@@ -643,7 +646,11 @@ async function startPlan(
     );
   }
 
-  if (plan.revision !== request.expectedRevision) {
+  // A repetition answers its first outcome, also after the plan changed.
+  if (
+    plan.revision !== request.expectedRevision &&
+    !(await services.agentPlanCommands.isRecorded(userId, request.operationId))
+  ) {
     return refuseWithPlan(context, plan.id, CONFLICT);
   }
 

@@ -470,6 +470,18 @@ describe("PicaMobileGateway upgrades", () => {
     });
   });
 
+  it("streams live answers to a connection only on request", async () => {
+    const answers = stub<PicaMobileGatewayOptions["answers"]>({});
+
+    await createGateway({ answers }).switchTo(4100, commit);
+    upgrade(0, {});
+
+    expect(connections()[0]?.options).toMatchObject({
+      answers,
+      streamMode: "on_request",
+    });
+  });
+
   it("leaves unknown handshake facts out", async () => {
     await createGateway().switchTo(4100, commit);
     upgrade(0, {});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toPlanFlow } from "./PicaMobilePlanFlow";
+import { toPlanFlow, toSavedPlanFlow } from "./PicaMobilePlanFlow";
 
 import type { AgentPlanActiveRun } from "@/backend/service/agents/AgentPlanActiveRuns";
 import type { AgentPlanStructureNode } from "@/backend/service/agents/AgentPlanRunStructure";
@@ -333,5 +333,65 @@ describe("toPlanFlow loop records", () => {
     expect(loop?.iterationCount).toBe(120);
     expect(loop?.iterations).toHaveLength(100);
     expect(loop?.iterations[0]?.number).toBe(21);
+  });
+});
+
+describe("toSavedPlanFlow", () => {
+  it("lists the nodes of a saved plan without any state", () => {
+    const stages = toSavedPlanFlow([
+      [node("start", { kind: "start", number: 1, isStep: false })],
+      [],
+      [
+        node("loop", {
+          kind: "loop",
+          number: 2,
+          name: "Repeat",
+          iteration: [[node("inner", { name: "Inner", isStep: false })], []],
+        }),
+        node("bare", { kind: "loop", isStep: false }),
+      ],
+    ]);
+
+    expect(stages).toEqual([
+      {
+        id: "stage-start",
+        nodes: [{ id: "start", kind: "start", number: 1, counted: false }],
+      },
+      {
+        id: "stage-loop",
+        nodes: [
+          {
+            id: "loop",
+            kind: "loop",
+            number: 2,
+            name: "Repeat",
+            counted: true,
+            loop: {
+              stages: [
+                {
+                  id: "stage-inner",
+                  nodes: [
+                    {
+                      id: "inner",
+                      kind: "agent",
+                      name: "Inner",
+                      counted: false,
+                    },
+                  ],
+                },
+              ],
+              iterationCount: 0,
+              iterations: [],
+            },
+          },
+          {
+            id: "bare",
+            kind: "loop",
+            counted: false,
+            loop: { stages: [], iterationCount: 0, iterations: [] },
+          },
+        ],
+      },
+    ]);
   });
 });

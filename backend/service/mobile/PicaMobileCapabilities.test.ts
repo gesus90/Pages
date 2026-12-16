@@ -61,6 +61,14 @@ describe("readPicaMobileCapabilities", () => {
     ]);
   });
 
+  it("adds plan editing when offered", async () => {
+    await expect(read({ plans: { edit: {} } })).resolves.toEqual([
+      "plans.v1",
+      "plans.flow.v1",
+      "plans.edit.v1",
+    ]);
+  });
+
   it("does not stream answers without conversations", async () => {
     await expect(read({ answers: {} })).resolves.toEqual([]);
   });

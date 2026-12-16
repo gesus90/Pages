@@ -132,6 +132,19 @@ export class AgentPlanCommandOperations {
     });
   }
 
+  /**
+   * Tells whether the account already ran a command under this identifier,
+   * so that `write` answers a repetition of it instead of acting again.
+   * @param userId - The account that sent the command.
+   * @param operationId - The identifier of the command.
+   */
+  public async isRecorded(
+    userId: string,
+    operationId: string,
+  ): Promise<boolean> {
+    return Boolean(await this.lookup(userId, operationId));
+  }
+
   private async lookup(
     userId: string,
     operationId: string,
