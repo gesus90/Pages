@@ -432,3 +432,70 @@ it("releases the settle marker even if its executor never ran", async () => {
     timings: { total: 5 },
   });
 });
+
+it("keeps the running answer on a report about another call or turn", async () => {
+  const { service, emit, sessions } = setup();
+  const request = new AbortController();
+  hangingTurn(sessions);
+  const running = service.transcribedTurn(
+    person,
+    transcribed({ signal: request.signal }),
+    emit,
+  );
+  await vi.waitFor(() => expect(sessions.startVoiceTurn).toHaveBeenCalled());
+
+  await service.stopAnswer(person, "agent-1", { callId: "other", turn: 1 });
+  await service.stopAnswer(person, "agent-1", { callId: "call-1", turn: 2 });
+  expect(sessions.stop).not.toHaveBeenCalled();
+
+  await service.stopAnswer(person, "agent-1", { callId: "call-1", turn: 1 });
+  await running;
+  expect(sessions.stop).toHaveBeenCalledOnce();
+});
+
+it("starts nothing for a turn that ended before its work began", async () => {
+  const { service, emit, sessions } = setup();
+
+  await service.transcribedTurn(
+    person,
+    transcribed({ signal: AbortSignal.abort() }),
+    emit,
+  );
+  const request = new AbortController();
+  const replaced = service.transcribedTurn(
+    person,
+    transcribed({ turn: 2 }),
+    emit,
+  );
+  const waiting = service.transcribedTurn(
+    person,
+    transcribed({ turn: 3, signal: request.signal }),
+    emit,
+  );
+  request.abort();
+  await Promise.all([replaced, waiting]);
+
+  expect(sessions.startVoiceTurn).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalled();
+});
+
+it("starts no agent turn when the caller left while the voice was read", async () => {
+  const { service, emit, sessions } = setup();
+  const request = new AbortController();
+  const voice = { voiceId: "v", speedTenths: 10 };
+  sessions.voiceOf
+    .mockResolvedValueOnce(voice)
+    .mockImplementationOnce(async () => {
+      request.abort();
+      return voice;
+    });
+
+  await service.transcribedTurn(
+    person,
+    transcribed({ signal: request.signal }),
+    emit,
+  );
+
+  expect(sessions.startVoiceTurn).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalled();
+});

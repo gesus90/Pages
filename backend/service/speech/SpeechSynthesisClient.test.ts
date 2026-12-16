@@ -418,3 +418,74 @@ describe("SpeechSynthesisClient.synthesizeStream edge cases", () => {
     expect(outcome).toEqual({ ok: true });
   });
 });
+
+describe("SpeechSynthesisClient rejections", () => {
+  const rejection = (body: string | null): Response =>
+    new Response(body, { status: 400 });
+  const refusal = (message: unknown): Response =>
+    rejection(JSON.stringify({ error: { message } }));
+
+  it.each([
+    { name: "no body", body: null },
+    { name: "a body that is not JSON", body: "<html>" },
+    { name: "an error without a message", body: '{"error":{}}' },
+  ])("fails on a refusal with $name", async ({ body }) => {
+    const outcome = await client(
+      rejection(body),
+      rejection(body),
+    ).client.synthesize(request());
+
+    expect(outcome).toEqual({ ok: false, code: "provider_failed" });
+  });
+
+  it("rethrows a cancel while a refusal is read", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("cancelled"));
+
+    await expect(
+      client(rejection("<html>")).client.synthesize(
+        request({ signal: controller.signal }),
+      ),
+    ).rejects.toThrow("cancelled");
+  });
+
+  it("names a voice the Fish Audio library does not hold", async () => {
+    const { client: speaker, fetcher } = client(refusal("Reference not found"));
+
+    const outcome = await speaker.synthesize(
+      request({ model: "fish-audio/s1" }),
+    );
+
+    expect(outcome).toEqual({ ok: false, code: "voice_unavailable" });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { name: "another model", overrides: { model: "m" } },
+    {
+      name: "the default voice",
+      overrides: { model: "fish-audio/s1", voice: null },
+    },
+  ])("reports a plain rejection for $name", async ({ overrides }) => {
+    const outcome = await client(
+      refusal("reference not found"),
+      refusal("reference not found"),
+    ).client.synthesize(request(overrides));
+
+    expect(outcome).toEqual({ ok: false, code: "provider_rejected" });
+  });
+
+  it("skips the other format with a speed the model refuses", async () => {
+    const { client: speaker, fetcher } = client(
+      refusal("speed is not supported"),
+      reply(bytes(1), "audio/mp3"),
+    );
+
+    const outcome = await speaker.synthesize(request({ speed: 1.5 }));
+
+    expect(outcome).toMatchObject({ ok: true, isSpeedApplied: false });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const init = fetcher.mock.calls[1]?.[1] as RequestInit;
+    expect(JSON.parse(init.body as string)).not.toHaveProperty("speed");
+  });
+});

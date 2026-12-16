@@ -239,3 +239,30 @@ describe("deleteTemplate", () => {
     );
   });
 });
+
+describe("readCapabilities", () => {
+  const request = { parameters: {}, path: {} };
+
+  it("repeats the contract version and operations at the top level", async () => {
+    const capabilities = { contractVersion: 3, operations: ["plans.read"] };
+    const { api, handle } = fixture(() => ({ capabilities }));
+
+    await expect(api.readCapabilities(identity, request)).resolves.toEqual({
+      capabilities,
+      ...capabilities,
+    });
+    expect(handle).toHaveBeenCalledWith(
+      identity,
+      "plans.capabilities.read",
+      {},
+    );
+  });
+
+  it("passes on an answer without capabilities", async () => {
+    const { api } = fixture(() => ({ chunk: { text: "x" } }));
+
+    await expect(api.readCapabilities(identity, request)).resolves.toEqual({
+      chunk: { text: "x" },
+    });
+  });
+});

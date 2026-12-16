@@ -103,6 +103,14 @@ interface RunningAnswer {
 
 const IDENTIFIER = /^[a-zA-Z0-9-]{1,60}$/u;
 
+/** What the exclusive turn of a person and agent hands to its work. */
+interface ExclusiveTurn {
+  /** Ends the turn: by the person, or by a newer turn that replaces it. */
+  readonly signal: AbortSignal;
+  /** Resolves when the turn and its cleanup are over. */
+  readonly settled: Promise<void>;
+}
+
 /** How many finished turns the service remembers for marking. */
 const KEPT_TURNS = 200;
 
@@ -271,8 +279,8 @@ export class AgentCallService {
     utterance: AgentCallUtterance,
     emit: (event: AgentCallEvent) => void,
   ): Promise<void> {
-    await this.exclusive(person, utterance, emit, (signal) =>
-      this.answer(person, { ...utterance, signal }, emit),
+    await this.exclusive(person, utterance, emit, (running) =>
+      this.answer(person, { ...utterance, ...running }, emit),
     );
   }
 
@@ -290,8 +298,8 @@ export class AgentCallService {
     utterance: AgentCallTranscribedUtterance,
     emit: (event: AgentCallEvent) => void,
   ): Promise<void> {
-    await this.exclusive(person, utterance, emit, (signal) =>
-      this.answerTranscript(person, { ...utterance, signal }, emit),
+    await this.exclusive(person, utterance, emit, (running) =>
+      this.answerTranscript(person, { ...utterance, ...running }, emit),
     );
   }
 
@@ -376,7 +384,7 @@ export class AgentCallService {
       "agentId" | "callId" | "turn" | "signal"
     >,
     emit: (event: AgentCallEvent) => void,
-    run: (signal: AbortSignal) => Promise<void>,
+    run: (running: ExclusiveTurn) => Promise<void>,
   ): Promise<void> {
     const { agentId, callId, turn } = utterance;
     if (
@@ -391,7 +399,7 @@ export class AgentCallService {
     const abort = (): void => controller.abort();
     if (utterance.signal.aborted) return;
     utterance.signal.addEventListener("abort", abort, { once: true });
-    let release: () => void = () => undefined;
+    let release: (() => void) | undefined;
     const settled = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -402,7 +410,8 @@ export class AgentCallService {
         previous.controller.abort();
         await previous.settled;
       }
-      if (!controller.signal.aborted) await run(controller.signal);
+      if (!controller.signal.aborted)
+        await run({ signal: controller.signal, settled });
     } catch (error: unknown) {
       if (controller.signal.aborted) return;
       logCaughtError(COMPONENT, error);
@@ -411,13 +420,13 @@ export class AgentCallService {
       utterance.signal.removeEventListener("abort", abort);
       if (this.running.get(key)?.controller === controller)
         this.running.delete(key);
-      release();
+      release?.();
     }
   }
 
   private async answer(
     person: User,
-    utterance: AgentCallUtterance,
+    utterance: AgentCallUtterance & ExclusiveTurn,
     emit: (event: AgentCallEvent) => void,
   ): Promise<void> {
     const { agentId, callId, turn, audio, signal } = utterance;
@@ -453,7 +462,7 @@ export class AgentCallService {
 
   private async answerTranscript(
     person: User,
-    utterance: AgentCallTranscribedUtterance,
+    utterance: AgentCallTranscribedUtterance & ExclusiveTurn,
     emit: (event: AgentCallEvent) => void,
   ): Promise<void> {
     const clientMessageId = messageIdOf(utterance.callId, utterance.turn);
@@ -558,7 +567,8 @@ export class AgentCallService {
       | "startedAt"
       | "speaker"
       | "extraTimings"
-    > & { readonly clientMessageId: string },
+    > &
+      Pick<ExclusiveTurn, "settled"> & { readonly clientMessageId: string },
     emit: (event: AgentCallEvent) => void,
   ): Promise<void> {
     const { agentId, signal, text, clientMessageId, startedAt } = input;
@@ -573,7 +583,6 @@ export class AgentCallService {
     });
     turn.markTranscript();
     emit({ type: "transcript", text });
-    const settled = this.running.get(`${person.id}:${agentId}`)?.settled;
     let stopping: Promise<void> | null = null;
     const stop = (): void => {
       stopping = this.dependencies.sessions
@@ -595,7 +604,7 @@ export class AgentCallService {
       // A cancellation during startup still owns the job that just started.
       if (signal.aborted) stop();
       else signal.addEventListener("abort", stop, { once: true });
-      await this.keep(person, input, turn, settled ?? Promise.resolve());
+      await this.keep(person, input, turn, input.settled);
       await turn.finish();
       const timings = { ...turn.timings(), ...input.extraTimings?.() };
       if (!signal.aborted && turn.failedStep === null)

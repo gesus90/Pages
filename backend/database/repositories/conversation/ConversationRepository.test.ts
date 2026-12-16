@@ -223,3 +223,12 @@ it("marks a conversation read up to a sequence", async () => {
     sequence: 9,
   });
 });
+
+it("counts the unread conversations that are not muted", async () => {
+  const { repository, query } = databaseOf([[2]]);
+
+  await expect(repository.unreadConversationCount("u1")).resolves.toBe(2);
+  await expect(repository.unreadConversationCount("u1")).resolves.toBe(0);
+  expect(query.mock.calls[0]?.[0]).toContain("is_muted = FALSE");
+  expect(query.mock.calls[0]?.[1]).toEqual({ user_id: "u1" });
+});

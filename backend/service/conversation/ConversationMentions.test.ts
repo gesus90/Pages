@@ -149,3 +149,66 @@ it("addresses the agents of a visible alias only inside the conversation", () =>
   expect(findConversationMentions("@crew-", members, context)).toEqual(["bot"]);
   expect(findConversationMentions("@crew", ["human"], context)).toEqual([]);
 });
+
+it.each([
+  { name: "inline code", text: "Run `@max` now" },
+  { name: "a code span over two lines", text: "``a\n@max``" },
+  { name: "a fenced block", text: "```ts\n@max\n```" },
+  {
+    name: "a fence closed only by a longer one",
+    text: "~~~~\n~~~\n```\n@max\n~~~~~  ",
+  },
+  { name: "a fence left open", text: "```\n\n@max" },
+  { name: "indented code at the start", text: "    @max\n\n\t@lena2" },
+  { name: "indented code after a fence", text: "```\n```\n    @max" },
+])("names nobody in $name", ({ text }) => {
+  expect(findConversationMentions(text, members, contextOf(people))).toEqual(
+    [],
+  );
+});
+
+it.each([
+  { name: "after a closed fence", text: "```\ncode\n```\n@max" },
+  { name: "after indented code", text: "    code\n@max" },
+  { name: "on an indented line of a paragraph", text: "Hello\n    @max" },
+  { name: "between unpaired backticks", text: "a ` b\n\n@max ` c" },
+])("names a member $name", ({ text }) => {
+  expect(findConversationMentions(text, members, contextOf(people))).toEqual([
+    "max",
+  ]);
+});
+
+it("reads a full display name of several words before any alias", () => {
+  const context = contextOf([
+    accountOf("me", "Me Myself"),
+    accountOf("might", "All Might"),
+    accountOf("qa", "Kim (QA)"),
+    accountOf("bot", "Robo", { isAgent: true }),
+  ]);
+  const inside = ["me", "might", "qa", "bot"];
+
+  expect(findConversationMentions("@All  Might.", inside, context)).toEqual([
+    "might",
+  ]);
+  expect(findConversationMentions("@kim (qa)!", inside, context)).toEqual([
+    "qa",
+  ]);
+});
+
+it("names nobody by a full name of the sender, an outsider or two members", () => {
+  const context = contextOf([
+    accountOf("me", "All Myself"),
+    accountOf("twin1", "All Twin"),
+    accountOf("twin2", "All Twin"),
+    accountOf("outsider", "All Outside"),
+    accountOf("bot", "Robo", { isAgent: true }),
+  ]);
+
+  expect(
+    findConversationMentions(
+      "@All Myself @All Twin @All Outside",
+      ["me", "twin1", "twin2", "bot"],
+      context,
+    ),
+  ).toEqual([]);
+});

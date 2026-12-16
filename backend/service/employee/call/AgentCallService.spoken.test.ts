@@ -350,3 +350,79 @@ it("settles a kept turn that has no pending marker", async () => {
 
   expect(messages.findMessage).toHaveBeenCalledWith("sess", "m1");
 });
+
+const probe = Buffer.from("probe");
+
+function interruption(
+  context: Setup,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<string | null> {
+  return context.service.recognizeInterruption(
+    person,
+    "agent-1",
+    probe,
+    signal,
+  );
+}
+
+it("recognizes a short excerpt of an interruption", async () => {
+  const context = setup();
+
+  await expect(interruption(context)).resolves.toBe("hello");
+  expect(context.sessions.directSessionId).toHaveBeenCalledWith(
+    "agent-1",
+    "p1",
+  );
+});
+
+it("refuses a malformed agent, recording or length of an excerpt", async () => {
+  const context = setup();
+  const refusal = { code: "invalidInput" };
+
+  await expect(
+    context.service.recognizeInterruption(
+      person,
+      "no id",
+      probe,
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject(refusal);
+  mocks.measure.mockReturnValueOnce(null);
+  await expect(interruption(context)).rejects.toMatchObject(refusal);
+  mocks.measure.mockReturnValueOnce({ durationMs: 3_600_000 });
+  await expect(interruption(context)).rejects.toMatchObject(refusal);
+  expect(context.recognition.transcribe).not.toHaveBeenCalled();
+});
+
+it("asks no provider for silence, a cancel or a call without a chat", async () => {
+  const context = setup();
+
+  await expect(interruption(context, AbortSignal.abort())).resolves.toBeNull();
+  mocks.silent.mockReturnValueOnce(true);
+  await expect(interruption(context)).resolves.toBeNull();
+  context.sessions.directSessionId.mockResolvedValueOnce(null);
+  await expect(interruption(context)).resolves.toBeNull();
+  const cancel = new AbortController();
+  context.sessions.directSessionId.mockImplementationOnce(async () => {
+    cancel.abort();
+    return "sess";
+  });
+  await expect(interruption(context, cancel.signal)).resolves.toBeNull();
+
+  expect(context.recognition.transcribe).not.toHaveBeenCalled();
+});
+
+it("hears no interruption in a failed, cancelled or noisy excerpt", async () => {
+  const context = setup();
+
+  context.recognition.transcribe.mockResolvedValueOnce({ ok: false });
+  await expect(interruption(context)).resolves.toBeNull();
+  const cancel = new AbortController();
+  context.recognition.transcribe.mockImplementationOnce(async () => {
+    cancel.abort();
+    return { ok: true, text: "stop" };
+  });
+  await expect(interruption(context, cancel.signal)).resolves.toBeNull();
+  mocks.noise.mockReturnValueOnce("noise");
+  await expect(interruption(context)).resolves.toBeNull();
+});

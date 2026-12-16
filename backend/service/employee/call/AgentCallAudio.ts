@@ -349,7 +349,7 @@ function isVoicedEnough(
   facts: UtteranceFacts,
 ): boolean {
   const meant = words.filter((word) => !isFiller(word));
-  const isStop = meant.length === 1 && /^stopp?$/u.test(meant[0] ?? "");
+  const isStop = /^stopp?$/u.test(meant.join(" "));
   if (!isStop && facts.activeMs < MINIMUM_ACTIVE_MS) return false;
   const syllables = Math.min(MAXIMUM_CHECKED_SYLLABLES, syllablesOf(text));
   return facts.voicedMs >= syllables * VOICED_MS_PER_SYLLABLE;

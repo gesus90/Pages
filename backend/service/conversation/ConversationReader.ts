@@ -315,7 +315,6 @@ export class ConversationReader {
     await this.requireMember(person, stored.conversationId);
     const accounts = await this.dependencies.directory.read();
     const [message] = await this.messages([stored], accounts, options);
-    if (!message) throw new ConversationError("not_found");
     return message;
   }
 

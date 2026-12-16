@@ -179,3 +179,89 @@ it("classifies recognized texts", () => {
   expect(noiseReasonOf("Thanks for watching")).toBe("noise");
   expect(noiseReasonOf("Hallo Welt")).toBeNull();
 });
+
+const RATE = 8_000;
+
+function recording(
+  seconds: number,
+  level: (time: number) => number,
+  sampleRate = RATE,
+): Buffer {
+  const values = Array.from(
+    { length: Math.round(seconds * sampleRate) },
+    (_, index) => Math.round(level(index / sampleRate) * 32767),
+  );
+  return wav([format(sampleRate), chunk("data", samplesOf(values))]);
+}
+
+/** A steady tone of a pitch with the given harmonics, after a quiet start. */
+function tone(
+  pitch: number,
+  harmonics: readonly number[],
+): (time: number) => number {
+  return (time) =>
+    time < 0.2
+      ? 0
+      : harmonics.reduce(
+          (sum, harmonic) =>
+            sum + 0.2 * Math.sin(2 * Math.PI * pitch * harmonic * time),
+          0,
+        );
+}
+
+it("counts the voiced time of a steady voice", () => {
+  const facts = measureUtterance(recording(0.7, tone(200, [1, 2, 3])));
+
+  expect(facts?.voicedMs).toBeGreaterThanOrEqual(400);
+});
+
+it("counts a low voice with harmonics but not a low pure tone", () => {
+  const voice = measureUtterance(recording(0.7, tone(90, [1, 2, 3, 4])));
+  const boom = measureUtterance(recording(0.7, tone(90, [1])));
+
+  expect(voice?.voicedMs).toBeGreaterThanOrEqual(400);
+  expect(boom?.voicedMs).toBe(0);
+});
+
+it("finds the same voice at a higher sample rate", () => {
+  const facts = measureUtterance(
+    recording(0.7, tone(200, [1, 2, 3]), RATE * 2),
+  );
+
+  expect(facts?.durationMs).toBe(700);
+  expect(facts?.voicedMs).toBeGreaterThanOrEqual(400);
+});
+
+it("measures nothing in a recording without samples", () => {
+  expect(measureUtterance(recording(0, () => 0))).toEqual({
+    durationMs: 0,
+    activeMs: 0,
+    peak: 0,
+    voicedMs: 0,
+  });
+});
+
+it("hears no voice in a constant offset", () => {
+  const facts = measureUtterance(
+    recording(0.7, (time) => (time < 0.2 ? 0 : 0.5)),
+  );
+
+  expect(facts).toMatchObject({ activeMs: 500, voicedMs: 0 });
+});
+
+it("accepts words only with the voiced time they take to speak", () => {
+  const facts = { durationMs: 1000, activeMs: 400, peak: 0.5, voicedMs: 80 };
+  const short = { ...facts, activeMs: 150 };
+
+  expect(noiseReasonOf("Hallo", facts)).toBeNull();
+  expect(noiseReasonOf("Guten Morgen zusammen", facts)).toBe("noise");
+  expect(noiseReasonOf("Pst", facts)).toBeNull();
+  expect(noiseReasonOf("Äh, stopp!", short)).toBeNull();
+  expect(noiseReasonOf("Hallo", short)).toBe("noise");
+  expect(noiseReasonOf("Stopp jetzt", short)).toBe("noise");
+});
+
+it("takes hesitation sounds and bare sound marks for noise", () => {
+  expect(noiseReasonOf("Ähm, hm.")).toBe("noise");
+  expect(noiseReasonOf("\uFF9E")).toBe("noise");
+});

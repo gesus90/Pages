@@ -564,3 +564,65 @@ describe("closing loop members no worker ever claimed", () => {
     expect(recovered.steps[0]).toBe(step);
   });
 });
+
+describe("a stop journaled beside the runner report", () => {
+  function stopped(
+    closeout: "confirmed" | "failed",
+  ): RunnerJob["cancellation"] {
+    // Recovery reads only the closeout of a journaled stop.
+    const cancellation: unknown = { closeout };
+    return cancellation as RunnerJob["cancellation"];
+  }
+
+  it.each(["failed", "pending"] as const)(
+    "confirms the end of a job whose report left cleanup %s",
+    async (reported) => {
+      const { run, job } = fixture(reported);
+      const recovered = await recoverManagedRunnerRun(run, {
+        progress: async () => ({
+          ...job,
+          outcome: { output: null, closeout: reported },
+          cancellation: stopped("confirmed"),
+        }),
+      });
+
+      expect(recovered.runnerJobs?.[0]?.closeout).toBe("confirmed");
+      expect(recovered.steps[0]?.script?.closeout).toBe("confirmed");
+    },
+  );
+
+  it("changes nothing for a job with neither report nor stop", async () => {
+    const { run } = fixture("pending");
+    const { job } = fixture("pending");
+    const recovered = await recoverManagedRunnerRun(run, {
+      progress: async () => ({
+        ...job,
+        jobId: run.runnerJobs?.[0]?.jobId ?? "",
+        plan: job.plan && {
+          ...job.plan,
+          runId: run.id,
+          attemptId: run.runnerJobs?.[0]?.attemptId ?? "",
+        },
+        outcome: undefined,
+      }),
+    });
+
+    expect(recovered.runnerJobs?.[0]?.closeout).toBe("pending");
+  });
+
+  it.each(["confirmed", "failed"] as const)(
+    "takes a %s stop as the result of a job without a report",
+    async (closeout) => {
+      const { run, job } = fixture("pending");
+      const recovered = await recoverManagedRunnerRun(run, {
+        progress: async () => ({
+          ...job,
+          outcome: undefined,
+          cancellation: stopped(closeout),
+        }),
+      });
+
+      expect(recovered.runnerJobs?.[0]?.closeout).toBe(closeout);
+    },
+  );
+});

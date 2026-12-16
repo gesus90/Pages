@@ -70,6 +70,7 @@ function setup(
   options: {
     wait?: "abort" | "immediate" | "default";
     users?: Record<string, User>;
+    events?: AgentChatQuestionDependencies["events"];
   } = {},
 ): {
   service: AgentChatQuestionService;
@@ -101,6 +102,7 @@ function setup(
     reader: doubleOf({ memberIds }),
     questions: doubleOf({ insert, find, findByMessageIds, answer, close }),
     publisher: { publish },
+    events: options.events,
     waiters,
     now: () => NOW,
     createId: () => "id1",
@@ -409,4 +411,40 @@ it("uses the process waiters, the clock and random IDs by default", async () => 
   abort.abort();
   expect(await pending).toMatchObject({ status: "cancelled" });
   expect(service.isWaiting("a1")).toBe(false);
+});
+
+it("tells Pica Mobile about asked, answered and closed cards", async () => {
+  const published = vi.fn();
+  const context = setup({
+    wait: "immediate",
+    events: { publish: published },
+  });
+  context.memberIds.mockRejectedValueOnce(new Error("members unavailable"));
+
+  const outcome = await context.service
+    .bind("a1", group)
+    .ask(request, new AbortController().signal);
+  await context.service.answer(
+    ann,
+    { questionId: "q", answers: goodAnswers },
+    { originId: "phone" },
+  );
+  await context.service.answer(ann, {
+    questionId: "q",
+    answers: goodAnswers,
+  });
+
+  // The first notice fails without ending the question.
+  expect(outcome).toEqual({ status: "expired", questionId: "id1" });
+  const card = {
+    kind: "question",
+    conversationId: "c1",
+    messageId: "m1",
+    recipientIds: ["ann", "a1"],
+  };
+  expect(published.mock.calls).toEqual([
+    [card],
+    [{ ...card, originId: "phone" }],
+    [card],
+  ]);
 });

@@ -640,3 +640,46 @@ it("describes stored messages with their content", async () => {
   expect(messages.map((message) => message.id)).toEqual(["m1", "m2"]);
   expect(messages[0]).not.toHaveProperty("agentAnswer");
 });
+
+it("reads one message of a conversation of the person", async () => {
+  const { reader, messages } = setup();
+  vi.spyOn(messages, "findById").mockResolvedValue(
+    stored("m6", "a1", { agentAnswer: ANSWER }),
+  );
+
+  const plain = await reader.message(PERSON, "m6");
+  const detailed = await reader.message(PERSON, "m6", {
+    withAgentAnswers: true,
+  });
+
+  expect(plain).toMatchObject({ id: "m6", text: "text m6" });
+  expect(plain).not.toHaveProperty("agentAnswer");
+  expect(detailed).toMatchObject({ agentAnswer: ANSWER });
+});
+
+it("refuses a single message that is missing or not of the person", async () => {
+  const { reader, messages } = setup();
+
+  await expect(reader.message(PERSON, "missing")).rejects.toThrow(
+    new ConversationError("not_found"),
+  );
+  await expect(reader.message(PERSON, 5)).rejects.toThrow(
+    new ConversationError("invalid"),
+  );
+  vi.spyOn(messages, "findById").mockResolvedValue(
+    stored("m7", "u2", { conversationId: "nope" }),
+  );
+  await expect(reader.message(PERSON, "m7")).rejects.toThrow(
+    new ConversationError("not_found"),
+  );
+});
+
+it("counts the unread conversations of the person", async () => {
+  const { reader, conversations } = setup();
+  const count = vi
+    .spyOn(conversations, "unreadConversationCount")
+    .mockResolvedValue(4);
+
+  await expect(reader.unreadConversationCount(PERSON)).resolves.toBe(4);
+  expect(count).toHaveBeenCalledWith("u1");
+});
