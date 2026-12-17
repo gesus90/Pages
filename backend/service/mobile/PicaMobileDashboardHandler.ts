@@ -1,4 +1,5 @@
 import { logCaughtError } from "@/backend/logging/Logger";
+import { PICA_MOBILE_MAXIMUM_DASHBOARD_FRAME_LENGTH } from "@/definition/PicaMobileDashboard";
 import { PICA_MOBILE_ERROR_CODE } from "@/definition/PicaMobileProtocol";
 
 import {
@@ -6,6 +7,7 @@ import {
   encodePicaMobileDashboard,
 } from "./PicaMobileMessages";
 
+import type { PicaMobileDashboardPayload } from "@/definition/PicaMobileProtocol";
 import type {
   PicaMobileDashboardProvider,
   PicaMobileSessionIdentity,
@@ -20,6 +22,81 @@ export type PicaMobileDashboardMessage = Extract<
 >;
 
 const COMPONENT = "PicaMobileConnection";
+
+/** The projects without the ticket counts of their statuses. */
+function withoutStatuses(
+  dashboard: PicaMobileDashboardPayload,
+): PicaMobileDashboardPayload {
+  if (dashboard.projects.status !== "ready") {
+    return dashboard;
+  }
+
+  return {
+    ...dashboard,
+    projects: {
+      status: "ready",
+      items: dashboard.projects.items.map((project) => ({
+        id: project.id,
+        name: project.name,
+        icon: project.icon,
+        assigned: project.assigned,
+        progress: project.progress,
+      })),
+    },
+  };
+}
+
+/** The shorter forms of a dashboard, the mildest first. */
+function* shorterDashboards(
+  dashboard: PicaMobileDashboardPayload,
+): Generator<PicaMobileDashboardPayload> {
+  yield dashboard;
+
+  const plain = withoutStatuses(dashboard);
+
+  if (plain.projects.status !== "ready") {
+    return;
+  }
+
+  yield plain;
+
+  const { items } = plain.projects;
+  let count = items.length;
+
+  while (count > 0) {
+    count = Math.floor(count / 2);
+
+    yield {
+      ...plain,
+      projects: { status: "ready", items: items.slice(0, count) },
+    };
+  }
+}
+
+/**
+ * Builds the `dashboard` frame within the limit of the app.
+ * @param requestId - Identifier of the `dashboard_get` that is answered.
+ * @param dashboard - The answer.
+ * @returns The frame. One that is too long first loses the ticket counts of
+ * the statuses and then the last projects, half of them at a time; every
+ * other section is limited to a few short items.
+ */
+function encodeDashboardWithinLimit(
+  requestId: string,
+  dashboard: PicaMobileDashboardPayload,
+): string {
+  let frame = "";
+
+  for (const candidate of shorterDashboards(dashboard)) {
+    frame = encodePicaMobileDashboard(requestId, candidate);
+
+    if (frame.length <= PICA_MOBILE_MAXIMUM_DASHBOARD_FRAME_LENGTH) {
+      break;
+    }
+  }
+
+  return frame;
+}
 
 /**
  * Answers `dashboard_get` and `avatar_get` for one connection.
@@ -96,7 +173,7 @@ export class PicaMobileDashboardHandler {
     }
 
     this.host.acknowledge();
-    this.host.send(encodePicaMobileDashboard(requestId, outcome.dashboard));
+    this.host.send(encodeDashboardWithinLimit(requestId, outcome.dashboard));
   }
 
   private async answerAvatar(

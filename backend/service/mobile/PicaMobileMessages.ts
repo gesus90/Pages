@@ -96,7 +96,11 @@ export type PicaMobilePlansClientMessage =
   | {
       readonly type: "plan_get";
       readonly requestId: string;
-      readonly payload: { readonly planId: string; readonly flow?: boolean };
+      readonly payload: {
+        readonly planId: string;
+        readonly flow?: boolean;
+        readonly runId?: string;
+      };
     }
   | {
       readonly type: "plan_run_control";
@@ -291,7 +295,7 @@ function parsePlanGetPayload(
       }
     : reject(
         PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
-        'The payload of "plan_get" needs a "planId" of 1 to 200 characters and an optional boolean "flow".',
+        'The payload of "plan_get" needs a "planId" of 1 to 200 characters, an optional boolean "flow" and an optional "runId" of 1 to 200 characters.',
         requestId,
       );
 }

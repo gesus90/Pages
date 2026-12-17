@@ -2,6 +2,15 @@ import { z } from "zod";
 
 import type { PicaMobileCalendarAnswer } from "./PicaMobileCalendar";
 import type { PicaMobileConversationAnswer } from "./PicaMobileConversations";
+import type {
+  PicaMobileAvatarReference,
+  PicaMobileDashboardProfile,
+  PicaMobileDashboardProject,
+  PicaMobileDashboardReviewTicket,
+  PicaMobileDashboardSection,
+  PicaMobileDashboardTask,
+  PicaMobileDashboardTeamRun,
+} from "./PicaMobileDashboard";
 import type { PicaMobileSpeechAnswer } from "./PicaMobileSpeech";
 import type {
   PicaMobileNotificationEventPayload,
@@ -191,6 +200,9 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * `plan_get`: the frozen structure of a run with every node, its
  * states, loop iterations, progress and revision in `plan`, and the `state`
  * key in the plan rows; a server names it only together with `plans.v1`.
+ * `plans.team.v1` stands for the `runId` of `plan_get`: reading a run of a
+ * plan the account may read whoever started it, read-only. A server names it
+ * only together with `plans.v1`; a client sends `runId` only then.
  * `plans.control.v1` stands for `plan_run_control` with its answer
  * `plan_run_controlled`: pausing, resuming and stopping an own run through
  * the same service as the plan page; starting a plan is no part of it. A
@@ -228,6 +240,7 @@ export const PICA_MOBILE_CAPABILITY = {
   DASHBOARD_V1: "dashboard.v1",
   PLANS_V1: "plans.v1",
   PLANS_FLOW_V1: "plans.flow.v1",
+  PLANS_TEAM_V1: "plans.team.v1",
   PLANS_CONTROL_V1: "plans.control.v1",
   PLANS_EDIT_V1: "plans.edit.v1",
   CHAT_V1: "chat.v1",
@@ -344,11 +357,14 @@ export const picaMobilePlansSyncPayloadSchema = z.object({
  * A `plan_get` message names the plan whose latest own run the client wants.
  * @remarks
  * `flow: true` (`plans.flow.v1`) asks for the whole structure of the run in
- * `run.flow`; without it the run has the form of `plans.v1`.
+ * `run.flow`; without it the run has the form of `plans.v1`. `runId`
+ * (`plans.team.v1`) names one run of the plan instead of the latest own one,
+ * whoever started it.
  */
 export const picaMobilePlanGetPayloadSchema = z.object({
   planId: z.string().min(1).max(PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH),
   flow: z.boolean().optional(),
+  runId: z.string().min(1).max(PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH).optional(),
 });
 
 /** Chat session IDs are five lowercase words joined by hyphens. */
@@ -466,33 +482,6 @@ export interface PicaMobileErrorPayload {
   /** Set for `conflict`: the revision the run has now; absent when Pages cannot name it. */
   readonly currentRevision?: number;
 }
-
-/** The current avatar image of an account as the dashboard announces it. */
-export interface PicaMobileAvatarReference {
-  /** Changes with every new image; `avatar_get` names it. */
-  readonly version: string;
-  readonly mimeType: string;
-}
-
-/** The signed-in account as the dashboard shows it. */
-export interface PicaMobileDashboardProfile {
-  /** Always the identifier of the account the connection authenticated. */
-  readonly accountId: string;
-  readonly displayName: string;
-  /** `null` without a usable image. */
-  readonly avatar: PicaMobileAvatarReference | null;
-}
-
-/**
- * The result of one dashboard section.
- * @remarks
- * `ready` with no items is a successful empty list; `forbidden` means the
- * account may not read the section and `error` that Pages could not deliver
- * it. The three never stand in for each other.
- */
-export type PicaMobileDashboardSection<Item> =
-  | { readonly status: "ready"; readonly items: readonly Item[] }
-  | { readonly status: "forbidden" | "error" };
 
 /** State of a plan run; `dashboard` delivers only the active ones, `plan` every one. */
 export type PicaMobileRunStatus =
@@ -639,30 +628,21 @@ export interface PicaMobilePlanRun extends PicaMobileDashboardRun {
   readonly flow?: PicaMobileRunFlow;
 }
 
-/** Numbers a project reports; every number is one Pages stores or counts. */
-export interface PicaMobileProjectProgress {
-  readonly percent: number;
-  readonly completed: number;
-  readonly total: number;
-}
-
-/** A project of the signed-in account. */
-export interface PicaMobileDashboardProject {
-  readonly id: string;
-  readonly name: string;
-  /** Pages stores project icons as images only, so there is no icon name to send. */
-  readonly icon: string | null;
-  /** `true` only for a project the account is a member of and may read. */
-  readonly assigned: boolean;
-  /** `null` while the project has nothing to count. */
-  readonly progress: PicaMobileProjectProgress | null;
-}
-
-/** The answer to `dashboard_get`. */
+/**
+ * The answer to `dashboard_get`.
+ * @remarks
+ * `teamRuns`, `reviewTickets` and `tasks` are additions of the same
+ * extension: at most 5 items each, and a client that does not know a section
+ * ignores it. A section a server cannot deliver is still sent, as
+ * `forbidden` or `error`.
+ */
 export interface PicaMobileDashboardPayload {
   readonly profile: PicaMobileDashboardProfile;
   readonly runs: PicaMobileDashboardSection<PicaMobileDashboardRun>;
   readonly projects: PicaMobileDashboardSection<PicaMobileDashboardProject>;
+  readonly teamRuns?: PicaMobileDashboardSection<PicaMobileDashboardTeamRun>;
+  readonly reviewTickets?: PicaMobileDashboardSection<PicaMobileDashboardReviewTicket>;
+  readonly tasks?: PicaMobileDashboardSection<PicaMobileDashboardTask>;
 }
 
 /** The answer to `avatar_get`: the shrunken current image of the signed-in account. */
@@ -689,6 +669,16 @@ export interface PicaMobilePlanError {
 }
 
 /**
+ * Why an ended own run waits for the person who started it.
+ * @remarks
+ * The reasons the plan page continues with "Fortsetzen" for: a failed step, a
+ * lost process, a step that reported a block and an open closeout. A run the
+ * person stopped waits for nobody.
+ */
+export type PicaMobilePlanAttention =
+  "failed" | "interrupted" | "blocked" | "closeout_open";
+
+/**
  * A plan with its latest own run, complete.
  * @remarks
  * Every field without a value is absent. Texts are at most
@@ -697,6 +687,9 @@ export interface PicaMobilePlanError {
 export interface PicaMobilePlanRow {
   readonly id: string;
   readonly name: string;
+  /** The project of the plan. */
+  readonly projectId?: string;
+  readonly projectName?: string;
   readonly status: PicaMobilePlanStatus;
   /** The own run; absent for `idle`. */
   readonly runId?: string;
@@ -712,6 +705,13 @@ export interface PicaMobilePlanRow {
   readonly at?: string;
   /** Key of the visible state of the run (`plans.flow.v1`); absent for `idle` and without `flow`. */
   readonly state?: string;
+  /** Display name of the agent of the step that runs now; absent when no agent step runs. */
+  readonly agent?: string;
+  /**
+   * Present while the own run ended, waits for the person and started at most
+   * 14 days ago, as on the web dashboard; `status` stays as it is.
+   */
+  readonly attention?: PicaMobilePlanAttention;
 }
 
 /** A field of a plan row besides its identifier. */

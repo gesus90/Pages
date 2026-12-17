@@ -336,8 +336,22 @@ export class PicaMobilePlansHandler {
     session: PicaMobileSessionIdentity,
     message: PlanMessage,
   ): Promise<void> {
-    const outcome = await reader.readPlan(session, message.payload.planId, {
-      withFlow: message.payload.flow === true,
+    const { planId, flow, runId } = message.payload;
+
+    // A client names a run only after `plans.team.v1`; a refusal beats a wrong answer.
+    if (runId !== undefined && this.provider?.readsTeamRuns !== true) {
+      this.host.reject({
+        code: PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
+        message: 'The extension "plans.team.v1" is not available.',
+        requestId: message.requestId,
+      });
+
+      return;
+    }
+
+    const outcome = await reader.readPlan(session, planId, {
+      withFlow: flow === true,
+      ...(runId === undefined ? {} : { runId }),
     });
 
     if (!this.host.isOpen()) {

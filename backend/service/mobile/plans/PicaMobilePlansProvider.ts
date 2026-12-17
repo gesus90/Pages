@@ -32,6 +32,11 @@ export interface PicaMobilePlansReadOptions {
 export interface PicaMobilePlanReadOptions {
   /** Whether the run carries its `flow` (`plans.flow.v1`). */
   readonly withFlow: boolean;
+  /**
+   * The run to read, whoever started it (`plans.team.v1`); absent, the latest
+   * own run of the plan.
+   */
+  readonly runId?: string;
 }
 
 /** The answer to a read of one plan. */
@@ -52,7 +57,7 @@ export interface PicaMobilePlansReader {
     session: PicaMobileSessionIdentity,
     options: PicaMobilePlansReadOptions,
   ): Promise<PicaMobilePlansOutcome>;
-  /** Reads the latest own run of one plan of the account. */
+  /** Reads the latest own run of one plan of the account, or the run `runId` names. */
   readPlan(
     session: PicaMobileSessionIdentity,
     planId: string,
@@ -137,6 +142,11 @@ export interface PicaMobilePlansProvider {
    * not announce `plans.edit.v1` and answers its requests as unknown.
    */
   readonly edit?: PicaMobilePlanEditor;
+  /**
+   * Whether a read can name the run of a plan, whoever started it; without it
+   * the connection does not announce `plans.team.v1` and refuses a `runId`.
+   */
+  readonly readsTeamRuns?: boolean;
   /** Creates the reader of one connection. */
   open(): PicaMobilePlansReader;
   /**

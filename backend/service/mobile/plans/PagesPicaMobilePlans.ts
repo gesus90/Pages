@@ -89,7 +89,9 @@ class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
       user.id,
       this.cache,
     );
-    const rows = entries.flatMap((entry) => toPlanRow(entry, options) ?? []);
+    const rows = entries.flatMap(
+      (entry) => toPlanRow(entry, options, started) ?? [],
+    );
 
     this.reportSlowRead(started, rows.length);
 
@@ -112,6 +114,7 @@ class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
     const plan = await services.agentPlanOverviewService.readPlan(
       user.id,
       planId,
+      options.runId,
     );
 
     return {
@@ -157,6 +160,8 @@ export class PagesPicaMobilePlans implements PicaMobilePlansProvider {
   public readonly control: PicaMobilePlanControl | undefined;
   /** The plan editing of `plans.edit.v1`; absent while it is not offered. */
   public readonly edit: PicaMobilePlanEditor | undefined;
+  /** Every read can name a run of a plan the account may read, which `plans.team.v1` announces. */
+  public readonly readsTeamRuns = true;
   private readonly options: PagesPicaMobilePlansOptions;
 
   /**

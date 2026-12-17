@@ -81,16 +81,19 @@ describe("summarizePlanRun", () => {
     };
     const stages = [
       [{ id: "a" }, { id: "missing" }],
-      [{ id: "b" }, { id: "c" }],
+      [{ id: "b", isAgent: true }, { id: "c" }],
     ];
     expect(summarizePlanRun(run as never, stages as never)).toEqual({
       id: "run",
       status: "running",
       runningSteps: ["B"],
+      agent: "B",
       completedSteps: 1,
       totalSteps: 2,
       failure: null,
+      startedAt: "start",
       at: "start",
+      resumeKind: null,
       state: "key",
     });
   });
@@ -293,7 +296,7 @@ describe("AgentPlanOverviewService readPlan", () => {
   it("describes the latest run with its revision", async () => {
     vi.mocked(readAuthorizedPlanRun).mockResolvedValue(runOf("r1") as never);
     vi.mocked(describePlanRun).mockImplementation(async (...[, , control]) => {
-      await control("run-id");
+      await control?.("run-id");
       return stubOf({ described: true });
     });
     const { service, control } = serviceOf([

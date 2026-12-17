@@ -2,7 +2,7 @@
 
 Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Dokument ist der Vertrag zwischen Pages und der App: Es beschreibt, wie ein Administrator den Endpunkt einrichtet, wie eine Verbindung aufgebaut wird und welche Nachrichten in Version 1 des Formats gelten.
 
-Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, zugewiesene Projekte, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
+Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, alle sichtbaren Projekte mit Ticketzahlen, unfertige Läufe des Teams, eigene Tickets, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.team.v1` (einen Lauf eines lesbaren Plans lesen, auch wenn eine andere Person ihn gestartet hat, nur lesend; siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
 
 ## Einrichtung durch einen Administrator
 
@@ -131,7 +131,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 
 `sessionToken` ist bei `method: "password"` das neu ausgestellte Sitzungstoken und sonst `null`. Die App speichert das Token im sicheren Speicher des Geräts und meldet sich danach mit `method: "session"` an; das Passwort behält sie nicht.
 
-`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist (siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
+`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist (siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.team.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
 
 **`pong`** antwortet auf `ping`:
 
@@ -181,7 +181,7 @@ Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `c
 
 ## Erweiterung dashboard.v1
 
-Die Erweiterung liefert der angemeldeten App echte Daten des Kontos: Profil, die eigenen aktiven Plan-Läufe und die zugewiesenen Projekte, dazu das Profilbild. Sie folgt dem vereinbarten Dashboard-Vertrag des Clients (Pica Mobile, `docs/wire-contract.md`, Revision vom 30.10.2026) in der damals abgestimmten Fassung; offene Abstimmungspunkte stehen am Ende des Abschnitts. Hülle, Authentifizierung, Heartbeat, Rate-Limit und Fehlerregeln von Version 1 gelten unverändert; die Erweiterung führt weder eine zweite Anmeldung noch einen Push- oder Livekanal, Chat oder Plansteuerung ein und liest nur: sie verändert keine fachlichen Daten (die Sitzungsprüfung vermerkt wie bei jeder Nachricht die letzte Nutzung der Sitzung). Die App fragt nach der Anmeldung, beim Wechsel in den Vordergrund, nach einer Wiederverbindung und beim Herunterziehen zum Aktualisieren; ein `dashboard` sendet Pages nie von sich aus. Von sich aus sendet Pages nur die Änderungen der Planliste der Erweiterung [plans.v1](#erweiterung-plansv1).
+Die Erweiterung liefert der angemeldeten App echte Daten des Kontos: Profil, die eigenen aktiven Plan-Läufe, die sichtbaren Projekte mit den Ticketzahlen der Web-Übersicht, die unfertigen Läufe des Teams, die eigenen Tickets in Review und die nächsten eigenen Aufgaben, dazu das Profilbild. Sie folgt dem vereinbarten Dashboard-Vertrag des Clients (Pica Mobile, `docs/wire-contract.md`, Revision vom 30.10.2026) in der damals abgestimmten Fassung; offene Abstimmungspunkte stehen am Ende des Abschnitts. Hülle, Authentifizierung, Heartbeat, Rate-Limit und Fehlerregeln von Version 1 gelten unverändert; die Erweiterung führt weder eine zweite Anmeldung noch einen Push- oder Livekanal, Chat oder Plansteuerung ein und liest nur: sie verändert keine fachlichen Daten (die Sitzungsprüfung vermerkt wie bei jeder Nachricht die letzte Nutzung der Sitzung). Die App fragt nach der Anmeldung, beim Wechsel in den Vordergrund, nach einer Wiederverbindung und beim Herunterziehen zum Aktualisieren; ein `dashboard` sendet Pages nie von sich aus. Von sich aus sendet Pages nur die Änderungen der Planliste der Erweiterung [plans.v1](#erweiterung-plansv1).
 
 Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn es den ganzen Vertrag dieses Abschnitts beantwortet; ein Profilbild, das Pages nicht liefern kann, ist dabei kein Ausfall, sondern `avatar: null`. Ein Pages ohne die Erweiterung beantwortet `dashboard_get` und `avatar_get` mit `unknown_type`.
 
@@ -275,14 +275,69 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
           "name": "Alpha",
           "icon": null,
           "assigned": true,
-          "progress": { "percent": 40, "completed": 1, "total": 2 }
+          "progress": { "percent": 40, "completed": 2, "total": 5 },
+          "statuses": [
+            { "key": "todo", "name": "To Do", "count": 1 },
+            { "key": "in_progress", "name": "In Arbeit", "count": 1 },
+            { "key": "review", "name": "Review", "count": 1 },
+            { "key": "done", "name": "Done", "count": 2 }
+          ]
         },
         {
           "id": "…",
           "name": "Beta",
           "icon": null,
-          "assigned": true,
-          "progress": null
+          "assigned": false,
+          "progress": null,
+          "statuses": [
+            { "key": "todo", "name": "To Do", "count": 0 },
+            { "key": "done", "name": "Done", "count": 0 }
+          ]
+        }
+      ]
+    },
+    "teamRuns": {
+      "status": "ready",
+      "items": [
+        {
+          "id": "…",
+          "planId": "…",
+          "planName": "Release-Ablauf",
+          "projectId": "…",
+          "projectName": "Alpha",
+          "status": "running",
+          "startedAt": "2026-12-16T08:30:00.000Z",
+          "isOwn": false,
+          "startedByName": "Bernd Beispiel",
+          "waitingForWorkspace": false,
+          "canOpen": true,
+          "step": "Review",
+          "done": 3,
+          "total": 7
+        }
+      ]
+    },
+    "reviewTickets": {
+      "status": "ready",
+      "items": [
+        {
+          "id": "…",
+          "key": "PROJ-42",
+          "title": "Login prüfen",
+          "project": "Alpha"
+        }
+      ]
+    },
+    "tasks": {
+      "status": "ready",
+      "items": [
+        {
+          "id": "…",
+          "key": "PROJ-43",
+          "title": "Export bauen",
+          "status": "In Arbeit",
+          "inProgress": true,
+          "project": "Alpha"
         }
       ]
     }
@@ -290,7 +345,7 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
 }
 ```
 
-**Abschnitte.** `runs` und `projects` haben je einen `status`: `ready` mit `items` (eine leere Liste heißt: erfolgreich keine Datensätze), `forbidden` (das Konto darf den Abschnitt nicht lesen) oder `error` (Pages kann ihn gerade nicht liefern); die beiden letzten tragen keine `items`. Ein Abschnitt, der nicht lieferbar ist, hindert die übrigen nicht. `profile.accountId` ist immer die Konto-ID der authentifizierten Verbindung.
+**Abschnitte.** `runs`, `projects`, `teamRuns`, `reviewTickets` und `tasks` haben je einen `status`: `ready` mit `items` (eine leere Liste heißt: erfolgreich keine Datensätze), `forbidden` (das Konto darf den Abschnitt nicht lesen) oder `error` (Pages kann ihn gerade nicht liefern); die beiden letzten tragen keine `items`. Ein Abschnitt, der nicht lieferbar ist, hindert die übrigen nicht. `teamRuns`, `reviewTickets` und `tasks` sowie `projects.items[].statuses` sind Zusätze: Ein Pages, das sie nicht kennt, lässt sie weg, und die App blendet den jeweiligen Teil dann aus; eine App, die sie nicht kennt, ignoriert die Felder, alle bisherigen Felder behalten Form und Bedeutung. `profile.accountId` ist immer die Konto-ID der authentifizierten Verbindung.
 
 **Profil.** `avatar` ist `null` oder `{ version, mimeType }`. `null` bedeutet: das Konto hat kein Bild als Avatar gewählt, oder sein Bild ist beschädigt, von einem nicht unterstützten Typ, zu groß zum Dekodieren (mehr als 25 Millionen Pixel) oder lässt sich nicht verkleinern. Das hindert den übrigen Abruf nie.
 
@@ -304,10 +359,27 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
 - `steps[].status` ist `waiting`, `running`, `paused`, `blocked` (wartet hinter einem fehlgeschlagenen oder abgebrochenen Vorgänger), `completed`, `failed` oder `cancelled`.
 - Ergebnisse, Ausgaben, Sitzungen, Prompts, Agent-Parameter und Dateipfade eines Laufs gehören nie zur Antwort.
 
-**Projekte.** Geliefert werden nur Projekte, in denen das Konto Mitglied ist und die es nach seinen aktuellen Rechten lesen darf; ein Projekt, das nur gelesen werden darf, oder eines, dessen Rechte entzogen wurden, kommt nicht vor. Archivierte Projekte kommen nicht vor. `assigned` ist deshalb immer `true`.
+**Projekte.** Geliefert werden alle Projekte, die das Konto nach seinen aktuellen Rechten sehen darf (dieselbe Auswahl wie in der Projektübersicht des Pages-Dashboards), zuletzt geänderte zuerst, höchstens 100. Ein Projekt, dessen Rechte entzogen wurden, kommt nicht vor; archivierte Projekte kommen nicht vor. Darf das Konto nicht an Projekten teilnehmen, ist der Abschnitt `forbidden`.
 
+- `assigned` ist `true`, wenn das Konto Mitglied des Projekts ist, sonst `false`. Ältere App-Versionen blenden Projekte mit `assigned: false` aus.
 - `icon` ist immer `null`: Pages speichert Projektsymbole als Bild, nicht als Namen.
-- `progress` ist `{ percent, completed, total }` oder `null`. `percent` ist der in Pages gespeicherte Fortschritt des Projekts in Prozent (ganze Zahl von 0 bis 100), `completed` und `total` zählen die erreichten und alle Ziele des Projekts. Hat das Projekt kein Ziel, gibt es nichts zu zählen und `progress` ist `null`; Pages erfindet weder Nullen noch rechnet es einen Wert aus Ticketzahlen. Der Prozentwert ist der von Hand gepflegte Wert des Projekts und wird nicht aus den Zielen errechnet; er kann deshalb von `completed` und `total` abweichen und weicht von der Projektübersicht des Pages-Dashboards ab, die Ticketzahlen zählt.
+- `progress` ist `{ percent, completed, total }` oder `null`. Die Zahlen sind die echten Ticketzahlen des Projekts, so wie die Projektübersicht des Pages-Dashboards sie zählt (nicht archivierte Tickets, die das Konto sehen darf): `total` ist die Zahl aller Tickets, `completed` die Zahl der Tickets in einem Status, der als erledigt gilt, `percent` der auf ganze Prozent gerundete Anteil `completed / total`. Hat das Projekt kein Ticket, gibt es nichts zu zählen und `progress` ist `null`; Pages erfindet weder Nullen noch übernimmt es den von Hand gepflegten Prozentwert des Projekts.
+- `statuses` (Zusatz) nennt jeden Status des Boards des Projekts in der Reihenfolge des Boards als `{ key, name, count }`; `count` ist die Zahl der nicht archivierten Tickets des Projekts in diesem Status, die das Konto sehen darf, auch `0`. `key` ist der Schlüssel des Status, etwa `in_progress`, `name` sein Anzeigename.
+
+**Team-Läufe** (`teamRuns`, Zusatz). Die unfertigen Läufe der Pläne, die das Konto lesen darf, gleich wer sie gestartet hat, neueste zuerst, höchstens 5. Es ist dieselbe Auswahl wie die Liste „Läuft gerade“ des Pages-Dashboards; sie steht in einem eigenen Abschnitt und nie in `runs`, der weiter nur eigene Läufe enthält. Ein Lauf kommt nur vor, solange das Konto seinen Plan lesen darf, geprüft bei jeder Antwort mit denselben Regeln wie die Planseite.
+
+- `id` ist die Lauf-ID; sie ist das `runId` von `plan_get` ([plans.team.v1](#erweiterung-plansteamv1)). `planId`, `planName`, `projectId` und `projectName` nennen Plan und Projekt, Namen sind höchstens 200 Zeichen lang.
+- `status` ist `running`, `pausing`, `paused` oder `stopping`. `startedAt` ist die ISO-8601-Zeit des Starts.
+- `isOwn` ist `true`, wenn das Konto den Lauf selbst gestartet hat, sonst `false`; `startedByName` ist der Anzeigename der Person, die ihn gestartet hat. `waitingForWorkspace` ist `true`, solange der Lauf auf eine Arbeitsumgebung wartet, bevor er einen Schritt beginnt.
+- `canOpen` ist `true`, wenn das Konto den Lauf in `plan_get` ganz lesen darf. Sonst ist es `false`: Dann fehlt dem Konto das Leserecht auf Inhalte, die der Lauf benutzt hat (Tickets, Wiki-Seiten oder Arbeitsumgebungen), und Pages liefert den Lauf nicht aus, auch nicht teilweise.
+- `step`, `done` und `total` (der Name des Schritts, der gerade läuft, die erledigten und alle Schritte, gezählt wie in der Zeile von `plans`) fehlen, solange `canOpen` `false` ist; `step` fehlt außerdem, wenn gerade kein Schritt läuft.
+- Fremde Läufe sind nur lesbar: Die App steuert sie nicht (siehe [plans.team.v1](#erweiterung-plansteamv1)).
+
+**Tickets in Review** (`reviewTickets`, Zusatz). Die eigenen offenen Tickets in Review, zuletzt geänderte zuerst, höchstens 5, in derselben Auswahl wie der Block „Braucht dich“ des Pages-Dashboards: dem Konto oder einer seiner Gruppen zugewiesen, nicht archiviert, Status mit dem Schlüssel `review` in der Ablaufdefinition jedes Projekts, ein erledigter Status zählt nie. Ein Eintrag ist `{ id, key, title, project? }`; `project` ist der Projektname, `title` und `project` sind höchstens 200 Zeichen lang.
+
+**Aufgaben** (`tasks`, Zusatz). Die nächsten eigenen offenen Tickets in der Reihenfolge von „Meine Aufgaben“ des Pages-Dashboards, höchstens 5; die Reihenfolge wird vor der Begrenzung angewendet. Ein Eintrag ist `{ id, key, title, status, inProgress?, project? }`: `status` ist der Anzeigename des Status, `inProgress` ist `true` nur, wenn der Status den Schlüssel `in_progress` hat, und fehlt sonst. Beide Ticketlisten lesen über denselben Ticketdienst wie die Webseiten, das Konto sieht darin nur, was es dort sehen darf.
+
+**Antwortgröße.** Ein `dashboard` ist höchstens 262144 UTF-16-Codeeinheiten lang. Würde es länger, lässt Pages zuerst `statuses` aller Projekte weg und kürzt dann die Projektliste vom Ende her, jeweils um die Hälfte, bis es passt. Die übrigen Abschnitte sind auf wenige kurze Einträge begrenzt.
 
 ### avatar_get und avatar
 
@@ -334,7 +406,7 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
 
 ### Rechte, Sitzung und Fehler
 
-- Jede Antwort geht von dem Konto aus, zu dem die Sitzung jetzt gehört, und liest Projekte, Läufe und Bild über die Dienste, die die aktuellen Rechte anwenden. Frühere Antworten oder ein Zwischenspeicher der App gelten nichts.
+- Jede Antwort geht von dem Konto aus, zu dem die Sitzung jetzt gehört, und liest Projekte, Ticketzahlen, Tickets, Läufe und Bild über die Dienste, die die aktuellen Rechte anwenden. Frühere Antworten oder ein Zwischenspeicher der App gelten nichts.
 - Ist die Sitzung beendet oder das Konto deaktiviert, antwortet Pages auf das `dashboard_get` oder `avatar_get` mit `authentication_failed` (mit der `requestId` der Anfrage) und trennt mit Code 1008 („Session ended“), wie bei der regelmäßigen Prüfung.
 - Kann Pages eine Anfrage gar nicht beantworten (zum Beispiel wegen einer Störung der Datenbank), antwortet es mit `server_unavailable` und derselben `requestId`; die Verbindung bleibt.
 - Anfragen laufen in der Reihenfolge ihres Eintreffens; die Antworten tragen die `requestId` ihrer Anfrage. Wie bei jeder Nachricht zählen sie zum Rate-Limit (30 in 10 Sekunden), zu den höchstens 8 unerledigten Nachrichten und, wenn sie abgelehnt werden, zu den fünf abgelehnten Nachrichten in Folge; eine erfolgreiche Antwort setzt diesen Zähler zurück.
@@ -343,17 +415,21 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
 
 Das Vertragsdokument des Clients lag bei der Umsetzung in Pages nicht vor; die Erweiterung folgt der damaligen Beschreibung. Wo der Vertrag Spielraum lässt, hat Pages die kleinste mögliche Abbildung gewählt. Diese Entscheidungen muss der Client bestätigen:
 
-| Punkt                                                 | Entscheidung von Pages                                                        |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Fehler bei unbekannter oder veralteter Avatar-Version | `invalid_message`; kein neuer Fehlercode                                      |
-| Laufzustand `blocked`                                 | wird nie gesendet, Pages hat keinen solchen Laufzustand                       |
-| `completed`, `cancelled`, `failed` bei Läufen         | werden nie gesendet, nur aktive Läufe kommen vor                              |
-| Schrittzustand                                        | `waiting`, `running`, `paused`, `blocked`, `completed`, `failed`, `cancelled` |
-| Start und Ende des Ablaufs                            | sind keine Schritte; die Nummern behalten die Zählung der Planseite           |
-| Schleife (Dashboard)                                  | eine Stufe `loop` mit der Schleife als einem Schritt, ohne ihre Mitglieder    |
-| `icon` eines Projekts                                 | immer `null`                                                                  |
-| `progress` eines Projekts                             | gespeicherte Prozent plus Ziele; `null` ohne Ziele                            |
-| `ticket` eines Laufs                                  | nur bei genau einem Ticket                                                    |
+| Punkt                                                  | Entscheidung von Pages                                                             |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Fehler bei unbekannter oder veralteter Avatar-Version  | `invalid_message`; kein neuer Fehlercode                                           |
+| Laufzustand `blocked`                                  | wird nie gesendet, Pages hat keinen solchen Laufzustand                            |
+| `completed`, `cancelled`, `failed` bei Läufen          | werden nie gesendet, nur aktive Läufe kommen vor                                   |
+| Schrittzustand                                         | `waiting`, `running`, `paused`, `blocked`, `completed`, `failed`, `cancelled`      |
+| Start und Ende des Ablaufs                             | sind keine Schritte; die Nummern behalten die Zählung der Planseite                |
+| Schleife (Dashboard)                                   | eine Stufe `loop` mit der Schleife als einem Schritt, ohne ihre Mitglieder         |
+| `icon` eines Projekts                                  | immer `null`                                                                       |
+| `progress` eines Projekts                              | echte Ticketzahlen wie die Projektübersicht des Web-Dashboards; `null` ohne Ticket |
+| `assigned` eines Projekts                              | `true` für Mitglieder, `false` für jedes andere sichtbare Projekt                  |
+| `project` eines Tickets in `reviewTickets` und `tasks` | der Projektname als Text                                                           |
+| `status` eines Tickets in `tasks`                      | der Anzeigename des Status; `inProgress` bei Schlüssel `in_progress`               |
+| Blockierter Lauf (`blocked`)                           | beendet in Pages, daher kein Laufzustand; `attention: "blocked"` in `plans`        |
+| `ticket` eines Laufs                                   | nur bei genau einem Ticket                                                         |
 
 ## Erweiterung plans.v1
 
@@ -366,7 +442,7 @@ Die App fragt im Vordergrund weiterhin alle 10 Sekunden mit `plans_sync` ab. Das
 ### Welche Pläne und welcher Lauf
 
 - Zur Liste gehören die Pläne, die das Konto jetzt lesen darf und die zusätzlich eine dieser Bedingungen erfüllen: eigener Plan oder Plan des eigenen Teams (beides zusammen ist das Bearbeitungsrecht, `canEdit`), oder es gibt einen eigenen Lauf des Kontos. Global oder anderweitig geteilte Pläne ohne eigenen Lauf gehören nicht dazu.
-- Je Plan zählt nur der neueste **eigene** Lauf. Führt nur ein Kollege einen Team-Plan aus, steht der Plan auf `idle`. Läufe anderer Personen liest Pages für diese Erweiterung nie und überträgt sie nie; ein Lauf ist weiterhin nur für die Person lesbar, die ihn gestartet hat.
+- Je Plan zählt nur der neueste **eigene** Lauf. Führt nur ein Kollege einen Team-Plan aus, steht der Plan auf `idle`. Läufe anderer Personen stehen weder in `plans` noch in `plan_get` ohne `runId`; die Liste und der Lauf einer Zeile sind weiterhin nur die der Person, die ihn gestartet hat. Einen fremden Lauf eines lesbaren Plans liest nur `plan_get` mit `runId` (siehe [plans.team.v1](#erweiterung-plansteamv1)).
 
 ### plans_sync und plans
 
@@ -420,16 +496,21 @@ Die App fragt im Vordergrund weiterhin alle 10 Sekunden mit `plans_sync` ab. Das
 
 **Zeile.** Eine neue oder vollständige Zeile enthält alle Felder mit Wert. Eine Änderung enthält `id` und nur die geänderten Felder; der Wert `null` bedeutet, dass das Feld weggefallen ist.
 
-| Feld            | Inhalt                                                                                                                                               |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`            | Plan-ID, höchstens 200 Zeichen                                                                                                                       |
-| `name`          | Planname, höchstens 200 Zeichen, sonst gekürzt                                                                                                       |
-| `status`        | `idle`, `running`, `pausing`, `paused`, `stopping`, `completed`, `failed` oder `cancelled`; `idle` heißt: kein lesbarer eigener Lauf                 |
-| `runId`         | ID des eigenen Laufs; fehlt bei `idle`                                                                                                               |
-| `step`          | Namen der gerade laufenden Schritte, mit `, ` verbunden, höchstens 200 Zeichen; fehlt, wenn keiner läuft                                             |
-| `done`, `total` | erfolgreich erledigte und alle Schritte des Laufs (ganze Zahlen ≥ 0), ohne Start, Ende, Entscheidungen und übersprungene Schritte; fehlen bei `idle` |
-| `error`         | `{ "code": <Text oder null>, "step": <Text oder null> }`; nur vorhanden, wenn ein Schritt oder der Lauf fehlgeschlagen ist                           |
-| `at`            | ISO-8601-Zeit: Ende des Laufs, sonst sein Start; fehlt bei `idle`                                                                                    |
+| Feld                       | Inhalt                                                                                                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                       | Plan-ID, höchstens 200 Zeichen                                                                                                                       |
+| `name`                     | Planname, höchstens 200 Zeichen, sonst gekürzt                                                                                                       |
+| `projectId`, `projectName` | Zusatz: das Projekt des Plans (Name höchstens 200 Zeichen); fehlen nur bei einer Projekt-ID über 200 Zeichen                                         |
+| `status`                   | `idle`, `running`, `pausing`, `paused`, `stopping`, `completed`, `failed` oder `cancelled`; `idle` heißt: kein lesbarer eigener Lauf                 |
+| `runId`                    | ID des eigenen Laufs; fehlt bei `idle`                                                                                                               |
+| `step`                     | Namen der gerade laufenden Schritte, mit `, ` verbunden, höchstens 200 Zeichen; fehlt, wenn keiner läuft                                             |
+| `done`, `total`            | erfolgreich erledigte und alle Schritte des Laufs (ganze Zahlen ≥ 0), ohne Start, Ende, Entscheidungen und übersprungene Schritte; fehlen bei `idle` |
+| `error`                    | `{ "code": <Text oder null>, "step": <Text oder null> }`; nur vorhanden, wenn ein Schritt oder der Lauf fehlgeschlagen ist                           |
+| `at`                       | ISO-8601-Zeit: Ende des Laufs, sonst sein Start; fehlt bei `idle`                                                                                    |
+| `agent`                    | Zusatz: Anzeigename des Agents im laufenden Schritt (der erste laufende Agent-Schritt), höchstens 200 Zeichen; fehlt, wenn kein Agent-Schritt läuft  |
+| `attention`                | Zusatz: `failed`, `interrupted`, `blocked` oder `closeout_open`; nur beim beendeten eigenen Lauf, der auf die Person wartet (siehe unten)            |
+
+**`attention`.** Der neueste eigene Lauf eines Plans ist beendet und wartet auf die Person, die ihn gestartet hat, aus denselben Gründen, aus denen die Planseite „Fortsetzen“ anbietet und das Pages-Dashboard den Lauf unter „Braucht dich“ nennt: `failed` (ein Schritt oder der Lauf ist fehlgeschlagen), `interrupted` (der Prozess ging verloren), `blocked` (ein Schritt meldete eine Blockade) und `closeout_open` (der Abschluss ist offen). Ein Lauf, den die Person selbst gestoppt hat, wartet auf niemanden und trägt kein `attention`. Wie im Web zählt nur ein Lauf, dessen Start höchstens 14 Tage zurückliegt. `status` bleibt unverändert (`failed` auch bei `closeout_open`); die App zeigt „Blockiert“ bei `attention: "blocked"`. Pages hat keinen Laufzustand `blocked`: Ein blockierter Lauf ist dort beendet, deshalb gibt es nur dieses Zusatzfeld. In einer Änderungszeile bedeutet `null`, dass `projectId`, `projectName`, `agent` oder `attention` weggefallen sind; eine Änderung, die nur neue Felder enthält, ist eine gültige Zeile (`id` und die geänderten Felder).
 
 `error.code` ist nur ein maschineller Code nach `^[a-z][a-z0-9_.:-]{0,99}$` (derselbe Code wie `reason` der Benachrichtigungen). Jeder andere Fehlerinhalt ergibt `null`, damit Pfade oder Provider-Ausgaben nie übertragen werden. `error.step` ist der höchstens 200 Zeichen lange Name des ersten fehlgeschlagenen Schritts, `null`, wenn nur der Lauf fehlschlug. Zeichenangaben sind UTF-16-Codeeinheiten; ein gekürzter Text endet nie mit einem halben Zeichen.
 
@@ -447,7 +528,7 @@ Innerhalb jeder Klasse gilt `at` absteigend und danach `name`; Zeilen ohne `at` 
 
 ### plan_get und plan
 
-**`plan_get`** (App → Pages) fragt nach dem neuesten eigenen Lauf eines Plans, mit dessen Stufen:
+**`plan_get`** (App → Pages) fragt nach dem neuesten eigenen Lauf eines Plans, mit dessen Stufen; mit `runId` ([plans.team.v1](#erweiterung-plansteamv1)) nach einem bestimmten Lauf des Plans:
 
 ```json
 {
@@ -458,7 +539,7 @@ Innerhalb jeder Klasse gilt `at` absteigend und danach `name`; Zeilen ohne `at` 
 }
 ```
 
-`planId` ist 1 bis 200 Zeichen lang.
+`planId` ist 1 bis 200 Zeichen lang; `runId` ist optional und ebenfalls 1 bis 200 Zeichen lang.
 
 **`plan`** (Pages → App) antwortet mit derselben `requestId`:
 
@@ -698,6 +779,35 @@ Es gelten unverändert die Regeln von `plans.v1`: nur eigene Läufe des Kontos, 
 ### Abnahme
 
 Pages ist über ein isoliertes Pages mit eigener Datenbank auf einem freien Loopback-Port geprüft (Capability, Anfragen mit und ohne `flow`, Ablehnung eines falschen `flow`) und über einen gezielten Einzeltest der Abbildung mit einem Lauf aus Start, Entscheidung mit übersprungenem Zweig, Schleife mit Iterationen, parallelen Scripts und Ende (Änderungen nur in der Schleife, neue Iteration, Endzustand, Wiederverbindung, Framegrenze). Eine Abnahme mit der App Pica Mobile gegen einen echten Lauf steht aus, bis die App die Erweiterung umsetzt, und wird gesondert dokumentiert.
+
+## Erweiterung plans.team.v1
+
+Die Erweiterung lässt die App einen Lauf eines Plans lesen, den eine andere Person gestartet hat, zum Beispiel einen Eintrag aus `dashboard.teamRuns`. Sie fügt keine Nachricht hinzu: `plan_get` bekommt das optionale Feld `runId`. Sie ist **nur lesend**.
+
+Pages nennt `plans.team.v1` in `connected.payload.server.capabilities` nur zusammen mit `plans.v1`. Nur wenn die App die Fähigkeit in `connected` sieht, sendet sie `runId`. Sendet eine App `runId` ohne die Fähigkeit, antwortet Pages mit `invalid_message`. Eine App, die die Erweiterung nicht kennt, sieht keine Änderung: Nachrichten von `plans.v1` und `dashboard.v1` behalten ihre Form.
+
+**Anfrage.**
+
+```json
+{
+  "version": 1,
+  "type": "plan_get",
+  "requestId": "g3",
+  "payload": { "planId": "p7", "runId": "…", "flow": true }
+}
+```
+
+**Antwort.** Wie bisher `{ planId, access: "ok", run }`; `run` hat die Form von `plans.v1`, mit `flow` auch die von [plans.flow.v1](#erweiterung-plansflowv1). Pages antwortet `{ planId, access: "gone" }`, wenn
+
+- das Konto den Plan nicht oder nicht mehr lesen darf,
+- der Lauf nicht existiert oder nicht zu diesem Plan gehört oder
+- das Konto nicht alles lesen darf, was der Lauf benutzt hat (Tickets, Wiki-Seiten, Arbeitsumgebungen): Ein Lauf ohne Leserecht auf den ganzen Inhalt wird nie teilweise geliefert. Dann steht `canOpen` im `teamRuns`-Eintrag auf `false`.
+
+Auch ein eigener, älterer Lauf des Plans ist so lesbar.
+
+**Fremde Läufe.** Bei einem Lauf, den eine andere Person gestartet hat, ist `run.startedByAccountId` die Konto-ID dieser Person und `run.canResume` immer `false`, auch für einen pausierten Lauf und auch, wenn das Konto ihn auf der Planseite steuern dürfte. Steuerbefehle für einen solchen Lauf lehnt Pages ab: `plan_run_control` antwortet mit `forbidden`, solange das Konto den Lauf lesen darf, sonst mit `not_found` (siehe [plans.control.v1](#erweiterung-planscontrolv1)). Pages sendet für fremde Läufe keine Meldungen von sich aus: Weder `plans` noch eine andere Nachricht kündigt sie an. Die App fragt solange ihre Ansicht offen ist alle 30 Sekunden mit `plan_get` neu.
+
+**Rechte.** Wer einen Plan lesen darf, darf jeden Lauf dieses Plans lesen, gleich wer ihn gestartet hat; Pages prüft das bei jeder Anfrage neu mit denselben Regeln wie die Web-Ansicht eines Laufs. Aus dem Lauf verlassen nur Namen, Nummern, Zustände und Fehlercodes den Server, nie Ergebnisse, Ausgaben, Sitzungen, Prompts, Parameter oder Pfade.
 
 ## Erweiterung plans.control.v1
 
@@ -1709,7 +1819,7 @@ Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
 - `method: "session"` weist eine solche Sitzung vor. Sie ist 14 Tage gültig, wie im Browser.
 - Konten, die ihr Passwort erst ändern müssen, können sich nicht verbinden (`password_change_required`), ebenso wenig wie sie Pages im Browser nutzen können.
 
-Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1` und `chat_delete` der Erweiterung `chat.delete`.
+Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1` und mit `runId` der Erweiterung `plans.team.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1` und `chat_delete` der Erweiterung `chat.delete`.
 
 Pages prüft die Sitzung einer Verbindung etwa jede Minute neu. Wurde sie beendet oder das Konto deaktiviert, sendet Pages `authentication_failed` und trennt mit Code 1008 („Session ended“). Schlägt nur die Prüfung selbst fehl (zum Beispiel wegen einer Störung der Datenbank), bleibt die Verbindung bestehen.
 

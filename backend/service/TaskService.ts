@@ -23,6 +23,7 @@ import type { PermissionService } from "@/backend/auth/PermissionService";
 import type {
   FindWorkItemsOptions,
   MilestoneInitiativeLink,
+  ProjectStatusWorkItemCounts,
   ProjectWorkItemCounts,
   TaskRepository,
   WorkItemsOverview,
@@ -691,6 +692,18 @@ export class TaskService {
     projectIds: readonly string[],
   ): Promise<ReadonlyMap<string, ProjectWorkItemCounts>> {
     return this.reader.countWorkItemsByProject(actor, projectIds);
+  }
+
+  /**
+   * Returns the ticket count per workflow status of each already access-checked project.
+   * @param actor - Account whose current ticket scope is enforced.
+   * @param projectIds - Requested projects, restricted to current actor access.
+   */
+  public async countWorkItemsByProjectAndStatus(
+    actor: User,
+    projectIds: readonly string[],
+  ): Promise<ProjectStatusWorkItemCounts> {
+    return this.reader.countWorkItemsByProjectAndStatus(actor, projectIds);
   }
 
   /**

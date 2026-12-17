@@ -3,6 +3,11 @@ import {
   PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH,
 } from "@/definition/PicaMobileProtocol";
 
+import {
+  DASHBOARD_ATTENTION_DAYS,
+  DASHBOARD_ATTENTION_KINDS,
+} from "@/backend/service/agents/AgentPlanDashboardRuns";
+
 import { toPicaMobileRunStatus } from "../PicaMobileRunMapping";
 
 import type {
@@ -11,6 +16,7 @@ import type {
 } from "@/backend/service/agents/AgentPlanOverview";
 import type { PicaMobilePlansReadOptions } from "./PicaMobilePlansProvider";
 import type {
+  PicaMobilePlanAttention,
   PicaMobilePlanRow,
   PicaMobilePlanRowChange,
   PicaMobilePlanRowField,
@@ -25,10 +31,13 @@ export interface PicaMobilePlanRowsChange {
 }
 
 const STEP_SEPARATOR = ", ";
+const ATTENTION_WINDOW_MILLISECONDS = DASHBOARD_ATTENTION_DAYS * 86_400_000;
 
 /** Every field besides `id`, in the order a row lists them. */
 const ROW_FIELDS: readonly PicaMobilePlanRowField[] = [
   "name",
+  "projectId",
+  "projectName",
   "status",
   "runId",
   "step",
@@ -37,6 +46,8 @@ const ROW_FIELDS: readonly PicaMobilePlanRowField[] = [
   "error",
   "at",
   "state",
+  "agent",
+  "attention",
 ];
 
 /**
@@ -57,17 +68,42 @@ export function truncatePlanText(text: string): string {
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-function toIsoTime(text: string): string | undefined {
+/**
+ * Names a stored time as an ISO-8601 instant.
+ * @param text - The stored time.
+ * @returns The instant in UTC, or `undefined` for a text that is no time.
+ */
+export function toIsoTime(text: string): string | undefined {
   const time = Date.parse(text);
 
   return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
+/**
+ * What an ended own run waits for, as the dashboard of the web names it.
+ * @returns The reason while the run started within the window of the web
+ * dashboard; otherwise `undefined`.
+ */
+function toAttention(
+  run: AgentPlanOverviewRun,
+  now: number,
+): PicaMobilePlanAttention | undefined {
+  const attention = DASHBOARD_ATTENTION_KINDS.find(
+    (kind) => kind === run.resumeKind,
+  );
+
+  return Date.parse(run.startedAt) >= now - ATTENTION_WINDOW_MILLISECONDS
+    ? attention
+    : undefined;
+}
+
 function runFields(
   run: AgentPlanOverviewRun,
   options: PicaMobilePlansReadOptions,
-): Omit<PicaMobilePlanRow, "id" | "name"> {
+  now: number,
+): Omit<PicaMobilePlanRow, "id" | "name" | "projectId" | "projectName"> {
   const at = toIsoTime(run.at);
+  const attention = toAttention(run, now);
 
   return {
     status: toPicaMobileRunStatus(run.status),
@@ -75,6 +111,8 @@ function runFields(
     ...(run.runningSteps.length === 0
       ? {}
       : { step: truncatePlanText(run.runningSteps.join(STEP_SEPARATOR)) }),
+    ...(run.agent === null ? {} : { agent: truncatePlanText(run.agent) }),
+    ...(attention === undefined ? {} : { attention }),
     done: run.completedSteps,
     total: run.totalSteps,
     ...(run.failure === null
@@ -93,27 +131,48 @@ function runFields(
   };
 }
 
+/** The project of a plan; an identifier longer than the protocol allows is left out with it. */
+function projectFields(
+  entry: AgentPlanOverviewEntry,
+): Pick<PicaMobilePlanRow, "projectId" | "projectName"> {
+  return entry.projectId.length > PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH
+    ? {}
+    : {
+        projectId: entry.projectId,
+        projectName: truncatePlanText(entry.projectName),
+      };
+}
+
 /**
  * Maps a plan of the overview onto a row of `plans`.
  * @param entry - The plan with its latest own run.
  * @param options - Whether a row of a run carries its `state` key, which
  * only a connection that asked for `flow` gets.
+ * @param now - The time in milliseconds the `attention` window of the run is
+ * measured against.
  * @returns The row, or `null` for a plan identifier longer than the
  * protocol allows.
  */
 export function toPlanRow(
   entry: AgentPlanOverviewEntry,
   options: PicaMobilePlansReadOptions,
+  now: number,
 ): PicaMobilePlanRow | null {
   if (entry.planId.length > PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH) {
     return null;
   }
 
   const name = truncatePlanText(entry.name);
+  const project = projectFields(entry);
 
   return entry.run === null
-    ? { id: entry.planId, name, status: "idle" }
-    : { id: entry.planId, name, ...runFields(entry.run, options) };
+    ? { id: entry.planId, name, ...project, status: "idle" }
+    : {
+        id: entry.planId,
+        name,
+        ...project,
+        ...runFields(entry.run, options, now),
+      };
 }
 
 function rank(row: PicaMobilePlanRow): number {
@@ -195,6 +254,8 @@ function diffRow(
   const change: PicaMobilePlanRowChange = {
     id: next.id,
     name: changedValue(previous.name, next.name),
+    projectId: changedValue(previous.projectId, next.projectId),
+    projectName: changedValue(previous.projectName, next.projectName),
     status: changedValue(previous.status, next.status),
     runId: changedValue(previous.runId, next.runId),
     step: changedValue(previous.step, next.step),
@@ -203,6 +264,8 @@ function diffRow(
     error: changedValue(previous.error, next.error),
     at: changedValue(previous.at, next.at),
     state: changedValue(previous.state, next.state),
+    agent: changedValue(previous.agent, next.agent),
+    attention: changedValue(previous.attention, next.attention),
   };
 
   return ROW_FIELDS.some((field) => change[field] !== undefined)

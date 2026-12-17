@@ -59,6 +59,7 @@ export interface AgentPlanDashboardRun {
   readonly runId: string;
   readonly planId: string;
   readonly planName: string;
+  readonly projectId: string;
   readonly projectName: string;
   readonly status: AgentPlanRun["status"];
   readonly startedAt: string;
@@ -229,6 +230,7 @@ export class AgentPlanDashboardRunService {
         runId: run.id,
         planId: plan.id,
         planName: plan.name,
+        projectId: plan.projectId,
         projectName: plan.projectName,
         status: run.status,
         startedAt: run.startedAt,

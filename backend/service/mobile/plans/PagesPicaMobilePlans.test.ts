@@ -79,8 +79,14 @@ describe("PagesPicaMobilePlans", () => {
   it("reads the rows of the account and drops plans the protocol cannot hold", async () => {
     const held = setup();
     held.overview.read.mockResolvedValue([
-      { planId: "a", name: "A", run: null },
-      { planId: "x".repeat(300), name: "Long", run: null },
+      { planId: "a", name: "A", projectId: "pr", projectName: "P", run: null },
+      {
+        planId: "x".repeat(300),
+        name: "Long",
+        projectId: "pr",
+        projectName: "P",
+        run: null,
+      },
     ]);
 
     const outcome = await held.provider.open().readPlans(session, {
@@ -89,7 +95,15 @@ describe("PagesPicaMobilePlans", () => {
 
     expect(outcome).toEqual({
       kind: "ready",
-      rows: [{ id: "a", name: "A", status: "idle" }],
+      rows: [
+        {
+          id: "a",
+          name: "A",
+          projectId: "pr",
+          projectName: "P",
+          status: "idle",
+        },
+      ],
     });
     expect(mocks.logEvent).not.toHaveBeenCalled();
   });
@@ -139,7 +153,9 @@ describe("PagesPicaMobilePlans", () => {
       await held.open().readPlans(session, { withState: false }),
     ).toMatchObject({ kind: "ready" });
   });
+});
 
+describe("PagesPicaMobilePlans reading one plan", () => {
   it("reads one plan: gone, without a run and with a run", async () => {
     const held = setup();
     const reader = held.provider.open();

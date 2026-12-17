@@ -24,6 +24,12 @@ export interface ProjectWorkItemCounts {
   readonly total: number;
 }
 
+/** Tickets per workflow status of each project, by project and then by status identifier. */
+export type ProjectStatusWorkItemCounts = ReadonlyMap<
+  string,
+  ReadonlyMap<string, number>
+>;
+
 /**
  * Actor and time boundaries the dashboard counters are computed for.
  * @remarks
@@ -75,6 +81,18 @@ function addToProjectCounts(
     done: current.done + (isDone ? count : 0),
     total: current.total + count,
   });
+}
+
+function addToStatusCounts(
+  countsByProject: Map<string, Map<string, number>>,
+  row: readonly DatabaseValue[],
+): void {
+  const projectId = readTextColumn(row, 0, "project_id");
+  const statusId = readTextColumn(row, 1, "status_id");
+  const counts = countsByProject.get(projectId) ?? new Map<string, number>();
+
+  counts.set(statusId, readCountColumn(row, 2, "item_count"));
+  countsByProject.set(projectId, counts);
 }
 
 /** Owns the aggregate work item counters of dashboards and project lists. */
@@ -181,6 +199,54 @@ export class WorkItemCountRepository {
 
     for (const row of rows) {
       addToProjectCounts(countsByProject, row);
+    }
+
+    return countsByProject;
+  }
+
+  /**
+   * Returns the ticket count per workflow status of each project with a single query.
+   *
+   * @param projectIds - Projects already verified as accessible to the actor.
+   * @param visibility - Server-resolved ticket scope of the actor.
+   * @returns The non-archived tickets by project and status; a project or status
+   * without tickets has no entry.
+   */
+  public async countByProjectAndStatus(
+    projectIds: readonly string[],
+    visibility?: WorkItemVisibility,
+  ): Promise<ProjectStatusWorkItemCounts> {
+    const countsByProject = new Map<string, Map<string, number>>();
+
+    if (projectIds.length === 0) {
+      return countsByProject;
+    }
+
+    const { parameters, placeholders } = createInClause(
+      "status_counts_project_id",
+      projectIds,
+    );
+    const departmentScope = createWorkItemVisibility(visibility);
+    const rows = await this.database.query(
+      `
+        SELECT
+            work_items.project_id,
+            work_items.status_id,
+            COUNT(*) AS item_count
+        FROM work_items
+        INNER JOIN workflow_statuses AS statuses
+            ON statuses.id = work_items.status_id
+        WHERE work_items.project_id IN (${placeholders})
+            AND ${departmentScope.condition}
+            AND work_items.archived_at IS NULL
+        GROUP BY work_items.project_id, work_items.status_id
+        ORDER BY work_items.project_id, work_items.status_id;
+      `,
+      { ...parameters, ...departmentScope.parameters },
+    );
+
+    for (const row of rows) {
+      addToStatusCounts(countsByProject, row);
     }
 
     return countsByProject;

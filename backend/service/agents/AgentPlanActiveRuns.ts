@@ -20,6 +20,8 @@ export interface AgentPlanActiveStep {
   /** Position in the flow; Start is number one, so the first step is number two. */
   readonly number: number;
   readonly isLoop: boolean;
+  /** Whether the step is an agent node; its name is the display name of the agent. */
+  readonly isAgent: boolean;
 }
 
 /**
@@ -79,7 +81,14 @@ export function activeStages(
           node.type === "stack"
         )
           return [];
-        return [{ id, number, isLoop: node.type === "loop" }];
+        return [
+          {
+            id,
+            number,
+            isLoop: node.type === "loop",
+            isAgent: node.type === "agent",
+          },
+        ];
       }),
     )
     .filter((stage) => stage.length > 0);
@@ -87,9 +96,9 @@ export function activeStages(
 
 async function readCanResume(
   run: AgentPlanRun,
-  readControl: (planId: string) => Promise<AgentPlanControl>,
+  readControl: ((planId: string) => Promise<AgentPlanControl>) | null,
 ): Promise<boolean> {
-  if (run.status !== "paused") return false;
+  if (readControl === null || run.status !== "paused") return false;
   try {
     const control = await readControl(run.planId);
     return control.runId === run.id && control.canResume;
@@ -122,14 +131,15 @@ async function readActiveRun(
  * @param dependencies - Reads the private snapshot of the run.
  * @param run - The authorized view of the run, active or ended.
  * @param readControl - Reads the current control state of a plan; asked only
- * for a paused run.
+ * for a paused run. `null` for a run the reader only reads, which never
+ * counts as resumable.
  * @returns The run with its stages and structure; only node identifiers,
  * numbers, kinds and display names leave the snapshot.
  */
 export async function describePlanRun(
   dependencies: Pick<PlanDependencies, "runs">,
   run: AgentPlanRun,
-  readControl: (planId: string) => Promise<AgentPlanControl>,
+  readControl: ((planId: string) => Promise<AgentPlanControl>) | null,
 ): Promise<AgentPlanActiveRun> {
   const snapshot = readPlanSnapshot(await dependencies.runs.snapshot(run.id));
   return {

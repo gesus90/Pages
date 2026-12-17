@@ -20,8 +20,9 @@ async function isSpeechAvailable(
   }
 }
 
-// `plans.control.v1` and `plans.edit.v1` are named only while the plans
-// provider offers run control and plan editing.
+// `plans.control.v1`, `plans.edit.v1` and `plans.team.v1` are named only
+// while the plans provider offers run control, plan editing and reading the
+// runs of a team.
 function planCapabilities(
   plans: PicaMobileConnectionOptions["plans"],
 ): readonly PicaMobileCapability[] {
@@ -29,6 +30,9 @@ function planCapabilities(
   return [
     PICA_MOBILE_CAPABILITY.PLANS_V1,
     PICA_MOBILE_CAPABILITY.PLANS_FLOW_V1,
+    ...(plans.readsTeamRuns === true
+      ? [PICA_MOBILE_CAPABILITY.PLANS_TEAM_V1]
+      : []),
     ...(plans.control === undefined
       ? []
       : [PICA_MOBILE_CAPABILITY.PLANS_CONTROL_V1]),

@@ -36,6 +36,7 @@ interface Doubles {
   readonly currentUser: unknown;
   readonly runs: () => Promise<unknown[]>;
   readonly projects: () => Promise<unknown[]>;
+  readonly assigned: () => Promise<unknown[]>;
   readonly userService: Record<string, unknown>;
 }
 
@@ -44,13 +45,28 @@ function dashboard(overrides: Partial<Doubles> = {}): PagesPicaMobileDashboard {
     currentUser: user(),
     runs: async () => [],
     projects: async () => [],
+    assigned: async () => [],
     userService: {},
     ...overrides,
   };
   const services = {
     authService: { getAuthenticatedUser: async () => doubles.currentUser },
     agentPlanActiveRunService: { list: doubles.runs },
-    projectService: { findAssigned: doubles.projects },
+    agentPlanDashboardRunService: {
+      read: async () => ({ needsAttention: [], running: [] }),
+    },
+    permissionService: { allows: async () => true },
+    projectService: {
+      findAll: doubles.projects,
+      findAssigned: doubles.assigned,
+    },
+    taskService: {
+      countWorkItemsByProject: async () =>
+        new Map([["p", { done: 1, total: 2 }]]),
+      countWorkItemsByProjectAndStatus: async () => new Map(),
+      findAllStatuses: async () => [],
+      findAll: async () => [],
+    },
     userService: doubles.userService,
   } as unknown as PicaMobileDashboardServices;
 
@@ -80,11 +96,6 @@ describe("PagesPicaMobileDashboard.readDashboard", () => {
   });
 
   it("reads profile, runs and projects", async () => {
-    const entry = (goalCount: number): Record<string, unknown> => ({
-      project: { id: "p", name: "Project", progress: 40 },
-      goalCount,
-      completedGoalCount: 1,
-    });
     const outcome = await dashboard({
       currentUser: imageUser,
       userService: imageService,
@@ -102,7 +113,11 @@ describe("PagesPicaMobileDashboard.readDashboard", () => {
           canResume: false,
         },
       ],
-      projects: async () => [entry(0), entry(2)],
+      projects: async () => [
+        { id: "q", name: "Other", updatedAt: "2026-01-01 10:00:00" },
+        { id: "p", name: "Project", updatedAt: "2026-01-02 10:00:00" },
+      ],
+      assigned: async () => [{ project: { id: "p" } }],
     }).readDashboard(session);
 
     expect(outcome).toMatchObject({
@@ -117,10 +132,19 @@ describe("PagesPicaMobileDashboard.readDashboard", () => {
         projects: {
           status: "ready",
           items: [
-            { id: "p", assigned: true, icon: null, progress: null },
-            { progress: { percent: 40, completed: 1, total: 2 } },
+            {
+              id: "p",
+              assigned: true,
+              icon: null,
+              progress: { percent: 50, completed: 1, total: 2 },
+              statuses: [],
+            },
+            { id: "q", assigned: false, progress: null },
           ],
         },
+        teamRuns: { status: "ready", items: [] },
+        reviewTickets: { status: "ready", items: [] },
+        tasks: { status: "ready", items: [] },
       },
     });
   });

@@ -9,6 +9,7 @@ import { visibleTaskHistory } from "./TaskHistoryVisibility";
 import type { ServerCache } from "@/backend/cache/ServerCache";
 import type {
   FindWorkItemsOptions,
+  ProjectStatusWorkItemCounts,
   ProjectWorkItemCounts,
   TaskRepository,
   WorkItemsOverview,
@@ -273,6 +274,22 @@ export class TaskReadService {
     projectIds: readonly string[],
   ): Promise<ReadonlyMap<string, ProjectWorkItemCounts>> {
     return this.taskRepository.countWorkItemsByProject(
+      projectIds,
+      await this.access.visibility(actor),
+    );
+  }
+
+  /**
+   * Returns the ticket count per workflow status of each already access-checked project.
+   *
+   * @param actor - Account whose current ticket scope is enforced.
+   * @param projectIds - Requested projects, restricted to current actor access.
+   */
+  public async countWorkItemsByProjectAndStatus(
+    actor: User,
+    projectIds: readonly string[],
+  ): Promise<ProjectStatusWorkItemCounts> {
+    return this.taskRepository.countWorkItemsByProjectAndStatus(
       projectIds,
       await this.access.visibility(actor),
     );

@@ -19,6 +19,8 @@ import type {
 } from "@/definition/PicaMobileProtocol";
 
 const LIMIT = PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH;
+const NOW = Date.parse("2026-01-03T00:00:00.000Z");
+const PROJECT = { projectId: "pr", projectName: "Project" };
 
 function run(
   overrides: Partial<AgentPlanOverviewRun> = {},
@@ -27,10 +29,13 @@ function run(
     id: "run-1",
     status: "running",
     runningSteps: [],
+    agent: null,
     completedSteps: 1,
     totalSteps: 3,
     failure: null,
+    startedAt: "2026-01-02T03:04:05.000Z",
     at: "2026-01-02T03:04:05.000Z",
+    resumeKind: null,
     state: "s1",
     ...overrides,
   };
@@ -68,15 +73,20 @@ describe("truncatePlanText", () => {
 describe("toPlanRow", () => {
   it("maps a plan without a run to idle", () => {
     expect(
-      toPlanRow({ planId: "p", name: "Plan", run: null }, { withState: false }),
-    ).toEqual({ id: "p", name: "Plan", status: "idle" });
+      toPlanRow(
+        { planId: "p", name: "Plan", ...PROJECT, run: null },
+        { withState: false },
+        NOW,
+      ),
+    ).toEqual({ id: "p", name: "Plan", ...PROJECT, status: "idle" });
   });
 
   it("refuses a plan identifier beyond the protocol", () => {
     expect(
       toPlanRow(
-        { planId: "p".repeat(LIMIT + 1), name: "Plan", run: null },
+        { planId: "p".repeat(LIMIT + 1), name: "Plan", ...PROJECT, run: null },
         { withState: false },
+        NOW,
       ),
     ).toBeNull();
   });
@@ -87,13 +97,16 @@ describe("toPlanRow", () => {
         {
           planId: "p",
           name: "Plan",
+          ...PROJECT,
           run: run({ at: "not a date", status: "succeeded" }),
         },
         { withState: false },
+        NOW,
       ),
     ).toEqual({
       id: "p",
       name: "Plan",
+      ...PROJECT,
       status: "completed",
       runId: "run-1",
       done: 1,
@@ -105,15 +118,20 @@ describe("toPlanRow", () => {
     const entry = {
       planId: "p",
       name: "n".repeat(LIMIT + 1),
+      ...PROJECT,
       run: run({
         runningSteps: ["one", "two"],
+        agent: "Ed",
         failure: { code: "boom", stepName: "x".repeat(LIMIT + 1) },
+        resumeKind: "failed",
       }),
     };
 
-    expect(toPlanRow(entry, { withState: true })).toMatchObject({
+    expect(toPlanRow(entry, { withState: true }, NOW)).toMatchObject({
       name: "n".repeat(LIMIT),
       step: "one, two",
+      agent: "Ed",
+      attention: "failed",
       error: { code: "boom", step: "x".repeat(LIMIT) },
       at: "2026-01-02T03:04:05.000Z",
       state: "s1",
@@ -125,9 +143,11 @@ describe("toPlanRow", () => {
       {
         planId: "p",
         name: "n",
+        ...PROJECT,
         run: run({ failure: { code: "boom", stepName: null } }),
       },
       { withState: false },
+      NOW,
     );
 
     expect(mapped?.error).toEqual({ code: "boom", step: null });

@@ -35,7 +35,7 @@ function planned(
   number: number,
   isLoop = false,
 ): AgentPlanActiveStep {
-  return { id, number, isLoop };
+  return { id, number, isLoop, isAgent: false };
 }
 
 function entry(

@@ -1,4 +1,5 @@
 import { activeStages, describePlanRun } from "./AgentPlanActiveRuns";
+import { planResumeKind } from "./AgentPlanControl";
 import { isPlanHistoryReadFailure } from "./AgentPlanControlAccess";
 import { planRunStateKey } from "./AgentPlanRunFingerprint";
 import { readAuthorizedPlanRun } from "./AgentPlanRunReader";
@@ -7,11 +8,13 @@ import { readPlanSnapshot } from "./AgentPlanSnapshot";
 
 import type { AgentPlanLatestRunEntry } from "@/backend/database/repositories/agent/AgentPlanRunRepository";
 import type { AgentPlanRun, AgentPlanSummary } from "@/definition/AgentPlan";
+import type { AgentPlanResumeKind } from "@/definition/AgentPlanControl";
 import type {
   AgentPlanActiveRun,
   AgentPlanActiveStep,
 } from "./AgentPlanActiveRuns";
 import type { AgentPlanService, PlanDependencies } from "./AgentPlanService";
+import type { ReadableRun } from "./diagnosis/AgentPlanRunTeamReader";
 
 /** How long a checked run counts as checked; the session check of a connection has the same pace. */
 export const PLAN_OVERVIEW_CHECK_MILLISECONDS = 60_000;
@@ -33,14 +36,20 @@ export interface AgentPlanOverviewRun {
   readonly status: AgentPlanRun["status"];
   /** Names of the steps that run now, in flow order. */
   readonly runningSteps: readonly string[];
+  /** Display name of the agent of the first running agent step; `null` when no agent step runs. */
+  readonly agent: string | null;
   /** Succeeded steps, without Start, End, decisions and skipped steps. */
   readonly completedSteps: number;
   /** Every step of the run, counted like {@link completedSteps}. */
   readonly totalSteps: number;
   /** Set when a step or the run failed. */
   readonly failure: AgentPlanOverviewFailure | null;
+  /** Start of the run. */
+  readonly startedAt: string;
   /** End of the run, otherwise its start. */
   readonly at: string;
+  /** What the plan page continues the run with; `null` when nothing waits for its starter. */
+  readonly resumeKind: AgentPlanResumeKind | null;
   /** Changes exactly when something the structure view of the run shows changes. */
   readonly state: string;
 }
@@ -49,6 +58,8 @@ export interface AgentPlanOverviewRun {
 export interface AgentPlanOverviewEntry {
   readonly planId: string;
   readonly name: string;
+  readonly projectId: string;
+  readonly projectName: string;
   /** `null` when the person has no own run of the plan they may read. */
   readonly run: AgentPlanOverviewRun | null;
 }
@@ -150,20 +161,28 @@ export function summarizePlanRun(
     failed !== undefined ||
     run.status === "failed" ||
     run.controlError !== undefined;
+  const agentIds = new Set(
+    stages
+      .flat()
+      .filter((step) => step.isAgent)
+      .map((step) => step.id),
+  );
+  const running = planned.filter((step) => step.status === "running");
 
   return {
     id: run.id,
     status: run.status,
-    runningSteps: planned
-      .filter((step) => step.status === "running")
-      .map((step) => step.name),
+    runningSteps: running.map((step) => step.name),
+    agent: running.find((step) => agentIds.has(step.id))?.name ?? null,
     completedSteps: planned.filter((step) => step.status === "succeeded")
       .length,
     totalSteps: planned.length,
     failure: hasFailed
       ? { code: failureReason(run), stepName: failed?.name ?? null }
       : null,
+    startedAt: run.startedAt,
     at: run.endedAt ?? run.startedAt,
+    resumeKind: planResumeKind(run),
     state: planRunStateKey(run),
   };
 }
@@ -180,18 +199,19 @@ export function summarizePlanRun(
  */
 export class AgentPlanOverviewService {
   private readonly dependencies: PlanDependencies;
-  private readonly plans: Pick<AgentPlanService, "control">;
+  private readonly plans: Pick<AgentPlanService, "control" | "readableRun">;
   private readonly now: () => number;
 
   /**
    * Creates the service.
    * @param dependencies - Plan rights, run storage and the checks of a run.
-   * @param plans - Reads the current control state of a plan.
+   * @param plans - Reads the current control state of a plan and the runs of
+   * a plan the person may read.
    * @param now - Clock in milliseconds; tests replace it.
    */
   public constructor(
     dependencies: PlanDependencies,
-    plans: Pick<AgentPlanService, "control">,
+    plans: Pick<AgentPlanService, "control" | "readableRun">,
     now: () => number = Date.now,
   ) {
     this.dependencies = dependencies;
@@ -234,16 +254,25 @@ export class AgentPlanOverviewService {
   }
 
   /**
-   * Reads the latest own run of one plan of the overview with its structure.
-   * @param userId - The person; only their own runs are read.
+   * Reads one run of one plan with its structure.
+   * @param userId - The person.
    * @param planId - The plan.
-   * @returns The run, active or ended, or why there is none.
+   * @param runId - The run to read, whoever started it; absent, the latest own
+   * run of the plan.
+   * @returns The run, active or ended, or why there is none. A run of somebody
+   * else is read only and never resumable; it is `gone` unless the person may
+   * read everything the run used.
    * @throws When Pages cannot read the plan or the run; a refused run is no failure.
    */
   public async readPlan(
     userId: string,
     planId: string,
+    runId?: string,
   ): Promise<AgentPlanOverviewPlan> {
+    if (runId !== undefined) {
+      return this.readTeamRun(userId, planId, runId);
+    }
+
     const [summaries, latestRuns] = await Promise.all([
       this.dependencies.access.summaries(userId),
       this.dependencies.runs.latestOwn(userId),
@@ -271,6 +300,43 @@ export class AgentPlanOverviewService {
     );
 
     return { kind: "ok", run: { ...described, revision: latest.revision } };
+  }
+
+  /** A run of a plan the person may read, as the run view of the web shows it. */
+  private async readTeamRun(
+    userId: string,
+    planId: string,
+    runId: string,
+  ): Promise<AgentPlanOverviewPlan> {
+    const summaries = await this.dependencies.access.summaries(userId);
+
+    if (!summaries.some((summary) => summary.id === planId)) {
+      return { kind: "gone" };
+    }
+
+    let readable: ReadableRun;
+
+    try {
+      readable = await this.plans.readableRun(userId, runId);
+    } catch (error: unknown) {
+      if (isPlanHistoryReadFailure(error)) return { kind: "gone" };
+      throw error;
+    }
+
+    const { run, hiddenSources } = readable;
+
+    // A run without full content stays closed: nothing of it may leave in part.
+    if (run.planId !== planId || hiddenSources.length > 0) {
+      return { kind: "gone" };
+    }
+
+    const described = await describePlanRun(
+      this.dependencies,
+      run,
+      run.userId === userId ? (id) => this.plans.control(userId, id) : null,
+    );
+
+    return { kind: "ok", run: described };
   }
 
   /** The authorized view of a run; `null` when the person may not read it. */
@@ -360,5 +426,13 @@ function toEntry(
     return [];
   }
 
-  return [{ planId: summary.id, name: summary.name, run }];
+  return [
+    {
+      planId: summary.id,
+      name: summary.name,
+      projectId: summary.projectId,
+      projectName: summary.projectName,
+      run,
+    },
+  ];
 }

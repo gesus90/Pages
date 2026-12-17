@@ -178,7 +178,10 @@ const SERVICES = {
   conversationReader: "reader",
   conversationService: "conversation-service",
   agentPlanActiveRunService: "active-runs",
+  agentPlanDashboardRunService: "dashboard-runs",
+  permissionService: "permissions",
   projectService: "projects",
+  taskService: "tasks",
   userService: "users",
   sessionService: "sessions",
   picaMobileNotifications: "notifications",
@@ -305,7 +308,10 @@ describe("obtainPicaMobileGateway", () => {
     ).resolves.toEqual({
       authService: "auth",
       agentPlanActiveRunService: "active-runs",
+      agentPlanDashboardRunService: "dashboard-runs",
+      permissionService: "permissions",
       projectService: "projects",
+      taskService: "tasks",
       userService: "users",
     });
     await expect(

@@ -92,10 +92,10 @@ describe("activeStages", () => {
       { id: "unnumbered", type: "agent" },
     ];
     expect(activeStages(planOf(nodes))).toEqual([
-      [{ id: "a", number: 2, isLoop: false }],
+      [{ id: "a", number: 2, isLoop: false, isAgent: true }],
       [
-        { id: "loop", number: 3, isLoop: true },
-        { id: "out", number: 5, isLoop: false },
+        { id: "loop", number: 3, isLoop: true, isAgent: false },
+        { id: "out", number: 5, isLoop: false, isAgent: false },
       ],
     ]);
   });

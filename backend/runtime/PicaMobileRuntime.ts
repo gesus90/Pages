@@ -92,7 +92,10 @@ function createGateway(
       return {
         authService: services.authService,
         agentPlanActiveRunService: services.agentPlanActiveRunService,
+        agentPlanDashboardRunService: services.agentPlanDashboardRunService,
+        permissionService: services.permissionService,
         projectService: services.projectService,
+        taskService: services.taskService,
         userService: services.userService,
       };
     }),

@@ -45,6 +45,7 @@ import type {
   NewChecklistItem,
 } from "./task/WorkItemChecklistRepository";
 import type {
+  ProjectStatusWorkItemCounts,
   ProjectWorkItemCounts,
   WorkItemsOverview,
   WorkItemsOverviewScope,
@@ -69,6 +70,7 @@ import type {
 export type { MilestoneInitiativeLink } from "./task/MilestoneInitiativeRepository";
 export type { MilestoneUpdate, NewMilestone } from "./task/MilestoneRepository";
 export type {
+  ProjectStatusWorkItemCounts,
   ProjectWorkItemCounts,
   WorkItemsOverview,
 } from "./task/WorkItemCountRepository";
@@ -311,6 +313,17 @@ export class TaskRepository {
     visibility?: WorkItemVisibility,
   ): Promise<ReadonlyMap<string, ProjectWorkItemCounts>> {
     return this.counts.countByProject(projectIds, visibility);
+  }
+
+  /**
+   * Returns the ticket count per workflow status of each project with a single query.
+   * @param projectIds - Projects already verified as accessible to the actor.
+   */
+  public async countWorkItemsByProjectAndStatus(
+    projectIds: readonly string[],
+    visibility?: WorkItemVisibility,
+  ): Promise<ProjectStatusWorkItemCounts> {
+    return this.counts.countByProjectAndStatus(projectIds, visibility);
   }
 
   /** Returns one non-archived work item by identifier. */
