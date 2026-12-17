@@ -4,6 +4,9 @@ Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Do
 
 Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, alle sichtbaren Projekte mit Ticketzahlen, unfertige Läufe des Teams, eigene Tickets, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.team.v1` (einen Lauf eines lesbaren Plans lesen, auch wenn eine andere Person ihn gestartet hat, nur lesend; siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
 
+[`usage.v1`](#erweiterung-usagev1) liefert die Kontingentkarten der KI-Konten
+auf Anfrage.
+
 ## Einrichtung durch einen Administrator
 
 Einstellungen → Verbindungen zeigt Administratoren im Admin-Modus oben die Karte „Pica Mobile“:
@@ -1810,6 +1813,114 @@ Regeln:
 - **Einschalten ohne FCM** beantwortet Pages mit `server_unavailable` und speichert nichts. Ausschalten geht immer.
 - **Kein Nachholen.** Erneutes Einschalten wirkt ab diesem Moment; frühere Läufe und Ereignisse werden weder erzeugt noch zugestellt. Ausschalten verwirft wartende Team-Zustellungen und macht Team-Ereignisse beim Abruf `forbidden`.
 - **Sitzung.** Endet die Sitzung oder gilt das Konto nicht mehr, beendet Pages die Sitzung wie bei den anderen Anfragen.
+
+## Erweiterung usage.v1
+
+Pages nennt `usage.v1` in `connected.payload.server.capabilities`, solange
+der Kontingentdienst verfügbar ist. Die Erweiterung ergänzt den WebSocket um
+die Kontingentkarten der Agents-Seite. Ohne die Fähigkeit beantwortet Pages
+beide Anfragen mit `unknown_type`. Nach erfolgreichem `auth` akzeptiert Pages
+die unten angegebenen Payloads. Unbekannte oder ungültige Payload-Felder
+ergeben `invalid_message`. Vor der Anmeldung gilt `authentication_required`,
+sofern die Verbindung die Erweiterung anbietet.
+
+### Anfragen und Antwort
+
+```json
+{ "version": 1, "type": "usage_get", "requestId": "u1", "payload": {} }
+{ "version": 1, "type": "usage_refresh", "requestId": "u2",
+  "payload": { "connectionId": "connection-a" } }
+```
+
+Beide Anfragen erhalten `usage` mit der jeweiligen `requestId` und dem
+Payload `{ readAt, accounts }`. `readAt` ist die ISO-Zeit des Servers für
+die Berechnung der Antwort. `usage_get` liest gespeicherte Werte ohne
+Anbieterabfrage. Zuerst kommen die Karten in der gespeicherten Reihenfolge
+des Kontos. Weitere Karten folgen nach Verbindungsname.
+
+`usage_refresh` fragt die angegebene Verbindung ab. Die Antwort enthält
+zusätzlich `connectionId` und höchstens ihre eine Karte. `accounts: []`
+bedeutet, dass die Karte unbekannt oder für das Konto nicht mehr verfügbar
+ist. Parallele Aufrufe verschiedener Sockets für dieselbe Verbindung teilen
+sich die laufende Abfrage. In den 15 Sekunden nach ihrem Ende liefert Pages
+den gespeicherten Stand mit `status.kind: "stored"`. Bei OpenRouter steht
+der Zustand unter `openRouter.key.status`. Ein ungültiger Schlüssel behält
+dort `invalid_key`. Pages sendet `usage` ausschließlich auf Anfrage.
+
+Pages prüft Sitzung und Nutzungssichtbarkeit bei der Anfrage und erneut vor
+der Antwort. Die Nutzungssichtbarkeit gilt auch für Administratoren.
+OpenRouter-Guthaben ist nur für Administratoren lesbar, die die Verbindung
+nutzen dürfen. Antworten enthalten bis zu 500 Karten und höchstens 262144
+UTF-16-Codeeinheiten einschließlich Nachrichtenhülle. Ein längeres
+Gesamtergebnis enthält so viele vollständige Karten vom Anfang der
+Reihenfolge, wie in den Frame passen.
+
+### Karten und Fenster
+
+```text
+{ connectionId, provider, name, plan, executionLocation?, status?, limit,
+  groups: [{ name, windows: [Fenster] }], openRouter?, unreadableCount? }
+```
+
+- `provider` ist `claude_code`, `codex_cli`, `antigravity`, `openrouter`
+  oder `zai_coding_plan`. Der Client kann weitere Werte allgemein darstellen.
+- `plan` ist `null` für einen unbekannten Tarif. Claude liefert
+  `free|pro|max|ultra`, Codex
+  `free|go|plus|pro|prolite|promax|team|business|enterprise|edu`, Z.AI die
+  Tarifstufe als freien Text. `executionLocation` ist optional und
+  enthält bei belegtem Abrufort `local` oder `remote`.
+- `status` ist `{ kind: "stored", at }`, `{ kind: "reported"|"no_windows", at }`,
+  `{ kind: "failed"|"skipped", lastSuccessAt }` oder `{ kind: "signed_out" }`.
+  `at` und `lastSuccessAt` sind ISO-Zeiten. Bei `stored`, `failed` und
+  `skipped` kann die Zeit `null` sein. Nur Antigravity kann `skipped`
+  liefern. OpenRouter verwendet den Zustand der Schlüssellesung.
+- `limit` ist `null` oder `{ resetsAt, group }`. Bei mehreren erschöpften
+  Codex- oder Z.AI-Fenstern bleibt `resetsAt` leer. Antigravity nennt die
+  Gruppe des ersten erschöpften Fensters. Claude hat keinen eigenen
+  Limit-Zustand.
+- Claude, Codex und Z.AI haben je eine unbenannte Gruppe (`name: null`).
+  Antigravity liefert bis zu 50 benannte Gruppen. OpenRouter hat `groups: []`.
+
+```text
+{ key, kind, durationMinutes, resetsAt, remainingPercent, target, forecast,
+  used?, limit?, remaining?, measure?, length? }
+```
+
+- `kind` ist `five_hour`, `seven_day`, `primary`, `secondary`, `tokens`,
+  `mcp` oder `quota`. `durationMinutes` ist eine ganze Zahl oder `null`.
+  `resetsAt` ist eine ISO-Zeit oder `null`.
+- `remainingPercent` ist eine ganze Zahl von 0 bis 100 oder `null`, wenn
+  der Rest unbekannt ist. Ein positiver Rest bleibt nach dem Runden sichtbar.
+- `target` ist der gerundete Anteil der verbleibenden Zeit an der
+  Fensterdauer in Prozent, bis zu 100. Bei fehlender Dauer, fehlendem Reset
+  oder abgelaufenem Fenster ist er `null`. Der Client kann ihn minütlich
+  für seine aktuelle Anzeige neu berechnen.
+- `forecast` ist `{ kind: "enough", restAtResetPercent }`,
+  `{ kind: "depleting", timeToEmptyMs }` oder ein Objekt mit `kind` gleich
+  `steady`, `collecting`, `newWindow`, `unavailable` oder `hidden`.
+  `timeToEmptyMs` zählt ab `readAt`. Bei `hidden` entfällt die
+  Anzeige. Messdaten zur Berechnung der Verbrauchsrate bleiben auf dem Server.
+- Z.AI liefert zusätzlich `used`, `limit` und `remaining` als Zahl oder
+  `null`, `measure` als `tokens|quota|mcp` und `length` als
+  `{ unit: "hours"|"weeks"|"months", count }` oder `null`. Abgelaufene
+  Z.AI-Fenster bleiben in der Antwort. `unreadableCount` an der Karte zählt
+  Einträge, aus denen Pages kein Fenster lesen konnte.
+
+### OpenRouter
+
+`openRouter.key` enthält `{ status, reading }`, mit `status` gleich
+`stored`, `reported`, `failed` oder `invalid_key`. `reading` ist `null`
+oder `{ usage, limit, remaining, reset, at }`. Die Beträge sind in USD.
+`reset` ist `daily`, `weekly`, `monthly` oder `null`. `at` ist die
+ISO-Zeit der Lesung.
+
+Für Administratoren kann `openRouter.credits` zusätzlich
+`{ mode, status, reading }` enthalten. `mode` ist `account` oder `manual`.
+`status` ist `stored`, `reported`, `failed`, `invalid_key`, `missing_key`,
+`unknown` oder bei `manual` auch `baseline_missing`. `reading` ist
+`null` oder enthält `remaining` und `at`. Der Modus `account` liefert
+zusätzlich `purchased` und `used` in der Lesung. Änderungen am Guthaben
+gehören weiterhin zur Agents-Seite.
 
 ## Authentifizierung und Rechte
 

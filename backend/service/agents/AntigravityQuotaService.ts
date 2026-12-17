@@ -58,12 +58,19 @@ export class AntigravityQuotaService {
   /**
    * Reads the cards of a person from the stored quota, without asking Antigravity.
    * @param userId - The person reading the page.
+   * @param connectionId - Limits the answer to one connection when set.
    * @returns The cards in the order of the connection names, each with its
    * last stored figures and any missed query; an unknown or inactive account
    * sees none.
    */
-  public async listStoredForUser(userId: string): Promise<QuotaSnapshot> {
-    return this.snapshot(await this.usableFor(userId), NO_OUTCOMES);
+  public async listStoredForUser(
+    userId: string,
+    connectionId?: string,
+  ): Promise<QuotaSnapshot> {
+    return this.snapshot(
+      await this.usableFor(userId, connectionId),
+      NO_OUTCOMES,
+    );
   }
 
   /**

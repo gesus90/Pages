@@ -21,6 +21,7 @@ import { parsePicaMobileCalendarPayload } from "./calendar/PicaMobileCalendarMes
 import { parsePicaMobileNotificationPayload } from "./notifications/PicaMobileNotificationMessages";
 import { parsePicaMobilePlanEditPayload } from "./plans/PicaMobilePlanEditMessages";
 import { parsePicaMobileSpeechPayload } from "./speech/PicaMobileSpeechMessages";
+import { parsePicaMobileUsagePayload } from "./usage/PicaMobileUsageMessages";
 
 import type {
   PicaMobileAuthPayload,
@@ -49,6 +50,7 @@ import type { PicaMobileCalendarClientMessage } from "./calendar/PicaMobileCalen
 import type { PicaMobileNotificationClientMessage } from "./notifications/PicaMobileNotificationMessages";
 import type { PicaMobilePlanEditClientMessage } from "./plans/PicaMobilePlanEditMessages";
 import type { PicaMobileSpeechClientMessage } from "./speech/PicaMobileSpeechMessages";
+import type { PicaMobileUsageClientMessage } from "./usage/PicaMobileUsageMessages";
 
 /** A message of a client that passed every check of the envelope and its payload. */
 export type PicaMobileClientMessage =
@@ -70,6 +72,7 @@ export type PicaMobileClientMessage =
   | PicaMobileChatClientMessage
   | PicaMobileConversationClientMessage
   | PicaMobileSpeechClientMessage
+  | PicaMobileUsageClientMessage
   | PicaMobileCalendarClientMessage;
 
 /** A request of `conversations.v1` that passed every check of its payload. */
@@ -140,6 +143,17 @@ const CHAT_REQUEST_TYPES: ReadonlySet<string> =
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.CHAT_STOP,
     PICA_MOBILE_CLIENT_MESSAGE_TYPE.CHAT_DELETE,
   ]);
+
+/**
+ * Tells whether a validated message belongs to the chat extensions.
+ * @param message - The validated message.
+ * @returns Whether it is a chat request.
+ */
+export function isPicaMobileChatMessage(
+  message: PicaMobileClientMessage,
+): message is PicaMobileChatClientMessage {
+  return CHAT_REQUEST_TYPES.has(message.type);
+}
 
 const CONVERSATION_REQUEST_TYPES: ReadonlySet<string> =
   new Set<PicaMobileConversationRequestType>([
@@ -410,6 +424,7 @@ function parsePayload(
         parseConversationPayload(type, requestId, payload) ??
         parsePicaMobileSpeechPayload(type, requestId, payload) ??
         parsePicaMobileCalendarPayload(type, requestId, payload) ??
+        parsePicaMobileUsagePayload(type, requestId, payload) ??
         reject(
           PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
           "The message type is not known.",

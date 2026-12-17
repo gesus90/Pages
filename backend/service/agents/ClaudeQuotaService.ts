@@ -67,12 +67,19 @@ export class ClaudeQuotaService {
   /**
    * Reads the cards of a person from the stored figures, without asking Claude.
    * @param userId - The person reading the page.
+   * @param connectionId - Limits the answer to one connection when set.
    * @returns The cards in the order of the connection names, each with its
    * last stored figures and the status `stored`; an unknown or inactive
    * account sees none.
    */
-  public async listStoredForUser(userId: string): Promise<ClaudeQuotaSnapshot> {
-    return this.snapshot(await this.usableFor(userId), NO_OUTCOMES);
+  public async listStoredForUser(
+    userId: string,
+    connectionId?: string,
+  ): Promise<ClaudeQuotaSnapshot> {
+    return this.snapshot(
+      await this.usableFor(userId, connectionId),
+      NO_OUTCOMES,
+    );
   }
 
   /**

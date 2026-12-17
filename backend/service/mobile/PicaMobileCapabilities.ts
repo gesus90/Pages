@@ -40,6 +40,17 @@ function planCapabilities(
   ];
 }
 
+async function isUsageAvailable(
+  usage: PicaMobileConnectionOptions["usage"],
+): Promise<boolean> {
+  try {
+    return usage !== undefined && (await usage.isAvailable());
+  } catch (error: unknown) {
+    logCaughtError("PicaMobileConnection", error);
+    return false;
+  }
+}
+
 /**
  * Reads the extensions a connection answers, for its `connected` message.
  * @param options - The providers of the connection; each one that is present
@@ -60,6 +71,7 @@ export async function readPicaMobileCapabilities(
     | "speech"
     | "calendar"
     | "answers"
+    | "usage"
   >,
   session: PicaMobileSessionIdentity,
 ): Promise<readonly PicaMobileCapability[]> {
@@ -97,6 +109,10 @@ export async function readPicaMobileCapabilities(
 
   if (await isSpeechAvailable(options, session)) {
     capabilities.push(PICA_MOBILE_CAPABILITY.SPEECH_V1);
+  }
+
+  if (await isUsageAvailable(options.usage)) {
+    capabilities.push(PICA_MOBILE_CAPABILITY.USAGE_V1);
   }
 
   if (notifications === undefined) {

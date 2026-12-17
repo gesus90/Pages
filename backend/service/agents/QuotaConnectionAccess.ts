@@ -54,17 +54,25 @@ export class QuotaConnectionAccess {
     return view?.connections ?? [];
   }
 
-  /** Returns the current usage scope together with the account facts used to check it. */
+  /**
+   * Returns the current usage scope together with the account facts used to check it.
+   * @param userId - The person.
+   * @param provider - Restricts the scope to one provider when given.
+   * @param connectionId - Restricts the scope to one connection when given.
+   * @returns The usable connections and their viewer, if the account is active.
+   */
   public async viewFor(
     userId: string,
-    provider: AgentProviderId,
+    provider?: AgentProviderId,
     connectionId?: string,
   ): Promise<QuotaConnectionView | null> {
     const viewer = await this.viewer(userId);
     if (!viewer?.actor.isActive) return null;
     const stored = await this.storedConnections(connectionId);
     const candidates = stored.filter(
-      (connection) => connection.provider === provider && connection.isActive,
+      (connection) =>
+        connection.isActive &&
+        (provider === undefined || connection.provider === provider),
     );
     const connections = await this.usableConnections(candidates, viewer);
     return { viewer, connections };

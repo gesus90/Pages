@@ -15,6 +15,7 @@ import { PagesPicaMobilePlanControl } from "@/backend/service/mobile/plans/Pages
 import { PagesPicaMobilePlanEdit } from "@/backend/service/mobile/plans/PagesPicaMobilePlanEdit";
 import { PagesPicaMobileSpeech } from "@/backend/service/mobile/speech/PagesPicaMobileSpeech";
 import { PicaMobilePlanRunObserver } from "@/backend/service/mobile/plans/PicaMobilePlanRunObserver";
+import { PagesPicaMobileUsage } from "@/backend/service/mobile/usage/PicaMobileUsageProvider";
 import { sharedAgentPlanRunObservers } from "@/backend/service/agents/AgentPlanRunObservers";
 import { PAGES_VERSION } from "@/definition/Version";
 
@@ -48,6 +49,18 @@ function createMobileCalendar(): PagesPicaMobileCalendar {
       calendarService: services.calendarService,
       liveChangeAudience: services.liveChangeAudience,
       pagesEventPublisher: services.pagesEventPublisher,
+    };
+  });
+}
+
+function createMobileUsage(): PagesPicaMobileUsage {
+  return new PagesPicaMobileUsage(async () => {
+    const services = await getApplicationServices();
+    return {
+      authService: services.authService,
+      quotaService: services.quotaService,
+      quotaConnectionAccess: services.quotaConnectionAccess,
+      quotaCardOrderService: services.quotaCardOrderService,
     };
   });
 }
@@ -169,6 +182,7 @@ function createGateway(
       };
     }),
     calendar: createMobileCalendar(),
+    usage: createMobileUsage(),
     serverVersion: PAGES_VERSION,
     listenAddress: runtime.getConfig().listenAddress,
     relay: createRelay(runtime.getConfig()),

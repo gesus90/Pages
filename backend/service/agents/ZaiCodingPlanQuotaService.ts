@@ -55,11 +55,18 @@ export class ZaiCodingPlanQuotaService {
   /**
    * Reads the cards of a person from the kept figures, without asking Z.AI.
    * @param userId - The person reading the page.
+   * @param connectionId - Limits the answer to one connection when set.
    * @returns The cards in the order of the connection names, each with the
    * status `stored`.
    */
-  public async listStoredForUser(userId: string): Promise<QuotaSnapshot> {
-    return this.snapshot(await this.usableFor(userId), NO_OUTCOMES);
+  public async listStoredForUser(
+    userId: string,
+    connectionId?: string,
+  ): Promise<QuotaSnapshot> {
+    return this.snapshot(
+      await this.usableFor(userId, connectionId),
+      NO_OUTCOMES,
+    );
   }
 
   /**

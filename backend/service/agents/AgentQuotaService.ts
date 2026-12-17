@@ -67,18 +67,22 @@ export class AgentQuotaService {
   /**
    * Reads the cards of a person from the stored figures, without asking a provider.
    * @param userId - The person reading the page.
+   * @param connectionId - Limits the answer to one connection when set.
    * @returns The cards of the providers with their stored figures.
    */
-  public async listStoredForUser(userId: string): Promise<QuotaSnapshot> {
+  public async listStoredForUser(
+    userId: string,
+    connectionId?: string,
+  ): Promise<QuotaSnapshot> {
     const { claude, codex, antigravity, openRouter, zaiCodingPlan } =
       this.dependencies;
     return this.withPace(
       await Promise.all([
-        claude.listStoredForUser(userId),
-        codex.listStoredForUser(userId),
-        antigravity.listStoredForUser(userId),
-        openRouter.listStoredForUser(userId),
-        zaiCodingPlan.listStoredForUser(userId),
+        claude.listStoredForUser(userId, connectionId),
+        codex.listStoredForUser(userId, connectionId),
+        antigravity.listStoredForUser(userId, connectionId),
+        openRouter.listStoredForUser(userId, connectionId),
+        zaiCodingPlan.listStoredForUser(userId, connectionId),
       ]),
     );
   }

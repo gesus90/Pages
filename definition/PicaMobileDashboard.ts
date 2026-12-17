@@ -1,4 +1,7 @@
-import type { PicaMobileRunStatus } from "./PicaMobileProtocol";
+import type {
+  PicaMobileDashboardRun,
+  PicaMobileRunStatus,
+} from "./PicaMobileProtocol";
 
 /** Longest `dashboard` frame the app takes, in UTF-16 code units. */
 export const PICA_MOBILE_MAXIMUM_DASHBOARD_FRAME_LENGTH = 262_144;
@@ -8,6 +11,12 @@ export interface PicaMobileAvatarReference {
   /** Changes with every new image; `avatar_get` names it. */
   readonly version: string;
   readonly mimeType: string;
+}
+
+/** The answer to `avatar_get`: the shrunken current image of the signed-in account. */
+export interface PicaMobileAvatarPayload extends PicaMobileAvatarReference {
+  /** The image bytes in Base64; at most 131072 bytes decoded. */
+  readonly data: string;
 }
 
 /** The signed-in account as the dashboard shows it. */
@@ -117,4 +126,21 @@ export interface PicaMobileDashboardTask {
   readonly inProgress?: true;
   /** Name of the project of the ticket. */
   readonly project?: string;
+}
+
+/**
+ * The answer to `dashboard_get`.
+ * @remarks
+ * `teamRuns`, `reviewTickets` and `tasks` are additions of the same
+ * extension: at most 5 items each, and a client that does not know a section
+ * ignores it. A section a server cannot deliver is still sent, as
+ * `forbidden` or `error`.
+ */
+export interface PicaMobileDashboardPayload {
+  readonly profile: PicaMobileDashboardProfile;
+  readonly runs: PicaMobileDashboardSection<PicaMobileDashboardRun>;
+  readonly projects: PicaMobileDashboardSection<PicaMobileDashboardProject>;
+  readonly teamRuns?: PicaMobileDashboardSection<PicaMobileDashboardTeamRun>;
+  readonly reviewTickets?: PicaMobileDashboardSection<PicaMobileDashboardReviewTicket>;
+  readonly tasks?: PicaMobileDashboardSection<PicaMobileDashboardTask>;
 }

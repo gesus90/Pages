@@ -2,6 +2,7 @@ import { SerialQueue } from "@/backend/concurrency/SerialQueue";
 import { logCaughtError, logEvent } from "@/backend/logging/Logger";
 import {
   PICA_MOBILE_AUTHENTICATION_TIMEOUT_MILLISECONDS,
+  PICA_MOBILE_CAPABILITY,
   PICA_MOBILE_ERROR_CODE,
   PICA_MOBILE_HEARTBEAT_INTERVAL_MILLISECONDS,
   PICA_MOBILE_HEARTBEAT_TIMEOUT_MILLISECONDS,
@@ -20,6 +21,8 @@ import { isPicaMobilePlanEditMessage } from "./plans/PicaMobilePlanEditMessages"
 import { PicaMobilePlansHandler } from "./plans/PicaMobilePlansHandler";
 import { PicaMobileSpeechHandler } from "./speech/PicaMobileSpeechHandler";
 import { isPicaMobileSpeechType } from "./speech/PicaMobileSpeechMessages";
+import { PicaMobileUsageHandler } from "./usage/PicaMobileUsageHandler";
+import { isPicaMobileUsageMessage } from "./usage/PicaMobileUsageMessages";
 import { PicaMobileDashboardHandler } from "./PicaMobileDashboardHandler";
 import { readPicaMobileCapabilities } from "./PicaMobileCapabilities";
 import {
@@ -32,6 +35,7 @@ import {
   encodePicaMobileConnected,
   encodePicaMobileError,
   encodePicaMobilePong,
+  isPicaMobileChatMessage,
   isPicaMobileConversationMessage,
   parsePicaMobileMessage,
 } from "./PicaMobileMessages";
@@ -48,10 +52,7 @@ import type {
 import type { PicaMobileCalendarProvider } from "./calendar/PicaMobileCalendarProvider";
 import type { PicaMobileSpeechClientMessage } from "./speech/PicaMobileSpeechMessages";
 import type { PicaMobileSpeechProvider } from "./speech/PicaMobileSpeechProvider";
-import type {
-  PicaMobileChatClientMessage,
-  PicaMobileClientMessage,
-} from "./PicaMobileMessages";
+import type { PicaMobileClientMessage } from "./PicaMobileMessages";
 import type { PicaMobileRejection } from "./PicaMobileMessages";
 import type { PicaMobileFrameKind } from "./PicaMobileFrameBudget";
 import type { PicaMobileChatProvider } from "./chat/PicaMobileChatProvider";
@@ -61,6 +62,7 @@ import type { ConversationAnswerStream } from "@/backend/service/conversation/Co
 import type { PicaMobileNotificationProvider } from "./notifications/PicaMobileNotificationProvider";
 import type { PicaMobilePlansHost } from "./plans/PicaMobilePlansHandler";
 import type { PicaMobilePlansProvider } from "./plans/PicaMobilePlansProvider";
+import type { PicaMobileUsageProvider } from "./usage/PicaMobileUsageProvider";
 
 /** The operations a connection needs on its WebSocket; `ws` provides them. */
 export interface PicaMobileChannel {
@@ -113,6 +115,8 @@ export interface PicaMobileConnectionOptions {
   readonly speech?: PicaMobileSpeechProvider;
   /** Answers `calendar.v1` and sends `calendar_changed`; without it `calendar.v1` is unknown. */
   readonly calendar?: PicaMobileCalendarProvider;
+  /** Answers `usage.v1` when the shared quota service is available. */
+  readonly usage?: PicaMobileUsageProvider;
   /** Where the connection notes the conversation it shows; the process's own by default. */
   readonly presence?: Pick<PicaMobileConversationPresence, "set">;
   /**
@@ -148,13 +152,6 @@ const MAXIMUM_FAILED_AUTHENTICATIONS = 3;
 const MAXIMUM_LOGGED_REJECTIONS = 5;
 const COMPONENT = "PicaMobileConnection";
 
-/** Whether a message belongs to `chat.v1` or `chat.delete`, whose requests all start with `chat_`. */
-function isChatMessage(
-  message: PicaMobileClientMessage,
-): message is PicaMobileChatClientMessage {
-  return message.type.startsWith("chat_");
-}
-
 /** Whether a message belongs to `speech.v1`. */
 function isSpeechMessage(
   message: PicaMobileClientMessage,
@@ -184,6 +181,7 @@ export class PicaMobileConnection {
   private readonly dashboard: PicaMobileDashboardHandler;
   private readonly speech: PicaMobileSpeechHandler;
   private readonly calendar: PicaMobileCalendarHandler;
+  private readonly usage: PicaMobileUsageHandler;
   private readonly now: () => number;
   private session: PicaMobileSessionIdentity | null = null;
   private isStopped = false;
@@ -223,6 +221,7 @@ export class PicaMobileConnection {
     this.dashboard = new PicaMobileDashboardHandler(options.dashboard, host);
     this.speech = new PicaMobileSpeechHandler(options.speech, host);
     this.calendar = new PicaMobileCalendarHandler(options.calendar, host);
+    this.usage = new PicaMobileUsageHandler(options.usage, host);
     this.chat = new PicaMobileChatHandler(
       options.chat,
       host,
@@ -431,7 +430,7 @@ export class PicaMobileConnection {
   }
 
   private async dispatch(message: PicaMobileClientMessage): Promise<void> {
-    if (isChatMessage(message)) {
+    if (isPicaMobileChatMessage(message)) {
       await this.chat.handle(message);
 
       return;
@@ -460,6 +459,7 @@ export class PicaMobileConnection {
 
       return;
     }
+    if (isPicaMobileUsageMessage(message)) return this.usage.handle(message);
     await this.dispatchCore(message);
   }
 
@@ -617,6 +617,8 @@ export class PicaMobileConnection {
     };
     this.lastValidated = this.now();
     this.consecutiveRejections = 0;
+    if (capabilities.includes(PICA_MOBILE_CAPABILITY.USAGE_V1))
+      this.usage.enable();
 
     if (this.authenticationTimer !== null) {
       clearTimeout(this.authenticationTimer);

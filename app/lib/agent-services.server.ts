@@ -37,6 +37,7 @@ import { CodexQuotaProbe } from "@/backend/service/agents/CodexQuotaProbe";
 import { CodexQuotaService } from "@/backend/service/agents/CodexQuotaService";
 import { OpenRouterQuotaProbe } from "@/backend/service/agents/OpenRouterQuotaProbe";
 import { OpenRouterQuotaService } from "@/backend/service/agents/OpenRouterQuotaService";
+import { QuotaConnectionAccess } from "@/backend/service/agents/QuotaConnectionAccess";
 import { QuotaMeasurementService } from "@/backend/service/agents/QuotaMeasurementService";
 import { ZaiCodingPlanQuotaProbe } from "@/backend/service/agents/ZaiCodingPlanQuotaProbe";
 import { ZaiCodingPlanQuotaService } from "@/backend/service/agents/ZaiCodingPlanQuotaService";
@@ -109,6 +110,8 @@ export interface AgentApplicationServices
   readonly agentConnectionAccess: AgentConnectionAccess;
   /** Quota cards of the provider connections a person may use. */
   readonly quotaService: AgentQuotaService;
+  /** Current scope of the connections whose quota cards an account may see. */
+  readonly quotaConnectionAccess: QuotaConnectionAccess;
   /** The order in which a person arranged the quota cards, kept per account. */
   readonly quotaCardOrderService: AgentQuotaCardOrderService;
   /**
@@ -144,6 +147,7 @@ function createAccessServices(
 ): {
   readonly access: AgentConnectionAccess;
   readonly quotaService: AgentQuotaService;
+  readonly quotaConnectionAccess: QuotaConnectionAccess;
 } & ChatDecisionApplicationServices {
   const groups = new UserGroupRepository(database);
   const authorization = new AuthorizationRepository(database);
@@ -151,6 +155,11 @@ function createAccessServices(
     new QuotaMeasurementRepository(database),
   );
   return {
+    quotaConnectionAccess: new QuotaConnectionAccess({
+      connections: repository,
+      authorization,
+      groups,
+    }),
     access: new AgentConnectionAccess({
       connections: repository,
       claudeBudget: new ClaudeMonthlyBudget(

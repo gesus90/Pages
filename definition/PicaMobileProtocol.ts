@@ -3,21 +3,32 @@ import { z } from "zod";
 import type { PicaMobileCalendarAnswer } from "./PicaMobileCalendar";
 import type { PicaMobileConversationAnswer } from "./PicaMobileConversations";
 import type {
-  PicaMobileAvatarReference,
-  PicaMobileDashboardProfile,
-  PicaMobileDashboardProject,
-  PicaMobileDashboardReviewTicket,
-  PicaMobileDashboardSection,
-  PicaMobileDashboardTask,
-  PicaMobileDashboardTeamRun,
+  PicaMobileAvatarPayload,
+  PicaMobileDashboardPayload,
 } from "./PicaMobileDashboard";
 import type { PicaMobileSpeechAnswer } from "./PicaMobileSpeech";
+import type { PicaMobileUsagePayload } from "./PicaMobileUsage";
 import type {
   PicaMobileNotificationEventPayload,
   PicaMobileNotificationRegisteredPayload,
   PicaMobileNotificationSettingsPayload,
   PicaMobileNotificationUnregisteredPayload,
 } from "./PicaMobileNotifications";
+
+export type {
+  PicaMobileAvatarPayload,
+  PicaMobileDashboardPayload,
+} from "./PicaMobileDashboard";
+export {
+  picaMobileUsagePayloadSchema,
+  picaMobileUsageRequestSchema,
+} from "./PicaMobileUsage";
+export type {
+  PicaMobileUsageAccount,
+  PicaMobileUsagePayload,
+  PicaMobileUsageRequest,
+  PicaMobileUsageWindow,
+} from "./PicaMobileUsage";
 
 /** Version of the JSON message format spoken on the Pica Mobile WebSocket. */
 export const PICA_MOBILE_PROTOCOL_VERSION = 1;
@@ -116,6 +127,8 @@ export const PICA_MOBILE_CLIENT_MESSAGE_TYPE = {
   CALENDAR_EVENT_RESPOND: "calendar_event_respond",
   CALENDAR_INVITEES: "calendar_invitees",
   CALENDAR_TARGETS: "calendar_targets",
+  USAGE_GET: "usage_get",
+  USAGE_REFRESH: "usage_refresh",
 } as const;
 
 /** Types of the messages the server sends. */
@@ -155,6 +168,7 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
   CALENDAR_INVITEE_OPTIONS: "calendar_invitee_options",
   CALENDAR_TARGET_OPTIONS: "calendar_target_options",
   CALENDAR_CHANGED: "calendar_changed",
+  USAGE: "usage",
 } as const;
 
 /**
@@ -235,6 +249,8 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * `error` and `forbidden`, `not_found` or `invalid_request`. With
  * `notifications.push.fcm` new invitations also arrive as push on the
  * channel `pica-calendar-invitations`.
+ * `usage.v1` offers `usage_get` and `usage_refresh` with the reply
+ * `usage` while the quota service is available.
  */
 export const PICA_MOBILE_CAPABILITY = {
   DASHBOARD_V1: "dashboard.v1",
@@ -253,6 +269,7 @@ export const PICA_MOBILE_CAPABILITY = {
   NOTIFICATIONS_TEAM_V1: "notifications.team.v1",
   SPEECH_V1: "speech.v1",
   CALENDAR_V1: "calendar.v1",
+  USAGE_V1: "usage.v1",
 } as const;
 
 /** One extension of {@link PICA_MOBILE_CAPABILITY}. */
@@ -629,29 +646,6 @@ export interface PicaMobilePlanRun extends PicaMobileDashboardRun {
 }
 
 /**
- * The answer to `dashboard_get`.
- * @remarks
- * `teamRuns`, `reviewTickets` and `tasks` are additions of the same
- * extension: at most 5 items each, and a client that does not know a section
- * ignores it. A section a server cannot deliver is still sent, as
- * `forbidden` or `error`.
- */
-export interface PicaMobileDashboardPayload {
-  readonly profile: PicaMobileDashboardProfile;
-  readonly runs: PicaMobileDashboardSection<PicaMobileDashboardRun>;
-  readonly projects: PicaMobileDashboardSection<PicaMobileDashboardProject>;
-  readonly teamRuns?: PicaMobileDashboardSection<PicaMobileDashboardTeamRun>;
-  readonly reviewTickets?: PicaMobileDashboardSection<PicaMobileDashboardReviewTicket>;
-  readonly tasks?: PicaMobileDashboardSection<PicaMobileDashboardTask>;
-}
-
-/** The answer to `avatar_get`: the shrunken current image of the signed-in account. */
-export interface PicaMobileAvatarPayload extends PicaMobileAvatarReference {
-  /** The image bytes in Base64; at most {@link PICA_MOBILE_MAXIMUM_AVATAR_BYTES} decoded. */
-  readonly data: string;
-}
-
-/**
  * State of a plan in `plans`.
  * @remarks
  * `idle` means the account has no own run of the plan it may read; Pages has
@@ -956,6 +950,7 @@ export type PicaMobileServerMessage =
   | PicaMobileEnvelope<"error", PicaMobileErrorPayload>
   | PicaMobileEnvelope<"dashboard", PicaMobileDashboardPayload>
   | PicaMobileEnvelope<"avatar", PicaMobileAvatarPayload>
+  | PicaMobileEnvelope<"usage", PicaMobileUsagePayload>
   | PicaMobileEnvelope<
       "notification_registered",
       PicaMobileNotificationRegisteredPayload
