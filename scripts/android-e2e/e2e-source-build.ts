@@ -12,6 +12,9 @@ import type { E2eCommitFacts } from "./e2e-run-directory";
 /** Where the migrations are; a database made from them must fit the commit. */
 const MIGRATION_PATH = "backend/database/postgres/migrations";
 const BUILD_MARKER = "build-complete.json";
+/** The marker of a build made in the tree itself; `build/` is never committed. */
+const TREE_BUILD_MARKER = path.join("build", "android-e2e-build.json");
+const COMMIT_PATTERN = /^[0-9a-f]{40}$/u;
 const REQUIRED_BUILD_FILES = [
   "build/server/index.js",
   "build/client/index.html",
@@ -31,6 +34,14 @@ export interface PreparedBuild {
   /** The checkout of the commit with `node_modules` and `build/`. */
   readonly directory: string;
   readonly origin: "built" | "cached";
+}
+
+/** What the caller knows about the tree the tool runs in. */
+export interface TreeSource {
+  /** The full commit the tree holds; `null` takes `HEAD` of a checkout. */
+  readonly commit: string | null;
+  /** The checkout an exported tree comes from; it names the subject. */
+  readonly repository: string | null;
 }
 
 async function git(
@@ -98,13 +109,11 @@ export async function requireSameMigrations(
 }
 
 async function isCompleteBuild(
-  directory: string,
+  build: { readonly marker: string; readonly source: string },
   sha: string,
 ): Promise<boolean> {
   try {
-    const marker: unknown = JSON.parse(
-      await readFile(path.join(directory, BUILD_MARKER), "utf8"),
-    );
+    const marker: unknown = JSON.parse(await readFile(build.marker, "utf8"));
     if (
       typeof marker !== "object" ||
       marker === null ||
@@ -113,12 +122,28 @@ async function isCompleteBuild(
     )
       return false;
     for (const file of REQUIRED_BUILD_FILES)
-      await access(path.join(directory, "source", file));
+      await access(path.join(build.source, file));
     return true;
   } catch {
     // A missing or unreadable marker means the build is not complete.
     return false;
   }
+}
+
+async function buildTree(source: string, logFile: string): Promise<void> {
+  await runSuccessfully(process.execPath, ["scripts/build.mjs"], {
+    workingDirectory: source,
+    environment: {
+      ...operatorEnvironment(),
+      NODE_ENV: "production",
+      NODE_OPTIONS: BUILD_MEMORY_OPTION,
+    },
+    logFile,
+  });
+}
+
+function buildMarker(sha: string): string {
+  return `${JSON.stringify({ commit: sha, completedAt: new Date().toISOString(), node: process.version })}\n`;
 }
 
 async function buildCommit(
@@ -150,15 +175,7 @@ async function buildCommit(
       logFile,
     },
   );
-  await runSuccessfully(process.execPath, ["scripts/build.mjs"], {
-    workingDirectory: source,
-    environment: {
-      ...environment,
-      NODE_ENV: "production",
-      NODE_OPTIONS: BUILD_MEMORY_OPTION,
-    },
-    logFile,
-  });
+  await buildTree(source, logFile);
 }
 
 /**
@@ -181,14 +198,94 @@ export async function ensureBuild(
 ): Promise<PreparedBuild> {
   const { sha, isRebuild } = request;
   const directory = path.join(buildRoot, sha);
-  if (!isRebuild && (await isCompleteBuild(directory, sha)))
-    return { directory: path.join(directory, "source"), origin: "cached" };
+  const source = path.join(directory, "source");
+  const marker = path.join(directory, BUILD_MARKER);
+  if (!isRebuild && (await isCompleteBuild({ marker, source }, sha)))
+    return { directory: source, origin: "cached" };
   await rm(directory, { recursive: true, force: true });
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await buildCommit(repositoryRoot, sha, directory);
-  await writeFile(
-    path.join(directory, BUILD_MARKER),
-    `${JSON.stringify({ commit: sha, completedAt: new Date().toISOString(), node: process.version })}\n`,
+  await writeFile(marker, buildMarker(sha));
+  return { directory: source, origin: "built" };
+}
+
+async function exportedCommit(
+  commit: string | null,
+  repository: string | null,
+): Promise<ResolvedCommit> {
+  if (commit === null || !COMMIT_PATTERN.test(commit))
+    throw new Error(
+      "A tree without .git needs the full commit it was exported from in PICA_E2E_PAGES_COMMIT.",
+    );
+  const subject =
+    repository === null
+      ? ""
+      : await git(repository, [
+          "log",
+          "-1",
+          "--format=%s",
+          `${commit}^{commit}`,
+        ]);
+  return { sha: commit, subject, isHead: true, isLauncherDirty: false };
+}
+
+/**
+ * Names the commit of the tree the tool itself runs in.
+ * @param treeRoot - The tree: a checkout, or an export of one commit.
+ * @param source - The pinned commit and the checkout an export comes from.
+ * @returns The commit; the instance runs this very tree, so it is `HEAD`.
+ * @throws When the tree cannot be shown to hold the commit: a checkout must
+ * be clean and at the pinned commit, and an export needs the full commit,
+ * which must exist in the named checkout.
+ * @remarks
+ * The Pica Mobile runner exports the pinned commit with `git archive`, so its
+ * tree has no `.git`; it names the commit and its checkout in the environment.
+ */
+export async function resolveTreeCommit(
+  treeRoot: string,
+  source: TreeSource,
+): Promise<ResolvedCommit> {
+  const isCheckout = await access(path.join(treeRoot, ".git")).then(
+    () => true,
+    () => false,
   );
-  return { directory: path.join(directory, "source"), origin: "built" };
+  if (!isCheckout) return exportedCommit(source.commit, source.repository);
+  const head = await git(treeRoot, ["rev-parse", "HEAD"]);
+  if (source.commit !== null && source.commit !== head)
+    throw new Error(
+      `The checkout is at ${head}, not at the pinned commit ${source.commit}.`,
+    );
+  if ((await git(treeRoot, ["status", "--porcelain"])) !== "")
+    throw new Error(
+      "The checkout has uncommitted changes, so the instance would not run its commit; commit them or use `android-e2e run`.",
+    );
+  return {
+    sha: head,
+    subject: await git(treeRoot, ["log", "-1", "--format=%s", head]),
+    isHead: true,
+    isLauncherDirty: false,
+  };
+}
+
+/**
+ * Makes sure the tree the tool runs in is built.
+ * @param treeRoot - The tree with its installed dependencies.
+ * @param request - The commit of the tree and the file the build output goes to.
+ * @returns The tree as build: built now or by an earlier start of the same commit.
+ * @remarks
+ * The marker in `build/` is written last and names the commit, so an
+ * interrupted build or one of another commit is never taken for this one.
+ * The Pica Mobile runner starts one instance per suite in the same tree, so
+ * only the first start builds.
+ */
+export async function ensureTreeBuild(
+  treeRoot: string,
+  request: { readonly sha: string; readonly logFile: string },
+): Promise<PreparedBuild> {
+  const marker = path.join(treeRoot, TREE_BUILD_MARKER);
+  if (await isCompleteBuild({ marker, source: treeRoot }, request.sha))
+    return { directory: treeRoot, origin: "cached" };
+  await buildTree(treeRoot, request.logFile);
+  await writeFile(marker, buildMarker(request.sha));
+  return { directory: treeRoot, origin: "built" };
 }

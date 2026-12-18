@@ -22,7 +22,9 @@ include the [Storage interface](StorageApi.md) and administrator tools.
 
 The Pica chat runs Codex CLI, Claude Code, opencode and Antigravity through
 ACP; Antigravity reaches the catalog as the one MCP server of its session,
-without native tools.
+with the conversation and attachment tools declared up front and the others
+on demand through its only native tool `call_mcp_tool` (see
+[Google Antigravity ACP](../backend/agents/acp/AntigravityAcpCapabilities.md#pica)).
 Its native catalog has fixed tools, each on an existing Pages operation with
 the current account rights:
 

@@ -35,9 +35,17 @@ const wikiContent = z
   .meta({ maxLength: PICA_WIKI_CONTENT_CHARACTERS });
 
 /** Base64 characters of one screenshot a tool may return: about 6 MB of image bytes. */
-const PICA_TOOL_IMAGE_CHARACTERS = 8_000_000;
+export const PICA_TOOL_IMAGE_CHARACTERS = 8_000_000;
 
-const PICA_TOOL_IMAGES_PER_OUTCOME = 4;
+/** The images one tool result carries at most. */
+export const PICA_TOOL_IMAGES_PER_OUTCOME = 4;
+
+/** The image types a tool result shows the model inline: Gemini, Claude and GPT read all three. */
+export const PICA_TOOL_VIEW_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
 
 const title = z.string().trim().min(1).max(500);
 
@@ -386,6 +394,21 @@ export const PICA_TOOL_IMAGE = z
   })
   .strict();
 
+/**
+ * One image a tool read for the model, such as a picture attached to a chat.
+ * @remarks
+ * Unlike {@link PICA_TOOL_IMAGE} it never becomes an attachment of the
+ * answer, and it never reaches the text of a tool result or the job journal.
+ * Only the MCP route of Pica's bridge hands it on, as image content of the
+ * tool result, because an MCP session may have no tool that opens a file.
+ */
+export const PICA_TOOL_VIEW = z
+  .object({
+    mimeType: z.enum(PICA_TOOL_VIEW_TYPES),
+    data: z.string().min(1).max(PICA_TOOL_IMAGE_CHARACTERS),
+  })
+  .strict();
+
 /** Bounded, credential-redacted JSON from existing services; no human-only receipts. */
 export const PICA_TOOL_OUTCOME = z
   .object({
@@ -396,10 +419,12 @@ export const PICA_TOOL_OUTCOME = z
       .array(PICA_TOOL_IMAGE)
       .max(PICA_TOOL_IMAGES_PER_OUTCOME)
       .optional(),
+    views: z.array(PICA_TOOL_VIEW).max(PICA_TOOL_IMAGES_PER_OUTCOME).optional(),
   })
   .strict();
 
 export type PicaToolOutcome = z.infer<typeof PICA_TOOL_OUTCOME>;
+export type PicaToolView = z.infer<typeof PICA_TOOL_VIEW>;
 export type PicaReadTool = keyof typeof PICA_READ_SCHEMAS;
 export type PicaWriteTool = keyof typeof PICA_WRITE_SCHEMAS;
 

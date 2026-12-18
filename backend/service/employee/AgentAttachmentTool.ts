@@ -6,9 +6,17 @@ import { z } from "zod";
 import { ConversationError } from "@/backend/error/ConversationError";
 import { logCaughtError } from "@/backend/logging/Logger";
 import { redactCredentials } from "@/backend/security/AgentTextSafety";
+import {
+  PICA_TOOL_IMAGE_CHARACTERS,
+  PICA_TOOL_IMAGES_PER_OUTCOME,
+  PICA_TOOL_VIEW_TYPES,
+} from "@/backend/service/chat/PicaToolSchemas";
 import { AGENT_ATTACHMENT_KIND_WORDS } from "@/backend/service/conversation/content/ConversationAttachmentKinds";
 
-import type { PicaToolOutcome } from "@/backend/service/chat/PicaToolSchemas";
+import type {
+  PicaToolOutcome,
+  PicaToolView,
+} from "@/backend/service/chat/PicaToolSchemas";
 import type {
   AgentAttachmentQuery,
   ConversationAttachmentLibrary,
@@ -153,6 +161,24 @@ async function writeImages(
   return files;
 }
 
+/**
+ * The images of a reading the result shows the model inline, within the
+ * bounds of one tool result; every other image stays a file only.
+ */
+function viewsOf(images: readonly AgentReadImage[]): PicaToolView[] {
+  const views: PicaToolView[] = [];
+  for (const image of images) {
+    const mimeType = PICA_TOOL_VIEW_TYPES.find(
+      (type) => type === image.mimeType,
+    );
+    const encodedImage = image.data.toString("base64");
+    if (mimeType && encodedImage.length <= PICA_TOOL_IMAGE_CHARACTERS)
+      views.push({ mimeType, data: encodedImage });
+    if (views.length === PICA_TOOL_IMAGES_PER_OUTCOME) break;
+  }
+  return views;
+}
+
 async function search(
   dependencies: AgentAttachmentToolDependencies,
   turn: AgentAttachmentTurn,
@@ -199,32 +225,37 @@ async function read(
     turn.canSeeImages,
   );
   const files = await writeImages(run.directory, input.kennung, reading.images);
-  return outcome(
-    true,
-    {
-      ...reading.result,
-      ...(files.length > 0
-        ? {
-            bilder: files,
-            bildHinweis:
-              "Öffne jede genannte Bilddatei mit deinem Werkzeug zum Lesen von Dateien, um sie zu sehen. Hänge sie nicht als Datei an.",
-          }
-        : {}),
-    },
-    null,
-  );
+  const views = viewsOf(reading.images);
+  return {
+    ...outcome(
+      true,
+      {
+        ...reading.result,
+        ...(files.length > 0
+          ? {
+              bilder: files,
+              bildHinweis:
+                "Liegt ein Bild diesem Ergebnis nicht schon als Bild bei, öffne die genannte Bilddatei mit deinem Werkzeug zum Lesen von Dateien, um es zu sehen. Hänge die Bilder nicht als Datei an.",
+            }
+          : {}),
+      },
+      null,
+    ),
+    ...(views.length > 0 ? { views } : {}),
+  };
 }
 
 /**
  * `anhaenge_suchen` and `anhang_lesen` of one round in a chat.
- *
  * @remarks
  * Both stay bound to the chat of the round; the library checks on every call
  * that the agent is still a member, so removal from a group ends the access
  * at once. Images, pictures of documents and stills of videos are written
  * into the job's working folder for the model to open, and only when the
- * model of the round can see images. Credentials in the result are redacted.
- *
+ * model of the round can see images. Up to four of them in PNG, JPEG or WebP
+ * also travel with the result as image data, which only the MCP route of
+ * Pica's bridge shows the model, for a session without a tool that opens
+ * files. Credentials in the result are redacted.
  * @param dependencies - The library of the attachments of chats.
  * @param turn - The agent, its chat and whether its model sees images.
  * @returns The tools of the round.

@@ -2,11 +2,15 @@ import { PICA_MOBILE_CAPABILITY } from "../../definition/PicaMobileProtocol";
 
 import {
   ACCOUNT_EXPECTATIONS,
-  ACCOUNT_KEYS,
+  PROBED_ACCOUNT_KEYS,
   SEEDED_FILES,
 } from "./e2e-expectations";
 import { MobileClient } from "./e2e-mobile-client";
-import { E2E_ACCOUNTS, E2E_PNG_BASE64 } from "./seed/e2e-fixtures";
+import {
+  E2E_ACCOUNTS,
+  E2E_CONNECTIONS,
+  E2E_PNG_BASE64,
+} from "./seed/e2e-fixtures";
 
 import type { E2eEndpoints } from "./e2e-instance-config";
 import type { AccountExpectation, Visibility } from "./e2e-expectations";
@@ -342,7 +346,10 @@ async function probeSeededFiles(
 
 async function probeAccount(
   endpoints: E2eEndpoints,
-  account: { readonly key: E2eAccountKey; readonly credential: E2eCredential },
+  account: {
+    readonly key: Exclude<E2eAccountKey, "userChange">;
+    readonly credential: E2eCredential;
+  },
   options: ProbeOptions,
 ): Promise<ProbeStep[]> {
   const { key, credential } = account;
@@ -398,6 +405,72 @@ async function probeAccount(
   }
 }
 
+function credentialOf(
+  credentials: readonly E2eCredential[],
+  key: E2eAccountKey,
+): E2eCredential | undefined {
+  return credentials.find(
+    (entry) => entry.username === E2E_ACCOUNTS[key].username,
+  );
+}
+
+/**
+ * Reads the OpenRouter card once as the administrator: the readings of
+ * OpenRouter live in memory, so the card has key figures and the account
+ * credit only after a query, which the quota simulation answers.
+ */
+async function probeOpenRouterReading(
+  endpoints: E2eEndpoints,
+  credential: E2eCredential | undefined,
+): Promise<ProbeStep> {
+  return check("e2e-admin:openrouter-reading", async () => {
+    if (credential === undefined) throw new Error("No password stored.");
+    const client = await MobileClient.open(endpoints.mobileSocket);
+    try {
+      await client.signIn(credential.username, credential.password);
+      const text = await ask(
+        client,
+        "usage_refresh",
+        { connectionId: E2E_CONNECTIONS.openRouter.id },
+        "usage",
+      );
+      const account: unknown = readNested(JSON.parse(text), "accounts", "0");
+      if (
+        readNested(account, "openRouter", "key", "status") !== "reported" ||
+        readNested(account, "openRouter", "credits", "status") !== "reported"
+      )
+        throw new Error("The simulated OpenRouter reading is missing.");
+      return "key figures and account credit reported by the quota simulation";
+    } finally {
+      client.close();
+    }
+  });
+}
+
+/** The account with a password to change may not connect before it changed. */
+async function probePasswordChange(
+  endpoints: E2eEndpoints,
+  credential: E2eCredential | undefined,
+): Promise<ProbeStep> {
+  return check("e2e-wechsel:password-change-required", async () => {
+    if (credential === undefined) throw new Error("No password stored.");
+    const client = await MobileClient.open(endpoints.mobileSocket);
+    try {
+      await client.signIn(credential.username, credential.password);
+    } catch (error: unknown) {
+      if (
+        error instanceof Error &&
+        error.message.includes("password_change_required")
+      )
+        return "sign-in refused until the password is changed in Pages";
+      throw error;
+    } finally {
+      client.close();
+    }
+    throw new Error("The sign-in was accepted without a password change.");
+  });
+}
+
 /**
  * Checks a running instance from the outside, the way the app reaches it.
  * @param endpoints - The addresses of the instance.
@@ -417,10 +490,15 @@ export async function probeInstance(
   options: ProbeOptions,
 ): Promise<readonly ProbeStep[]> {
   const steps = await probeHttp(endpoints);
-  for (const key of ACCOUNT_KEYS) {
-    const credential = credentials.find(
-      (entry) => entry.username === E2E_ACCOUNTS[key].username,
-    );
+  steps.push(
+    await probeOpenRouterReading(endpoints, credentialOf(credentials, "admin")),
+    await probePasswordChange(
+      endpoints,
+      credentialOf(credentials, "userChange"),
+    ),
+  );
+  for (const key of PROBED_ACCOUNT_KEYS) {
+    const credential = credentialOf(credentials, key);
     if (credential === undefined) {
       steps.push({
         name: `${E2E_ACCOUNTS[key].username}:credentials`,

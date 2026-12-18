@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
+import { ANTIGRAVITY_ALWAYS_LOAD } from "@/backend/agents/acp/AntigravityAcpLaunch";
 import { RuntimeToolDeniedError } from "@/backend/agents/runtime/RuntimeToolRegistry";
 import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
 import { ChatError } from "@/backend/error/ChatErrors";
@@ -12,12 +13,16 @@ import {
   PICA_WIKI_CONTENT_CHARACTERS,
 } from "../PicaToolSchemas";
 import { isValidPicaToolImage } from "../PicaToolImageValidation";
+import { classifyBridgeTool } from "../toolkit/AgentToolkitCatalog";
 import { bridgeToolDetails } from "./PicaBridgeToolEvents";
 
 import type { Tool } from "@modelcontextprotocol/server";
 import type { ConversationBridgeChannel } from "@/backend/agents/ConversationSessionRunner";
 import type { RuntimeExecutionContext } from "@/backend/agents/runtime/RuntimeExecutionContext";
-import type { PlanBridgeToolResult } from "@/backend/service/agents/bridge/PlanBridgeProtocol";
+import type {
+  PlanBridgeImageContent,
+  PlanBridgeToolResult,
+} from "@/backend/service/agents/bridge/PlanBridgeProtocol";
 import type {
   RuntimeToolDescription,
   RuntimeToolRegistry,
@@ -28,6 +33,12 @@ import type { PicaToolOutcome } from "../PicaToolSchemas";
 
 /** The maximum size of a tool request body. */
 export const PICA_BRIDGE_MAXIMUM_BODY = 1024 * 1024;
+
+/** The attachment tools the prompts of a conversation name beside the tools of the chat group. */
+const ATTACHMENT_TOOLS: ReadonlySet<string> = new Set([
+  "anhaenge_suchen",
+  "anhang_lesen",
+]);
 
 /** The registry and server-owned identity of an active human turn. */
 export interface PicaBridgeTurn {
@@ -58,13 +69,18 @@ export interface PicaStagedImages {
 }
 
 /** Tool result with safe attachment metadata and no image bytes. */
-export type PicaBridgeOutcome = Omit<PicaToolOutcome, "images"> & {
+export type PicaBridgeOutcome = Omit<PicaToolOutcome, "images" | "views"> & {
   readonly attachments?: readonly ChatAttachment[];
 };
 
-/** Native tool response; images stay separate from the text result and journal. */
+/**
+ * Tool response; images stay separate from the text result and journal.
+ * @remarks
+ * `images` go to a native call, `views` to a call over MCP.
+ */
 export type PicaBridgeNativeOutcome = PicaBridgeOutcome & {
   readonly images?: PicaToolOutcome["images"];
+  readonly views?: PicaToolOutcome["views"];
 };
 
 /** A turn credential and the endpoint that accepts it. */
@@ -156,17 +172,91 @@ function refused(error: string): PicaToolOutcome {
   return { ok: false, result: null, error };
 }
 
+/**
+ * Which images a call hands back beside its result: screenshots to a native
+ * call, the images a tool read for the model to a call over MCP, or none.
+ */
+type HandedImages = "images" | "views" | "none";
+
+function handedImages(
+  outcome: Pick<PicaToolOutcome, "images" | "views">,
+  hands: HandedImages,
+): Pick<PicaBridgeNativeOutcome, "images" | "views"> {
+  if (hands === "images" && outcome.images?.length)
+    return { images: outcome.images };
+  if (hands === "views" && outcome.views?.length)
+    return { views: outcome.views };
+  return {};
+}
+
+/**
+ * Whether Antigravity receives a tool of the catalog up front.
+ * @remarks
+ * `agy acp` loads the tools of a client MCP server on demand, through
+ * `call_mcp_tool`. The tools of the conversation itself, which its prompts
+ * tell the agent to call (reading the chat, interim messages and questions,
+ * history, Lagebuch, memory, answer files, recipes and the attachments),
+ * are declared to the model directly: together a few kilobytes of the
+ * customization budget of the CLI, while the whole catalog with its plan
+ * and administrator tools reaches several hundred kilobytes.
+ */
+function isUpfrontTool(id: string): boolean {
+  return ATTACHMENT_TOOLS.has(id) || classifyBridgeTool(id).group === "chat";
+}
+
 function mcpTool(tool: RuntimeToolDescription): Tool {
   return {
     name: tool.id,
     description: tool.description,
     inputSchema: { ...tool.inputSchema, type: "object" },
+    ...(isUpfrontTool(tool.id)
+      ? { _meta: { [ANTIGRAVITY_ALWAYS_LOAD]: true } }
+      : {}),
   };
 }
 
-// The outcome travels as the text result; staged images are named by their attachments.
-function mcpResult(outcome: PicaBridgeOutcome): PlanBridgeToolResult {
-  const content = [{ type: "text", text: JSON.stringify(outcome) }] as const;
+/**
+ * A refusal of invalid arguments over MCP, with the input schema of the tool.
+ * @remarks
+ * A client that offers the tools on demand, such as `agy acp`, has the model
+ * read a tool's schema from a file before it calls the tool. A session
+ * without a tool that opens files cannot read it, so the refusal names the
+ * schema and the model calls again; the journal keeps the plain refusal.
+ */
+function withInputSchema(
+  outcome: PicaBridgeOutcome,
+  catalog: readonly RuntimeToolDescription[],
+  name: string,
+): PicaBridgeOutcome {
+  const tool = catalog.find((entry) => entry.id === name);
+  if (outcome.error !== "INVALID_ARGUMENTS" || !tool) return outcome;
+  return {
+    ...outcome,
+    result: JSON.stringify({
+      result: null,
+      details: {
+        reason: "invalid_arguments",
+        inputSchema: mcpTool(tool).inputSchema,
+      },
+    }),
+  };
+}
+
+// The outcome travels as the text result; staged images are named by their
+// attachments, and the images read for the model follow as image content.
+function mcpResult(
+  outcome: PicaBridgeOutcome,
+  views?: PicaToolOutcome["views"],
+): PlanBridgeToolResult {
+  const images: PlanBridgeImageContent[] = (views ?? []).map((view) => ({
+    type: "image",
+    data: view.data,
+    mimeType: view.mimeType,
+  }));
+  const content: PlanBridgeToolResult["content"] = [
+    { type: "text", text: JSON.stringify(outcome) },
+    ...images,
+  ];
   return outcome.ok ? { content } : { content, isError: true };
 }
 
@@ -377,7 +467,7 @@ export class PicaBridge {
     if (parsed.action === "catalog")
       return { status: 200, body: { tools: binding.owner.catalog } };
     const pending = this.call(binding, parsed.name, parsed.input, {
-      includeImages: parsed.action === "native_call",
+      hands: parsed.action === "native_call" ? "images" : "none",
       signal: request.signal,
     });
     binding.calls.set(pending, binding.turn.answerTurn);
@@ -416,12 +506,14 @@ export class PicaBridge {
 
   /**
    * Answers one MCP message of a job's client (Streamable HTTP, JSON only).
-   *
    * @remarks
    * Listing needs no running turn, because the catalog belongs to the job.
    * A call runs through the binding of the running turn exactly like a call
    * of the native route, with the same authorization, journal and image
-   * staging; between turns it is refused.
+   * staging; between turns it is refused. The images a tool read for the
+   * model, such as a picture attached to the chat, follow its text as MCP
+   * image content, and a refusal of invalid arguments names the tool's input
+   * schema, because a session may have no tool that opens a file.
    */
   private async handleMcp(
     access: McpAccess,
@@ -455,12 +547,16 @@ export class PicaBridge {
     if (!binding || !this.isCurrent(binding))
       return mcpResult(refused("TURN_INACTIVE"));
     const pending = this.call(binding, request.name, request.input, {
-      includeImages: false,
+      hands: "views",
       signal: request.signal,
     });
     binding.calls.set(pending, binding.turn.answerTurn);
     try {
-      return mcpResult(await pending);
+      const { views, ...outcome } = await pending;
+      return mcpResult(
+        withInputSchema(outcome, access.owner.catalog, request.name),
+        views,
+      );
     } finally {
       binding.calls.delete(pending);
     }
@@ -490,7 +586,7 @@ export class PicaBridge {
     binding: Binding,
     name: string,
     input: unknown,
-    options: { readonly includeImages: boolean; readonly signal?: AbortSignal },
+    options: { readonly hands: HandedImages; readonly signal?: AbortSignal },
   ): Promise<PicaBridgeNativeOutcome> {
     const isCurrent = (): boolean =>
       this.isCurrent(binding) && !options.signal?.aborted;
@@ -537,9 +633,9 @@ export class PicaBridge {
     };
     const outcome = await this.invoke(binding, name, input, options.signal);
     if (!isCurrent()) return fail("TURN_INACTIVE");
-    const { images, ...answer } = outcome;
+    const { images, views, ...answer } = outcome;
     if (
-      options.includeImages &&
+      options.hands === "images" &&
       images?.some((image) => !isValidPicaToolImage(image))
     )
       return fail("IMAGE_INVALID");
@@ -553,7 +649,7 @@ export class PicaBridge {
     return {
       ...answer,
       ...(staged ? { attachments: staged.attachments } : {}),
-      ...(options.includeImages && images?.length ? { images } : {}),
+      ...handedImages({ images, views }, options.hands),
     };
   }
 

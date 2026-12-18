@@ -104,16 +104,27 @@ generation. Pages requires membership and exact confirmation of `model`, the req
 alias, choose another model or accept a silently remapped effort.
 
 Read-only plans use the adapter's `default` mode and name an allowlist of
-file-reading and web tools. `agy acp` 1.5.9 still offers the model its
-`run_command` tool, so shell, writes, browser and delegation are excluded by
-the permission decision, not by the allowlist. Every unexpected permission
-request is denied. After a refusal `agy acp` ends the turn with `end_turn` and
-no answer; the Pages host and the runner then fail the node with
-`plan_runner_permission_denied`, which stops the plan for a person instead of
-retrying it as an infrastructure failure. In `default` mode `agy acp` asks
-before every call of an MCP tool, so a read-only node approves the calls of its
-own Pages tools, recognized by the title `Run mcp_pages_<tool>`, and nothing
-else. YOLO requires the explicit Pages YOLO choice. `agy acp` offers the modes `default`, `accept-edits` and `plan` and
+file-reading and web tools, under the names of the earlier and the current
+releases (`view_file`, `read_file`), and the dispatcher `call_mcp_tool`
+through which the model calls a Pages tool it receives on demand. `agy acp`
+1.5.9 still offers the model its `run_command` tool, so shell, writes, browser
+and delegation are excluded by the permission decision, not by the allowlist.
+Every unexpected permission request is denied. After a refusal `agy acp` ends
+the turn with `end_turn` and no answer; the Pages host and the runner then fail
+the node with `plan_runner_permission_denied`, which stops the plan for a
+person instead of retrying it as an infrastructure failure. In `default` mode
+`agy acp` asks before every call of an MCP tool, so a read-only node approves
+the calls of its own Pages tools, recognized by the title
+`Run mcp_pages_<tool>`, and the reads of their schemas: a read whose every
+path lies directly in `<connection>/config/antigravity-acp/mcp/pages/`. The CLI
+turns a call through `call_mcp_tool` into the same MCP step as a direct call
+(`CallMcpToolConverter` in the binary of 1.5.30); a live check that its
+permission request carries the same title is still open. Any other read
+outside the workspace is refused and stops the node, also the read of an image
+elsewhere on the host. Reads inside the workspace ask for no approval, so a
+file a read-only node is to look at belongs in its workspace; a live check
+with an image there is still open. YOLO requires the explicit Pages YOLO
+choice. `agy acp` offers the modes `default`, `accept-edits` and `plan` and
 refuses `yolo` as an unknown mode, so a YOLO session also runs in `default`
 and Pages answers every permission request of that session itself. Local plans
 require the existing namespace isolation in both modes. Global MCP, hooks and unreviewed settings are
@@ -137,24 +148,80 @@ tool; a session without Pages tools gets no work list rules. A closing
 assessment after the turn keeps the missing list open and sends the turn back
 to the same session, as `report_step_result` refuses `done` without it.
 
-`agy acp` lists the tools of an MCP server only on demand, behind its own
-tool search (the model capability `supports_deferred_tool_loading`; the
-changelog of the CLI describes the opt-out since 1.3.3). The hint
-`eagerMcpServers` in the `_meta` of `session/new` came with the 1.4.4 adapter:
-neither 1.5.9 nor 1.5.11 contains the name, so it changes nothing. A model
-that does not search therefore never sees `update_step_progress` and runs its
-whole turn without a work list; its history shows no call of the tool. The
-documented way for an MCP server is `_meta: {"antigravity/alwaysLoad": true}`
-on a tool in its `tools/list` answer. Pages sets it on the tools the run
-contract and the swarm rules name (`planStepTools` in
-`AgentPlanSessionAccess.ts`): the ticket and checklist tools,
-`set_ticket_status`, `update_step_progress`, `report_step_result` and the
-swarm tools. The HTTP bridge, the managed runner and the remote runner list
-their tools through that one function, so the key reaches `agy acp` through
-the stdio relay of the runner as well; the rest of the catalog of a `read` or
-`full` session stays on demand, and other clients ignore the key. The binaries
-of both managed generations found on the host, which report 1.5.11 and 1.5.16,
-contain the key.
+`agy acp` 1.5.26 and later load the tools of a client MCP server on demand.
+The system prompt names every tool of the server, under `Eager:` the tools
+declared to the model and under `Lazy:` the others. The CLI writes the schema
+of each tool to `<app data>/mcp/<server>/<tool>.json`; the model reads it and
+calls the tool through the native tool `call_mcp_tool` (arguments
+`ServerName`, `ToolName` and `Arguments`), whose description tells it to read
+the schema file first. The CLI's changelog names three ways to declare tools
+up front: `_meta.antigravity.eagerMcpServers` and
+`_meta.antigravity.forceAllToolsEager` in `session/new`, and
+`_meta: {"antigravity/alwaysLoad": true}` on a tool of a `tools/list` answer
+(since 1.3.3). Declared tools share a customization budget of the CLI with its
+rules, skills and subagents; a tool beyond that budget is dropped for the
+whole session. A model that never looks at the tools on demand never calls
+`update_step_progress` and runs its whole turn without a work list.
+
+Pages used to send `eagerMcpServers: ["pages"]`, which the binary of 1.5.30
+reads, so `agy acp` declared every Pages tool and dropped what exceeded the
+budget. A plan run with full access and agy 1.5.30 on 18.12.2026 declared 85
+of the 158 tools of its plan bridge. Each of the 155 tools of the full
+catalog lay in `antigravity-acp/mcp/pages/` with exactly the content Pages
+lists, so Pages filtered nothing; twelve files are larger only because the CLI
+writes `<`, `>` and `&` as `\u00xx` escapes. The declared tools were exactly
+the smallest ones: every schema file up to 1,141 bytes, about 61 KB together.
+Every tool from 1,146 bytes on was missing, among them `update_step_progress`,
+`report_step_result`, `save_ticket_work`, `set_ticket_status`,
+`search_tickets` and `read_plan`, so the agent reported both reporting tools
+as missing although they carried `antigravity/alwaysLoad`. A read-only run of
+the same plan kept them: its `read` catalog holds 72 tools with about 71 KB,
+and only the four largest (`plan_structured_import`, `read_plan`,
+`search_tickets`, `plan_wiki_import`) were dropped. A chat session of an agent
+employee at 03:03 that day declared 96 Pica tools. It lacked the conversation
+tools (`chat_lesen`, `nachricht_senden`, `rueckfrage`, `verlauf_*`,
+`lagebuch_*`, `rezept`, the task tools), the attachment and media tools
+(`anhang_lesen`, `anhaenge_suchen`, `bilder_erzeugen`, `audio_erzeugen`,
+`video_erzeugen`) and the large plan, automation and administrator tools. Size
+alone does not explain that list, because `chat_lesen` (665 bytes) was missing
+while larger tools were declared; whether the catalog that session listed
+lacked some of those tools is not recorded.
+
+Pages therefore never sends `eagerMcpServers`, neither from the Pages host nor
+from the remote runner, and marks only the tools an agent needs before it
+looks anything up:
+
+- The plan bridge marks the tools the run contract and the swarm rules name
+  (`planStepTools` in `AgentPlanSessionAccess.ts`): the ticket, work and
+  checklist tools, `set_ticket_status`, `update_step_progress`,
+  `report_step_result` and the swarm tools; 5 tools with 6 KB in a `read`
+  step, 9 tools with 13 KB in a `full` step. The HTTP bridge, the managed
+  runner and the remote runner list their tools through that one function, so
+  the key reaches `agy acp` through the stdio relay of the runner as well.
+- Pica's bridge marks the conversation tools of the chat group and the two
+  attachment tools (`mcpTool` in `PicaBridge.ts`): `chat_lesen`,
+  `nachricht_senden`, `rueckfrage`, `verlauf_durchsuchen`, `verlauf_lesen`,
+  `lagebuch_merken`, `lagebuch_suchen`, `lagebuch_lesen`, `memory_search`,
+  `read_conversation_context`, `chats_list`, `chat_read`, `chat_send`,
+  `chat_file_create`, `rezept`, `anhaenge_suchen` and `anhang_lesen`; 17 tools
+  with 14 KB when every group of the agent is on.
+
+Every other tool stays on demand: the prompt names it, its schema lies in the
+folder of the server and `call_mcp_tool` calls it. A catalog of several
+hundred kilobytes (155 plan tools with 355 KB, 215 Pica tools of an
+administrator with 407 KB) therefore loses no tool, and the marked tools stay
+far below the 61 KB the plan run above declared up front. Other MCP clients
+ignore the key. A model that calls a tool on demand with arguments Pages
+refuses gets, over the MCP route of Pica's bridge, the refusal
+`INVALID_ARGUMENTS` together with the tool's input schema
+(`details.inputSchema`), so a session that cannot open the schema file can
+call again; the journal keeps the plain refusal. A tool on demand returns up
+to 10 KB of result directly (changelog of 1.4.7); a larger result is
+shortened, and the CLI keeps the full output in a file of the conversation
+(`full output saved to` in the binary; the conversations on the host hold such
+files as `<app data>/brain/<session>/.system_generated/steps/<n>/output.txt`).
+A read-only node that tries to read the rest there is refused like any read
+outside its workspace; that case has not been observed yet.
 
 The key alone did not make every marked tool callable. In a ticket node with
 Gemini 4 Neon on 24.11.2026 the agent called `read_ticket` and
@@ -303,23 +370,65 @@ its time after a failed query.
 Pica may use this provider (product release of 08.11.2026). A Pica session
 runs in the shared ACP engine with the same model, `thought_level` and `mode`
 confirmation as a plan, inside the namespace isolation, and only in "Nur
-Lesen"; an agent stored with YOLO is refused, never narrowed. No native tool
-is enabled (`enabledTools: []`). The session's one MCP server is Pica's bridge
-(`/api/v1/pica-bridge`), which answers MCP with a credential of the job. That
-credential lists the Pica catalog and calls a tool only through the binding of
-the running turn, so between turns every call is refused, and each call is
-authorized again by Pages for the person, the conversation and the turn, like
-the calls of the other Pica runners. The credential travels in the
-`session/new` input, is masked in recorded output and ends with the job.
+Lesen"; an agent stored with YOLO is refused, never narrowed. Its only native
+tool is the dispatcher `call_mcp_tool` (`enabledTools: ["call_mcp_tool"]`),
+through which the model calls the tools it receives on demand; without it,
+`agy acp` 1.5.26 and later would reach none of them. The session's one MCP
+server is Pica's bridge (`/api/v1/pica-bridge`), which answers MCP with a
+credential of the job. That credential lists the Pica catalog and calls a tool
+only through the binding of the running turn, so between turns every call is
+refused, and each call is authorized again by Pages for the person, the
+conversation and the turn, like the calls of the other Pica runners. The
+credential travels in the `session/new` input, is masked in recorded output
+and ends with the job. An agent employee with full access runs its
+conversation in the YOLO profile of a plan node instead, with every native
+tool inside the bubblewrap isolation, and Pica's bridge carries the Pages
+tools of the agent's account.
+
+Pica's bridge offers every runner the same catalog: `createPicaTools` builds
+it without regard to the provider, with administrator tools only for an
+administrator, and the MCP listing names every tool of that catalog in its
+order. With every tool group of an agent employee on, the catalog holds 161
+tools for a member and 215 for an administrator. Antigravity declares the 17
+conversation and attachment tools up front and reaches the others on demand,
+as described above.
+
+`anhang_lesen` writes the images, pictures of documents and stills of videos
+of an attachment into the job's working folder when the model of the round
+sees images, and names the files in `bilder`. Over the MCP route the result
+also carries up to four of them in PNG, JPEG or WebP, each up to 8,000,000
+base64 characters, as MCP image content after its text, because a session in
+"Nur Lesen" has no tool that opens a file. The image data never reaches the
+text of the result or the job journal, and the native route of the other
+runners keeps the files only. With full access the model may open the file
+with `read_file` as well.
+
+A deviation from a Claude agent with the same rights has one of these reasons:
+
+- Administrator tools are listed only to an administrator, for every
+  provider; an agent employee without that right rightly lacks them.
+- A plan step reaches the plan bridge with its own catalog (`read_ticket`), a
+  chat reaches Pica's bridge (`tickets_read`), for every provider.
+- Antigravity declares only the marked tools to the model; it names the others
+  in its prompt and calls them through `call_mcp_tool`. In "Nur Lesen" the
+  model cannot open their schema files, so a call with arguments Pages refuses
+  returns the tool's input schema.
+- The CLI's own monitor `agy_tool_safety` refused calls of Pages tools with
+  `unsupported_tool` in the CLI logs from 18.11. to 02.12.2026 and in none
+  since 03.12.2026; Pages has no influence on it, and it was not reproduced.
 
 In adapter 1.4.4 the lazy MCP dispatcher's server and tool metadata come from
 the tool-call argument envelope, so neither that metadata nor the display
-title proves that a permission request belongs to Pages. Pica's profile
-therefore approves a request only because nothing but the bridge is reachable,
-and still refuses every request whose kind belongs to a native tool (`edit`,
-`delete`, `move`, `execute`, `fetch`, `switch_mode`). Read-only plans keep
-denying such requests. A live check with a real model and an existing sign-in
-is part of the acceptance and is not claimed by this description.
+title proves that a permission request belongs to Pages; the same holds for
+`call_mcp_tool` of 1.5.26 and later. Pica's profile therefore approves a
+request only because nothing but the bridge is reachable, and still refuses
+every request whose kind belongs to a native tool (`edit`, `delete`, `move`,
+`execute`, `fetch`, `switch_mode`). Read-only plans keep denying such
+requests. A live check with a real model and an existing sign-in is part of
+the acceptance and is not claimed by this description: an agent employee in a
+group chat that opens an image attachment with `anhang_lesen` and calls
+`tickets_read`, `chat_lesen` and `nachricht_senden`, and a plan step with full
+access that calls `update_step_progress` and `report_step_result`.
 
 ## Remote execution
 
@@ -330,7 +439,13 @@ Antigravity CLI **1.5.9** or later, with the connection's Gemini folder,
 `AGY_CLI_DISABLE_AUTO_UPDATE=1`. It checks the same sign-in file and the same
 configuration rules as Pages; the earlier `agy_acp_server.par` adapter is no
 longer started. A local runner finds the managed `agy` generation first on its
-search path, also for a native YOLO job. Its dedicated
+search path, also for a native YOLO job. Its worker
+(`scripts/runner/antigravity.mjs`) starts a session like Pages: without
+`eagerMcpServers`, with the same reading allowlist in a read-only job, and
+with the same approvals of Pages tool calls and of reads directly in
+`<context>/antigravity-acp/mcp/pages/`. A runner host gets that behavior with
+the updated worker script; an older script still asks for every Pages tool up
+front. Its dedicated
 context defaults to `$PAGES_RUNNER_CLI_HOME/.pages-antigravity` (the runner user's
 home when that setting is absent); an explicit absolute
 `PAGES_RUNNER_ANTIGRAVITY_HOME` may select another dedicated context. No local

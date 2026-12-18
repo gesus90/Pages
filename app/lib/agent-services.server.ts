@@ -17,6 +17,7 @@ import { AgentCliLoginService } from "@/backend/service/agents/AgentCliLoginServ
 import { AgentConnectionService } from "@/backend/service/agents/AgentConnectionService";
 import { AgentOperationRegistry } from "@/backend/service/agents/AgentOperationRegistry";
 import { currentAgentSimulationMode } from "@/backend/agents/simulation/AgentSimulationMode";
+import { currentQuotaSimulation } from "@/backend/agents/simulation/QuotaSimulation";
 import { simulationGuardedFetch } from "@/backend/agents/simulation/SimulatedPlanExecution";
 import { CatalogHttpClient } from "@/backend/agents/catalog/CatalogHttpClient";
 import { OpenRouterProvider } from "@/backend/agents/providers/OpenRouterProvider";
@@ -176,7 +177,7 @@ function createAccessServices(
         groups,
         probe: new ClaudeQuotaProbe({
           measurements,
-          reader: runtime,
+          reader: currentQuotaSimulation() ?? runtime,
           repository: repository.quotas(),
         }),
       }),
@@ -207,11 +208,13 @@ function createAccessServices(
         probe: new OpenRouterQuotaProbe({
           connections: repository,
           cipher,
-          provider: new OpenRouterProvider(
-            new ProviderHttpClient(
-              simulationGuardedFetch(currentAgentSimulationMode()),
+          provider:
+            currentQuotaSimulation() ??
+            new OpenRouterProvider(
+              new ProviderHttpClient(
+                simulationGuardedFetch(currentAgentSimulationMode()),
+              ),
             ),
-          ),
         }),
       }),
       zaiCodingPlan: new ZaiCodingPlanQuotaService({

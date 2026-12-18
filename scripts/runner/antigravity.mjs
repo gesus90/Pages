@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
-import { join, isAbsolute, normalize, sep } from "node:path";
+import { dirname, join, isAbsolute, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 
@@ -21,13 +21,18 @@ const PAGES_TOOL_TITLE_PREFIX = "Run mcp_pages_";
 // The select option that carries a model's thinking level; the entry point
 // refuses `thinking_level` as an unknown option.
 const EFFORT_OPTION = "thought_level";
+// The reading and web tools of the earlier and the current releases
+// (`read_file`), and the dispatcher through which the model calls a Pages
+// tool it received on demand.
 const READ_TOOLS = [
   "view_file",
+  "read_file",
   "list_directory",
   "search_directory",
   "find_file",
   "search_web",
   "read_url_content",
+  "call_mcp_tool",
 ];
 
 /** Resolves only the dedicated ACP context at this execution host. */
@@ -188,12 +193,39 @@ function isPagesToolCall(toolCall) {
   );
 }
 
-function isRefused(access, toolCall) {
-  return access !== "yolo" && !isPagesToolCall(toolCall);
+// The model calls a Pages tool it received on demand through `call_mcp_tool`
+// after reading its schema `<app data>/mcp/pages/<tool>.json`, as in
+// backend/agents/acp/AntigravityAcpDriver.ts. A read-only job approves a read
+// only when every path it names lies directly in that folder of its context.
+function isPagesSchemaRead(toolCall, schemas) {
+  if (toolCall?.kind !== "read") return false;
+  const named = toolCall.rawInput?.Path;
+  const paths = [
+    ...(toolCall.locations ?? []).map((location) => location?.path),
+    ...(typeof named === "string" ? [named] : []),
+  ];
+  return (
+    paths.length > 0 &&
+    paths.every(
+      (candidate) =>
+        typeof candidate === "string" &&
+        isAbsolute(candidate) &&
+        normalize(candidate) === candidate &&
+        dirname(candidate) === schemas,
+    )
+  );
 }
 
-function decide(options, access, toolCall) {
-  if (isRefused(access, toolCall)) return refuse(options);
+function isRefused(access, toolCall, schemas) {
+  return (
+    access !== "yolo" &&
+    !isPagesToolCall(toolCall) &&
+    !isPagesSchemaRead(toolCall, schemas)
+  );
+}
+
+function decide(options, access, toolCall, schemas) {
+  if (isRefused(access, toolCall, schemas)) return refuse(options);
   const option = options.find((entry) => entry.kind === "allow_once");
   return option
     ? { outcome: "selected", optionId: option.optionId }
@@ -233,6 +265,12 @@ function start(environment, directory, options = {}) {
   let tail = "";
   let requiresLogin = false;
   let refusals = 0;
+  const schemas = join(
+    environment.GEMINI_HOME,
+    ANTIGRAVITY_APP_DATA_DIRECTORY,
+    "mcp",
+    "pages",
+  );
   child.stderr.setEncoding("utf8").on("data", (chunk) => {
     tail = (tail + chunk).slice(-16384);
     if (
@@ -255,8 +293,8 @@ function start(environment, directory, options = {}) {
     client: new OpenCodeAcpClient(
       child,
       (choices, toolCall) => {
-        if (isRefused(options.access, toolCall)) refusals += 1;
-        return decide(choices, options.access, toolCall);
+        if (isRefused(options.access, toolCall, schemas)) refusals += 1;
+        return decide(choices, options.access, toolCall, schemas);
       },
       options.publish,
     ),
@@ -471,12 +509,11 @@ export async function executeAntigravity(job, prompt, base = process.env) {
           ...(job.resumeSessionId ? { sessionId: job.resumeSessionId } : {}),
           cwd: job.workspace,
           mcpServers: job.mcpServers,
-          _meta: {
-            antigravity: {
-              ...enabledTools(job),
-              eagerMcpServers: ["pages"],
-            },
-          },
+          // Never the whole Pages server up front (`eagerMcpServers`): `agy acp`
+          // would drop every tool beyond its customization budget for the
+          // session. On demand every tool stays reachable, and the tools
+          // marked `antigravity/alwaysLoad` are declared directly.
+          _meta: { antigravity: enabledTools(job) },
         },
       );
     } catch (error) {

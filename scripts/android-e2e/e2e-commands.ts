@@ -1,8 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import { processesNaming } from "../postgres-restore-check/postgres-programs";
-
 import { e2eEndpoints, PROVIDER_SIMULATION } from "./e2e-instance-config";
+import { processesOfInstance } from "./e2e-instance-processes";
 import { probeInstance } from "./e2e-mobile-probe";
 import {
   registerRunSecrets,
@@ -195,13 +194,13 @@ async function reportOutcome(reportDirectory: string): Promise<number> {
   }
 }
 
-async function endProcesses(directory: string): Promise<number> {
-  let remaining = await processesNaming(directory);
+async function endProcesses(paths: E2eRunPaths): Promise<number> {
+  let remaining = await processesOfInstance(paths);
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
     if (remaining.length === 0) break;
     for (const pid of remaining) process.kill(pid, signal);
     await sleep(KILL_GRACE_MS);
-    remaining = await processesNaming(directory);
+    remaining = await processesOfInstance(paths);
   }
   return remaining.length;
 }
@@ -214,7 +213,7 @@ async function cleanRun(
   const state = await readRunState(paths).catch(() => null);
   if (state !== null && isAlive(state.ownerPid) && !isForced)
     return `${directory}: the owner (${String(state.ownerPid)}) still lives; use --force.`;
-  const left = await endProcesses(directory);
+  const left = await endProcesses(paths);
   if (left > 0)
     return `${directory}: ${String(left)} processes could not be ended.`;
   await removeRunDirectory(paths);
@@ -226,7 +225,7 @@ async function cleanRun(
  * @param options - The command line.
  * @returns `0` when every run directory was removed, `2` otherwise.
  * @remarks
- * Ends every process that names the run directory, then removes it. A run
+ * Ends processes naming instance resources, then removes the run directory. A run
  * whose owner still lives is skipped unless `--force` is given.
  */
 export async function commandCleanup(options: E2eOptions): Promise<number> {

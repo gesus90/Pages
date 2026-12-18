@@ -29,6 +29,7 @@ import type { PicaMobilePlansProvider } from "./plans/PicaMobilePlansProvider";
 import type { PicaMobileRelay } from "./PicaMobileRelay";
 import type { PicaMobileSpeechProvider } from "./speech/PicaMobileSpeechProvider";
 import type { PicaMobileCalendarProvider } from "./calendar/PicaMobileCalendarProvider";
+import type { PicaMobileTicketsProvider } from "./tickets/PicaMobileTicketsProvider";
 import type { PicaMobileUsageProvider } from "./usage/PicaMobileUsageProvider";
 
 /** What the gateway needs from its surroundings. */
@@ -67,6 +68,8 @@ export interface PicaMobileGatewayOptions {
   readonly calendar?: PicaMobileCalendarProvider;
   /** Supplies `usage.v1` and shares quota refreshes across connections. */
   readonly usage?: PicaMobileUsageProvider;
+  /** Answers `tickets.v1`; without it `tickets.v1` is not announced. */
+  readonly tickets?: PicaMobileTicketsProvider;
   /** Version of this Pages build, reported to connected clients. */
   readonly serverVersion: string;
   /** Interface to listen on; every interface when missing. */
@@ -531,6 +534,7 @@ export class PicaMobileGateway {
       speech: this.options.speech,
       calendar: this.options.calendar,
       usage: this.options.usage,
+      tickets: this.options.tickets,
       handshakeOrigin: readHandshakeOrigin(request.headers.host),
       serverVersion: this.options.serverVersion,
     });

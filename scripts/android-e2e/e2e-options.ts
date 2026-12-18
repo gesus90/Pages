@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 /** The commands of `pnpm run android-e2e`. */
 export const E2E_COMMANDS = [
   "run",
+  "instance",
   "ready",
   "credentials",
   "report",
@@ -32,6 +33,11 @@ export interface E2eOptions {
   readonly workDirectory: string | null;
   /** `PAGES_LOG_LEVEL` of the instance; `null` keeps the default (`info`). */
   readonly logLevel: string | null;
+  /**
+   * The suite of the Pica Mobile runner the instance is seeded for; `null`
+   * seeds the data of every suite.
+   */
+  readonly suite: string | null;
   /** Whether a cached build of the commit is thrown away first. */
   readonly isRebuild: boolean;
   /** Whether `cleanup` also removes a run whose owner process still lives. */
@@ -54,6 +60,11 @@ Commands
                providers, local entrance), wait until it is ready and keep it
                running until SIGINT or SIGTERM or \`stop\`. Writes the report
                and the cleaned logs and removes everything at the end.
+  instance     The same instance for the Pica Mobile runner
+               (\`pnpm run test:e2e:instance\`): builds this tree, takes its
+               settings from the PICA_E2E_* variables, writes the descriptor
+               e2e-instance.v1 when ready, offers the control endpoint and
+               stops when the stop file appears or on SIGTERM.
   ready        Check a running instance: processes, health, Mobile WebSocket,
                file routes through the entrance and the seeded data.
   credentials  Print the user names and passwords of the test accounts.
@@ -69,6 +80,7 @@ Options
   --work-directory <dir>     Folder of runs, builds and reports (default ~/.pages/tmp/android-e2e);
                              keep it short, a unix socket path below it is limited to ~100 characters.
   --log-level <level>        PAGES_LOG_LEVEL of the instance (default info); debug also logs caught errors.
+  --suite <name>             Seed for one suite of the Pica Mobile runner (default: every suite).
   --rebuild                  Discard the cached build of the commit.
   --force                    cleanup: also remove a run whose owner still lives.
 
@@ -99,6 +111,7 @@ export function parseE2eOptions(argumentList: readonly string[]): E2eOptions {
         "run-directory": { type: "string" },
         "work-directory": { type: "string" },
         "log-level": { type: "string" },
+        suite: { type: "string" },
         rebuild: { type: "boolean" },
         force: { type: "boolean" },
       },
@@ -120,6 +133,7 @@ export function parseE2eOptions(argumentList: readonly string[]): E2eOptions {
     runDirectory: values["run-directory"] ?? null,
     workDirectory: values["work-directory"] ?? null,
     logLevel: values["log-level"] ?? null,
+    suite: values.suite ?? null,
     isRebuild: values.rebuild === true,
     isForced: values.force === true,
   };

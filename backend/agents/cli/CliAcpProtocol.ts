@@ -31,7 +31,7 @@ export function prepareAcpProtocol(
 ): AcpProtocol {
   const mode = input.options.access === "read_only" ? "read_only" : "yolo";
   const purpose = input.chat ? "chat" : (input.purpose ?? "plan");
-  const providerProfile = driver.profile(mode, purpose);
+  const providerProfile = driver.profile(mode, purpose, start.home);
   const described = {
     ...providerProfile,
     unattended: describeOpenCodeAgent(input, providerProfile.unattended),

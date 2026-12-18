@@ -8,20 +8,19 @@ import {
   E2E_DEPARTMENTS,
   E2E_PROJECTS,
   E2E_TICKETS,
+  ticketKey,
 } from "./e2e-fixtures";
 
-import type { E2eAccountKey } from "./e2e-fixtures";
+import type { E2eAccountKey, E2eProjectKey } from "./e2e-fixtures";
 import type { SeedContext, SeedCounts } from "./seed-support";
 
-type ProjectKey = keyof typeof E2E_PROJECTS;
-
-const REPOSITORY_NAME = "e2e-example/platform";
+const REPOSITORY_NAME = "e2e-example/visible";
 const REPOSITORY_URL = `https://github.com/${REPOSITORY_NAME}`;
 
 /** Who belongs to which project, and in which departments the project lives. */
 const MEMBERSHIPS: Readonly<
   Record<
-    ProjectKey,
+    E2eProjectKey,
     {
       readonly members: readonly {
         readonly account: E2eAccountKey;
@@ -31,34 +30,26 @@ const MEMBERSHIPS: Readonly<
     }
   >
 > = {
-  platform: {
+  visible: {
     members: [
       { account: "admin", role: "manager" },
-      { account: "user", role: "member" },
+      { account: "userA", role: "member" },
+      { account: "userB", role: "member" },
     ],
     departmentIds: [E2E_DEPARTMENTS.development.id],
   },
-  sales: {
-    members: [
-      { account: "admin", role: "manager" },
-      { account: "reader", role: "viewer" },
-    ],
-    departmentIds: [E2E_DEPARTMENTS.sales.id],
-  },
-  internal: {
+  hidden: {
     members: [{ account: "admin", role: "manager" }],
     departmentIds: [E2E_DEPARTMENTS.administration.id],
   },
 };
 
-function projectKeys(): readonly ProjectKey[] {
-  return ["platform", "sales", "internal"];
-}
+const PROJECT_KEYS: readonly E2eProjectKey[] = ["visible", "hidden"];
 
 async function seedProject(
   context: SeedContext,
   projects: ProjectRepository,
-  key: ProjectKey,
+  key: E2eProjectKey,
 ): Promise<void> {
   const project = E2E_PROJECTS[key];
   const placement = MEMBERSHIPS[key];
@@ -80,31 +71,28 @@ async function seedProject(
     );
 }
 
+/**
+ * Writes the tickets with the numbers of the dataset.
+ * @remarks
+ * The key of a project is stored first; a later ticket takes the next number
+ * after the highest one written here, so it never collides with a fixture.
+ */
 async function seedTickets(
   context: SeedContext,
   tasks: TaskRepository,
 ): Promise<number> {
-  const numbers = new Map<ProjectKey, number>();
-  for (const key of projectKeys()) {
-    const count = E2E_TICKETS.filter((ticket) => ticket.project === key).length;
+  for (const key of PROJECT_KEYS)
     await tasks.findOrCreateProjectKey(
       E2E_PROJECTS[key].id,
       E2E_PROJECTS[key].key,
     );
-    numbers.set(key, await tasks.reserveNumbers(E2E_PROJECTS[key].id, count));
-  }
-  for (const [index, ticket] of E2E_TICKETS.entries()) {
-    const first = numbers.get(ticket.project) ?? 1;
-    const sameProjectBefore = E2E_TICKETS.slice(0, index).filter(
-      (other) => other.project === ticket.project,
-    ).length;
-    const number = first + sameProjectBefore;
+  for (const [index, ticket] of E2E_TICKETS.entries())
     await tasks.insert({
       id: ticket.id,
       projectId: E2E_PROJECTS[ticket.project].id,
       departmentIds: [],
-      key: `${E2E_PROJECTS[ticket.project].key}-${String(number)}`,
-      number,
+      key: ticketKey(ticket),
+      number: ticket.number,
       type: WORK_ITEM_TYPE.TASK,
       parentId: null,
       title: ticket.title,
@@ -123,7 +111,6 @@ async function seedTickets(
       startAt: null,
       sortOrder: index,
     });
-  }
   return E2E_TICKETS.length;
 }
 
@@ -135,7 +122,7 @@ async function seedTickets(
  * so no request ever goes to GitHub.
  */
 async function seedRepositoryLink(projects: ProjectRepository): Promise<void> {
-  await projects.upsertIntegration(E2E_PROJECTS.platform.id, {
+  await projects.upsertIntegration(E2E_PROJECTS.visible.id, {
     repoUrl: REPOSITORY_URL,
     tokenHash: null,
     tokenEncrypted: null,
@@ -153,17 +140,20 @@ async function seedRepositoryLink(projects: ProjectRepository): Promise<void> {
 }
 
 /**
- * Writes the three projects with their members and the fixed tickets.
+ * Writes the two projects with their members and the fixed tickets.
  * @param context - The database and the fixed clock.
  * @returns What was written.
+ * @remarks
+ * E2E Projekt Sichtbar belongs to E2E Entwicklung, so the employees see it;
+ * E2E Projekt Verborgen belongs to the administration only.
  */
 export async function seedProjects(context: SeedContext): Promise<SeedCounts> {
   const projects = new ProjectRepository(context.database);
-  for (const key of projectKeys()) await seedProject(context, projects, key);
+  for (const key of PROJECT_KEYS) await seedProject(context, projects, key);
   await seedRepositoryLink(projects);
   const tickets = await seedTickets(
     context,
     new TaskRepository(context.database),
   );
-  return { projects: projectKeys().length, repositoryLinks: 1, tickets };
+  return { projects: PROJECT_KEYS.length, repositoryLinks: 1, tickets };
 }

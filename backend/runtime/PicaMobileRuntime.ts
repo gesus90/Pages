@@ -15,6 +15,7 @@ import { PagesPicaMobilePlanControl } from "@/backend/service/mobile/plans/Pages
 import { PagesPicaMobilePlanEdit } from "@/backend/service/mobile/plans/PagesPicaMobilePlanEdit";
 import { PagesPicaMobileSpeech } from "@/backend/service/mobile/speech/PagesPicaMobileSpeech";
 import { PicaMobilePlanRunObserver } from "@/backend/service/mobile/plans/PicaMobilePlanRunObserver";
+import { PagesPicaMobileTickets } from "@/backend/service/mobile/tickets/PicaMobileTicketsProvider";
 import { PagesPicaMobileUsage } from "@/backend/service/mobile/usage/PicaMobileUsageProvider";
 import { sharedAgentPlanRunObservers } from "@/backend/service/agents/AgentPlanRunObservers";
 import { PAGES_VERSION } from "@/definition/Version";
@@ -61,6 +62,18 @@ function createMobileUsage(): PagesPicaMobileUsage {
       quotaService: services.quotaService,
       quotaConnectionAccess: services.quotaConnectionAccess,
       quotaCardOrderService: services.quotaCardOrderService,
+    };
+  });
+}
+
+/** Reads tickets for `tickets.v1` through the ticket service of the web view. */
+function createMobileTickets(): PagesPicaMobileTickets {
+  return new PagesPicaMobileTickets(async () => {
+    const services = await getApplicationServices();
+
+    return {
+      authService: services.authService,
+      taskService: services.taskService,
     };
   });
 }
@@ -183,6 +196,7 @@ function createGateway(
     }),
     calendar: createMobileCalendar(),
     usage: createMobileUsage(),
+    tickets: createMobileTickets(),
     serverVersion: PAGES_VERSION,
     listenAddress: runtime.getConfig().listenAddress,
     relay: createRelay(runtime.getConfig()),

@@ -9,6 +9,7 @@ import {
   commandStop,
   EXIT,
 } from "./e2e-commands";
+import { runMobileInstance } from "./e2e-instance-contract";
 import { E2E_USAGE, E2eUsageError, parseE2eOptions } from "./e2e-options";
 import { E2eRun } from "./e2e-run";
 
@@ -92,6 +93,8 @@ export async function runAndroidE2eCommand(
     switch (options.command) {
       case "run":
         return await runInstance(options);
+      case "instance":
+        return await runMobileInstance(REPOSITORY_ROOT);
       case "ready":
         return await commandReady(options);
       case "credentials":

@@ -1,12 +1,25 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { createServer } from "node:net";
+import path from "node:path";
+
+import { processesNaming } from "../postgres-restore-check/postgres-programs";
 
 import type { ChildProcess } from "node:child_process";
+
+import type { E2eRunPaths } from "./e2e-run-directory";
 
 /** Time a process gets to end after SIGTERM before it is killed. */
 const STOP_TIMEOUT_MS = 20_000;
 const POLL_INTERVAL_MS = 200;
+
+/** How a process of the instance is started. */
+export interface InstanceProcessOptions {
+  readonly parameters: readonly string[];
+  readonly workingDirectory: string;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly logFile: string;
+}
 
 /** One process of the instance, started in its own process group. */
 export class InstanceProcess {
@@ -44,12 +57,7 @@ export class InstanceProcess {
   public static start(
     name: string,
     command: string,
-    options: {
-      readonly parameters: readonly string[];
-      readonly workingDirectory: string;
-      readonly environment: NodeJS.ProcessEnv;
-      readonly logFile: string;
-    },
+    options: InstanceProcessOptions,
   ): InstanceProcess {
     const log = createWriteStream(options.logFile, { flags: "a", mode: 0o600 });
     const child = spawn(command, [...options.parameters], {
@@ -183,4 +191,21 @@ async function answersOk(url: string): Promise<boolean> {
     // The server is not listening yet; the caller tries again.
     return false;
   }
+}
+
+/** Finds processes naming instance resources. The run directory itself is also an argument of the control CLI. */
+export async function processesOfInstance(
+  paths: E2eRunPaths,
+): Promise<readonly number[]> {
+  const resources = [
+    paths.homeDirectory,
+    paths.postgresRoot,
+    paths.logDirectory,
+    paths.temporaryDirectory,
+    path.join(paths.directory, "workspace"),
+  ];
+  const matches = await Promise.all(
+    resources.map((resource) => processesNaming(resource)),
+  );
+  return [...new Set(matches.flat())];
 }

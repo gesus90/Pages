@@ -72,6 +72,7 @@ export async function readPicaMobileCapabilities(
     | "calendar"
     | "answers"
     | "usage"
+    | "tickets"
   >,
   session: PicaMobileSessionIdentity,
 ): Promise<readonly PicaMobileCapability[]> {
@@ -113,6 +114,10 @@ export async function readPicaMobileCapabilities(
 
   if (await isUsageAvailable(options.usage)) {
     capabilities.push(PICA_MOBILE_CAPABILITY.USAGE_V1);
+  }
+
+  if (options.tickets !== undefined) {
+    capabilities.push(PICA_MOBILE_CAPABILITY.TICKETS_V1);
   }
 
   if (notifications === undefined) {

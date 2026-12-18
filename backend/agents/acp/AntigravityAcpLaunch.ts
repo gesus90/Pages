@@ -24,6 +24,26 @@ export const ANTIGRAVITY_PRINT_DATA_DIRECTORY = "antigravity-cli";
 export const ANTIGRAVITY_TOKEN_FILE = "antigravity-oauth-token";
 
 /**
+ * The `_meta` key of a tool in an MCP `tools/list` answer that makes
+ * `agy acp` declare the tool to the model up front.
+ * @remarks
+ * `agy acp` 1.5.26 and later load the tools of a client MCP server on
+ * demand: the system prompt names each tool, the model reads its schema
+ * from `<app data>/mcp/<server>/<tool>.json` and calls it through
+ * `call_mcp_tool`. Tools declared up front share a customization budget of
+ * the CLI with its skills and subagents; a tool beyond that budget is
+ * dropped for the whole session, so only a few small tools carry the key.
+ * Other MCP clients ignore it.
+ */
+export const ANTIGRAVITY_ALWAYS_LOAD = "antigravity/alwaysLoad";
+
+/**
+ * The native tool of `agy acp` that calls a tool of an MCP server the model
+ * received on demand.
+ */
+export const ANTIGRAVITY_MCP_DISPATCH_TOOL = "call_mcp_tool";
+
+/**
  * The select option of `agy acp` that carries a model's thinking level.
  * @remarks
  * The official entry point names it `thought_level` and refuses

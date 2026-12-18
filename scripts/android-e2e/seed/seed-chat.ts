@@ -1,10 +1,4 @@
-import {
-  E2E_ACCOUNTS,
-  E2E_CHAT,
-  E2E_ID_GROUP,
-  E2E_PNG_BASE64,
-  fixedId,
-} from "./e2e-fixtures";
+import { E2E_ACCOUNTS, E2E_CHAT, E2E_ID_GROUP, fixedId } from "./e2e-fixtures";
 import { storeSeedFile } from "./seed-support";
 
 import type { SeedContext, SeedCounts } from "./seed-support";
@@ -99,15 +93,21 @@ const INSERT_JOB = `
   );
 `;
 
+/** A file the person sent with the question. */
+interface ChatFile {
+  readonly id: string;
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly bytes: Buffer;
+}
+
 interface ChatExchange {
   readonly sessionId: string;
   readonly userId: string;
   readonly userMessage: { readonly id: string; readonly text: string };
   readonly answer: { readonly id: string; readonly text: string };
-  readonly attachmentId: string;
-  readonly fileName: string;
-  readonly contentType: string;
-  readonly bytes: Buffer;
+  readonly jobId: string;
+  readonly file: ChatFile | null;
   readonly startMinutes: number;
 }
 
@@ -122,32 +122,55 @@ function exchanges(): readonly ChatExchange[] {
       },
       answer: {
         id: fixedId(E2E_ID_GROUP.conversation, 102),
-        text: "Danke, die Notizen sind angekommen. Heute steht die E2E Sprint-Planung an.",
+        text: "Danke, die Notizen sind angekommen. Morgen steht die E2E Planungsrunde an.",
       },
-      attachmentId: E2E_CHAT.textAttachment.id,
-      fileName: E2E_CHAT.textAttachment.fileName,
-      contentType: E2E_CHAT.textAttachment.contentType,
-      bytes: Buffer.from(E2E_CHAT.textAttachment.text, "utf8"),
+      jobId: fixedId(E2E_ID_GROUP.conversation, 121),
+      file: {
+        id: E2E_CHAT.textAttachment.id,
+        fileName: E2E_CHAT.textAttachment.fileName,
+        contentType: E2E_CHAT.textAttachment.contentType,
+        bytes: Buffer.from(E2E_CHAT.textAttachment.text, "utf8"),
+      },
       startMinutes: -90,
     },
     {
       sessionId: E2E_CHAT.userSession,
-      userId: E2E_ACCOUNTS.user.id,
+      userId: E2E_ACCOUNTS.userA.id,
       userMessage: {
         id: fixedId(E2E_ID_GROUP.conversation, 111),
-        text: "Pica, schau dir bitte dieses Bild an.",
+        text: "Pica, was steht heute für mich an?",
       },
       answer: {
         id: fixedId(E2E_ID_GROUP.conversation, 112),
-        text: "Das Bild ist ein einzelner Pixel und dient als Testdatei.",
+        text: "Du hast zwei offene Aufgaben und ein Ticket in der Prüfung.",
       },
-      attachmentId: E2E_CHAT.imageAttachment.id,
-      fileName: E2E_CHAT.imageAttachment.fileName,
-      contentType: E2E_CHAT.imageAttachment.contentType,
-      bytes: Buffer.from(E2E_PNG_BASE64, "base64"),
+      jobId: fixedId(E2E_ID_GROUP.conversation, 122),
+      file: null,
       startMinutes: -60,
     },
   ];
+}
+
+async function seedFile(
+  context: SeedContext,
+  exchange: ChatExchange,
+  file: ChatFile,
+): Promise<void> {
+  const stored = await storeSeedFile(
+    context.dataDirectory,
+    "chat-attachments",
+    file.bytes,
+  );
+  await context.database.execute(INSERT_ATTACHMENT, {
+    id: file.id,
+    session_id: exchange.sessionId,
+    message_id: exchange.userMessage.id,
+    file_name: file.fileName,
+    content_type: file.contentType,
+    size: stored.size,
+    storage_name: stored.storageName,
+    created_at: context.clock.storedAfterMinutes(exchange.startMinutes),
+  });
 }
 
 async function seedExchange(
@@ -155,13 +178,10 @@ async function seedExchange(
   exchange: ChatExchange,
 ): Promise<void> {
   const { database, clock } = context;
-  const askedAt = clock.afterMinutes(exchange.startMinutes);
-  const answeredAt = clock.afterMinutes(exchange.startMinutes + 1);
-  const file = await storeSeedFile(
-    context.dataDirectory,
-    "chat-attachments",
-    exchange.bytes,
-  );
+  // Pages writes these times itself and sorts sessions by them as text, so
+  // they use its form; a seeded session never outranks a newer one.
+  const askedAt = clock.storedAfterMinutes(exchange.startMinutes);
+  const answeredAt = clock.storedAfterMinutes(exchange.startMinutes + 1);
   await database.execute(INSERT_SESSION, {
     id: exchange.sessionId,
     user_id: exchange.userId,
@@ -182,21 +202,9 @@ async function seedExchange(
       created_at: message.at,
       client_message_id: message.role === "user" ? message.id : null,
     });
-  await database.execute(INSERT_ATTACHMENT, {
-    id: exchange.attachmentId,
-    session_id: exchange.sessionId,
-    message_id: exchange.userMessage.id,
-    file_name: exchange.fileName,
-    content_type: exchange.contentType,
-    size: file.size,
-    storage_name: file.storageName,
-    created_at: askedAt,
-  });
+  if (exchange.file !== null) await seedFile(context, exchange, exchange.file);
   await database.execute(INSERT_JOB, {
-    id: fixedId(
-      E2E_ID_GROUP.conversation,
-      exchange.startMinutes < -70 ? 121 : 122,
-    ),
+    id: exchange.jobId,
     session_id: exchange.sessionId,
     user_id: exchange.userId,
     message_id: exchange.userMessage.id,
@@ -206,16 +214,17 @@ async function seedExchange(
 }
 
 /**
- * Writes the Pica chats: one finished exchange with a text file for the
- * administrator and one with a picture for the user.
+ * Writes the Pica chats: a finished exchange with a text file for the
+ * administrator and one for E2E Anna.
  * @param context - The database, the data directory and the fixed clock.
  * @returns What was written.
  * @remarks
- * Pica is switched on, so the chat opens. Pica answers over a real provider
- * session, which a simulated instance does not have: the stored answers are
- * the history the app shows, and a new message is refused by Pages with the
- * code for a missing provider. The files lie in `chat-attachments` and are
- * served through the attachment routes.
+ * Pica is switched on, so the chat opens and its history is served. Pica
+ * answers over a provider session, which a simulated instance does not have:
+ * Pages refuses a new message to Pica with `server_unavailable`. The session
+ * identifiers have the five-word form Pages gives a session, because the app
+ * names a session by it. The file lies in `chat-attachments` and is served
+ * through the attachment routes.
  */
 export async function seedChat(context: SeedContext): Promise<SeedCounts> {
   await context.database.execute(ENABLE_PICA, {});
@@ -224,6 +233,6 @@ export async function seedChat(context: SeedContext): Promise<SeedCounts> {
   return {
     chatSessions: all.length,
     chatMessages: all.length * 2,
-    chatFiles: all.length,
+    chatFiles: all.filter((exchange) => exchange.file !== null).length,
   };
 }

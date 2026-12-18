@@ -28,6 +28,17 @@ export class SeedClock {
   }
 
   /**
+   * A time relative to the reference time in the form the database writes
+   * itself (`YYYY-MM-DD HH:MM:SS`, UTC), for columns that sort as text
+   * against times Pages writes later.
+   * @param minutes - Minutes after (positive) or before (negative) it.
+   * @returns The time as stored text.
+   */
+  public storedAfterMinutes(minutes: number): string {
+    return this.afterMinutes(minutes).replace("T", " ").slice(0, 19);
+  }
+
+  /**
    * A time relative to the reference time, in days.
    * @param days - Days after (positive) or before (negative) it.
    * @returns The time as stored text.

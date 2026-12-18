@@ -1,11 +1,17 @@
 /**
- * The fixed test data of the Android E2E instance.
+ * The fixed test data of the Android E2E instance: the dataset `pica-e2e`
+ * version 1 of the Pica Mobile end-to-end runner.
  * @remarks
  * Every identifier and every text is fixed, so two runs of the same commit
- * produce the same data and a harness can name what it expects. Times are
- * offsets from the start of the run (see `SeedClock`). The data describes no
- * real person, project or customer.
+ * produce the same data and the runner can name what it expects. Names,
+ * ticket keys, plan and connection identifiers follow the dataset of the
+ * runner (`scripts/e2e/dataset.mjs` of Pica Mobile); a change here needs a new
+ * dataset version there. Times are offsets from the start of the run (see
+ * `SeedClock`). The data describes no real person, project or customer.
  */
+
+/** The dataset of the Pica Mobile runner this instance holds. */
+export const E2E_DATASET = { name: "pica-e2e", version: 1 } as const;
 
 /** Builds an identifier that is the same in every run. */
 export function fixedId(group: number, index: number): string {
@@ -23,54 +29,82 @@ const GROUP = {
   plan: 6,
   conversation: 7,
   calendar: 8,
-  notification: 9,
 } as const;
 
-/** The three test accounts; their passwords are made per run. */
+export { GROUP as E2E_ID_GROUP };
+
+/** The four test accounts of the runner; their passwords are made per run. */
 export const E2E_ACCOUNTS = {
   admin: {
     id: fixedId(GROUP.user, 1),
     username: "e2e-admin",
-    displayName: "Erika Admin",
-    firstName: "Erika",
-    lastName: "Admin",
+    displayName: "E2E Admin",
+    firstName: "Admin",
+    lastName: "E2E",
+    mustChangePassword: false,
     purpose:
-      "Administrator: sees every project, plan and quota and may run all plans.",
+      "Administrator: sees every project, plan and quota card, the OpenRouter credit and the hidden project.",
   },
-  user: {
+  userA: {
     id: fixedId(GROUP.user, 2),
-    username: "e2e-user",
-    displayName: "Uwe Nutzer",
-    firstName: "Uwe",
-    lastName: "Nutzer",
+    username: "e2e-anna",
+    displayName: "E2E Anna",
+    firstName: "Anna",
+    lastName: "E2E",
+    mustChangePassword: false,
     purpose:
-      "Employee of the department E2E Entwicklung: member of the project E2E Plattform only, may write, edits and runs the shared plan.",
+      "Employee of E2E Entwicklung: open tickets and one in review, own running, blocked and failed runs, the Claude card and two unread chats.",
   },
-  reader: {
+  userB: {
     id: fixedId(GROUP.user, 3),
-    username: "e2e-reader",
-    displayName: "Rita Leserin",
-    firstName: "Rita",
-    lastName: "Leserin",
+    username: "e2e-ben",
+    displayName: "E2E Ben",
+    firstName: "Ben",
+    lastName: "E2E",
+    mustChangePassword: false,
     purpose:
-      "Reader of the department E2E Vertrieb: member of the project E2E Vertrieb only, sees nothing of the plans of E2E Plattform.",
+      "Employee of E2E Entwicklung: the running run of E2E Plan Team and the direct chat with E2E Anna; no Claude card.",
+  },
+  userChange: {
+    id: fixedId(GROUP.user, 4),
+    username: "e2e-wechsel",
+    displayName: "E2E Wechsel",
+    firstName: "Wechsel",
+    lastName: "E2E",
+    mustChangePassword: true,
+    purpose:
+      "Employee whose password Pages marks as to be changed: the app asks for the change in Pages.",
   },
 } as const;
 
 export type E2eAccountKey = keyof typeof E2E_ACCOUNTS;
 
+/** Every account of the fixtures, in the order the seed writes them. */
+export const E2E_ACCOUNT_KEYS: readonly E2eAccountKey[] = [
+  "admin",
+  "userA",
+  "userB",
+  "userChange",
+];
+
+/** The agent employee that answers in the agent chat through the simulation. */
+export const E2E_AGENT = {
+  id: fixedId(GROUP.user, 11),
+  username: "e2e-agent",
+  displayName: "E2E Agent",
+} as const;
+
 /** Departments that carry the different shares. */
 export const E2E_DEPARTMENTS = {
   development: { id: fixedId(GROUP.department, 1), name: "E2E Entwicklung" },
-  sales: { id: fixedId(GROUP.department, 2), name: "E2E Vertrieb" },
   /** Only the administrator belongs to it; a project without a department would be open to everyone. */
   administration: {
-    id: fixedId(GROUP.department, 3),
+    id: fixedId(GROUP.department, 2),
     name: "E2E Verwaltung",
   },
 } as const;
 
-/** Roles of the non-administrators: one may write, one may only read. */
+/** The role of the employees: they may write. */
 export const E2E_ROLES = {
   employee: {
     id: "e2e-role-employee",
@@ -78,54 +112,41 @@ export const E2E_ROLES = {
     rank: 20,
     permissions: ["write"],
   },
-  reader: {
-    id: "e2e-role-reader",
-    name: "E2E Leser",
-    rank: 10,
-    permissions: [],
-  },
 } as const;
 
-/** The group that shares the plan with the department of the user. */
+/** The group the plans are shared with. */
 export const E2E_GROUPS = {
-  platformTeam: {
-    id: fixedId(GROUP.group, 1),
-    name: "E2E Plattform-Team",
-  },
+  planTeam: { id: fixedId(GROUP.group, 1), name: "E2E Plan-Team" },
 } as const;
 
-/** The three projects: two shared by department, one for the administrator only. */
+/** The visible project of the employees and the project only the administrator sees. */
 export const E2E_PROJECTS = {
-  platform: {
+  visible: {
     id: fixedId(GROUP.project, 1),
-    name: "E2E Plattform",
-    key: "EPL",
-    description: "Shared project of the department E2E Entwicklung.",
+    name: "E2E Projekt Sichtbar",
+    key: "E2E",
+    description: "Project of the department E2E Entwicklung.",
     status: "active",
     color: "#D9EAF7",
   },
-  sales: {
+  hidden: {
     id: fixedId(GROUP.project, 2),
-    name: "E2E Vertrieb",
-    key: "EVT",
-    description: "Project of the department E2E Vertrieb.",
-    status: "active",
-    color: "#E8F3DC",
-  },
-  internal: {
-    id: fixedId(GROUP.project, 3),
-    name: "E2E Intern",
-    key: "EIN",
+    name: "E2E Projekt Verborgen",
+    key: "EPV",
     description: "Only the administrator is a member.",
-    status: "planned",
+    status: "active",
     color: "#F4E1F0",
   },
 } as const;
 
+export type E2eProjectKey = keyof typeof E2E_PROJECTS;
+
 /** A ticket of the fixed set; `assignee` names an account key. */
 export interface E2eTicket {
   readonly id: string;
-  readonly project: keyof typeof E2E_PROJECTS;
+  readonly project: E2eProjectKey;
+  /** The number of the key, such as 101 for `E2E-101`. */
+  readonly number: number;
   readonly title: string;
   readonly description: string;
   readonly statusId: string;
@@ -134,84 +155,96 @@ export interface E2eTicket {
   readonly dueInDays: number | null;
 }
 
-/** Tickets of the three projects; the dashboard counts and lists them. */
+/**
+ * The tickets: E2E-101 and E2E-102 are the open tasks of E2E Anna in the
+ * order of "Meine Aufgaben", E2E-103 her ticket in review, E2E-210 to
+ * E2E-212 the tickets of the stack and the search of E2E Plan Frisch.
+ */
 export const E2E_TICKETS: readonly E2eTicket[] = [
   {
-    id: fixedId(GROUP.ticket, 1),
-    project: "platform",
-    title: "Login-Maske für die App prüfen",
-    description: "Anmeldung mit Passwort und Sitzungstoken in der App prüfen.",
+    id: fixedId(GROUP.ticket, 101),
+    project: "visible",
+    number: 101,
+    title: "Release-Notizen schreiben",
+    description: "Die Änderungen der Version für die App zusammenfassen.",
     statusId: "status-in-progress",
     priority: "high",
-    assignee: "user",
+    assignee: "userA",
     dueInDays: 2,
   },
   {
-    id: fixedId(GROUP.ticket, 2),
-    project: "platform",
-    title: "Kontingentkarten in der Übersicht anzeigen",
-    description: "Die Kontingente der KI-Konten erscheinen in der App.",
+    id: fixedId(GROUP.ticket, 102),
+    project: "visible",
+    number: 102,
+    title: "Testlauf auswerten",
+    description: "Die Ergebnisse des letzten Testlaufs ansehen.",
     statusId: "status-todo",
     priority: "normal",
-    assignee: "user",
+    assignee: "userA",
     dueInDays: 5,
   },
   {
-    id: fixedId(GROUP.ticket, 3),
-    project: "platform",
-    title: "Plan für den nächtlichen Abgleich vorbereiten",
-    description: "Der gemeinsame Plan wird aus der App gestartet.",
+    id: fixedId(GROUP.ticket, 103),
+    project: "visible",
+    number: 103,
+    title: "Änderungen der App prüfen",
+    description: "Wartet auf die Prüfung durch E2E Anna.",
     statusId: "status-review",
     priority: "normal",
-    assignee: "admin",
+    assignee: "userA",
     dueInDays: null,
   },
   {
-    id: fixedId(GROUP.ticket, 4),
-    project: "platform",
+    id: fixedId(GROUP.ticket, 104),
+    project: "visible",
+    number: 104,
     title: "Altes Protokoll aufräumen",
     description:
       "Erledigt, bleibt als Beispiel für ein abgeschlossenes Ticket.",
     statusId: "status-done",
     priority: "low",
-    assignee: "admin",
+    assignee: "userA",
     dueInDays: null,
   },
   {
-    id: fixedId(GROUP.ticket, 5),
-    project: "platform",
-    title: "Backlog-Idee ohne Zuständigen",
-    description: "Ticket ohne Bearbeiter und ohne Termin.",
-    statusId: "status-backlog",
-    priority: "low",
+    id: fixedId(GROUP.ticket, 210),
+    project: "visible",
+    number: 210,
+    title: "Sternkarte aktualisieren",
+    description: "Erster Eintrag im Stapel von E2E Plan Frisch.",
+    statusId: "status-todo",
+    priority: "normal",
     assignee: null,
     dueInDays: null,
   },
   {
-    id: fixedId(GROUP.ticket, 6),
-    project: "sales",
-    title: "Angebotsvorlage aktualisieren",
-    description: "Ticket des Projekts E2E Vertrieb.",
-    statusId: "status-in-progress",
-    priority: "normal",
-    assignee: "reader",
-    dueInDays: 3,
-  },
-  {
-    id: fixedId(GROUP.ticket, 7),
-    project: "sales",
-    title: "Kundentermin vorbereiten",
-    description: "Ticket des Projekts E2E Vertrieb.",
+    id: fixedId(GROUP.ticket, 211),
+    project: "visible",
+    number: 211,
+    title: "Mondphasen prüfen",
+    description: "Das einzige Ticket, das die Suche nach „Mond“ findet.",
     statusId: "status-todo",
-    priority: "high",
-    assignee: "admin",
-    dueInDays: 1,
+    priority: "normal",
+    assignee: null,
+    dueInDays: null,
   },
   {
-    id: fixedId(GROUP.ticket, 8),
-    project: "internal",
+    id: fixedId(GROUP.ticket, 212),
+    project: "visible",
+    number: 212,
+    title: "Sonnenstand messen",
+    description: "Zweiter Eintrag im Stapel von E2E Plan Frisch.",
+    statusId: "status-todo",
+    priority: "normal",
+    assignee: null,
+    dueInDays: null,
+  },
+  {
+    id: fixedId(GROUP.ticket, 1),
+    project: "hidden",
+    number: 1,
     title: "Nur für den Administrator sichtbar",
-    description: "Beweist, dass fremde Projekte dem Nutzer verborgen bleiben.",
+    description: "Beweist, dass fremde Projekte verborgen bleiben.",
     statusId: "status-todo",
     priority: "low",
     assignee: "admin",
@@ -219,56 +252,73 @@ export const E2E_TICKETS: readonly E2eTicket[] = [
   },
 ];
 
-export { GROUP as E2E_ID_GROUP };
+/** The key of a ticket, such as `E2E-101`. */
+export function ticketKey(ticket: E2eTicket): string {
+  return `${E2E_PROJECTS[ticket.project].key}-${String(ticket.number)}`;
+}
 
-/** The two AI accounts whose quota cards the app shows. */
+/**
+ * The two AI accounts whose quota cards the app shows. The identifiers are
+ * those of the dataset; nothing on the quota path needs a UUID.
+ */
 export const E2E_CONNECTIONS = {
-  codex: {
-    id: fixedId(GROUP.plan, 101),
-    name: "E2E Codex",
-    provider: "codex_cli",
-    accountLabel: "e2e-codex@example.test",
-    /** Visible to every account. */
-    scope: "global",
-  },
   claude: {
-    id: fixedId(GROUP.plan, 102),
+    id: "e2e-claude",
     name: "E2E Claude",
     provider: "claude_code",
     accountLabel: "e2e-claude@example.test",
-    /** Visible to the administrator only. */
-    scope: "restricted",
+  },
+  openRouter: {
+    id: "e2e-openrouter",
+    name: "E2E OpenRouter",
+    provider: "openrouter",
+    accountLabel: null,
   },
 } as const;
 
-/** Pica chats of the accounts, with an answer, an attachment and a media file. */
+/**
+ * The stored readings of the Claude card. The 5-hour window has a measured
+ * pace that leaves 40.5 percent at its reset, which Pages sends unrounded;
+ * the forecast is shown for 30 minutes after the measurement.
+ */
+export const E2E_CLAUDE_READING = {
+  fiveHourUsedPercent: 48.5,
+  /** Percentage points per millisecond; over 5,500,000 ms they make 11. */
+  fiveHourRate: 0.000002,
+  /** Time from the measurement to the reset of the 5-hour window. */
+  fiveHourResetAfterMs: 5_500_000,
+  sevenDayUsedPercent: 21,
+  forecastRestPercent: 40.5,
+} as const;
+
+/** The Pica chat of E2E Anna; session identifiers follow the five-word form of Pages. */
 export const E2E_CHAT = {
-  adminSession: fixedId(GROUP.conversation, 1),
-  userSession: fixedId(GROUP.conversation, 2),
+  userSession: "abend-acker-adler-ahorn-akte",
+  adminSession: "bach-bahn-ball-bank-baum",
   textAttachment: {
     id: fixedId(GROUP.conversation, 11),
     fileName: "e2e-notizen.txt",
     contentType: "text/plain",
     text: "Notizen der E2E-Instanz.\nDiese Datei prüft den Download über den lokalen Eingang.\n",
   },
-  imageAttachment: {
-    id: fixedId(GROUP.conversation, 12),
-    fileName: "e2e-bild.png",
-    contentType: "image/png",
-  },
 } as const;
 
-/** Saved conversations between people, with a media file in the group. */
+/** Conversations: the group, the direct chat of E2E Anna and E2E Ben, and the agent chat. */
 export const E2E_CONVERSATIONS = {
+  group: {
+    id: fixedId(GROUP.conversation, 22),
+    kind: "group",
+    name: "E2E Gruppe",
+  },
   direct: {
     id: fixedId(GROUP.conversation, 21),
     kind: "direct",
     name: "",
   },
-  group: {
-    id: fixedId(GROUP.conversation, 22),
-    kind: "group",
-    name: "E2E Plattform-Chat",
+  agent: {
+    id: fixedId(GROUP.conversation, 23),
+    kind: "direct",
+    name: "",
   },
   groupImage: {
     id: fixedId(GROUP.conversation, 31),
@@ -277,37 +327,37 @@ export const E2E_CONVERSATIONS = {
   },
 } as const;
 
-/** Calendar entries; offsets are minutes after the start of the run. */
+/**
+ * Calendar entries; offsets are minutes after the start of the run. No title
+ * equals one the runner creates (`E2E Termin`, `E2E Serie`, `E2E Einladung`).
+ */
 export const E2E_CALENDAR = {
   planning: {
     id: fixedId(GROUP.calendar, 1),
-    title: "E2E Sprint-Planung",
-    description: "Termin des Projekts E2E Plattform mit dem Nutzer eingeladen.",
+    title: "E2E Planungsrunde",
+    description: "Termin des Projekts mit E2E Anna eingeladen.",
   },
   standup: {
     id: fixedId(GROUP.calendar, 2),
-    title: "E2E Tägliches Standup",
-    description:
-      "Wöchentliche Serie Montag bis Freitag für das Plattform-Team.",
+    title: "E2E Standup",
+    description: "Wöchentliche Serie Montag bis Freitag für das Plan-Team.",
   },
   releaseWindow: {
     id: fixedId(GROUP.calendar, 3),
     title: "E2E Release-Fenster",
-    description: "Ganztägiger Termin des Projekts E2E Plattform.",
+    description: "Ganztägiger Termin des Projekts E2E Projekt Sichtbar.",
   },
   private: {
     id: fixedId(GROUP.calendar, 4),
     title: "E2E Nur Administrator",
     description: "Ohne Einladung: nur der Ersteller sieht den Termin.",
   },
-  salesVisit: {
-    id: fixedId(GROUP.calendar, 5),
-    title: "E2E Kundentermin Vertrieb",
-    description: "Termin des Projekts E2E Vertrieb mit der Leserin eingeladen.",
-  },
 } as const;
 
-/** The bytes of the picture used in chat and conversation: a valid 1×1 PNG. */
+/** The time zone of every account, which the calendar of Pages uses. */
+export const E2E_TIME_ZONE = "Europe/Berlin";
+
+/** The bytes of the picture used in the group conversation: a valid 1×1 PNG. */
 export const E2E_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
@@ -317,31 +367,36 @@ export const E2E_SIMULATION = {
   model: "simulation",
 } as const;
 
-/** The agent definition, the workspace and the three plans. */
+/**
+ * The agent definition, the workspace and the plans. The plan identifiers
+ * of E2E Plan Frisch, Steuerung and Team are those of the dataset, because
+ * the runner opens them by identifier.
+ */
 export const E2E_PLANS = {
-  profile: {
-    id: fixedId(GROUP.plan, 1),
-    name: "E2E Simulierter Agent",
+  profile: { id: fixedId(GROUP.plan, 1), name: "E2E Simulierter Agent" },
+  workspace: { id: fixedId(GROUP.plan, 2), name: "E2E Arbeitsbereich" },
+  /** Holds the workspace: its failed run keeps the write reservation. */
+  holder: { id: "e2e-plan-workspace", name: "E2E Plan Arbeitsbereich" },
+  /** The own run of E2E Anna waits for the workspace, so it keeps running. */
+  running: { id: "e2e-plan-running", name: "E2E Plan Lauf" },
+  /** The own run of E2E Anna is refused by the simulation: blocked. */
+  blocked: { id: "e2e-plan-blocked", name: "E2E Plan Blockiert" },
+  /** The own run of E2E Anna ended as failed. */
+  failed: { id: "e2e-plan-failed", name: "E2E Plan Fehler" },
+  /** The running run of E2E Ben, which E2E Anna may only look at. */
+  team: { id: "e2e-plan-team", name: "E2E Plan Team" },
+  /** Never ran; its stack holds E2E-210 and E2E-212. */
+  fresh: {
+    id: "e2e-plan-fresh",
+    name: "E2E Plan Frisch",
+    stackId: "e2e-stack-fresh",
+    stackName: "E2E Stapel",
   },
-  workspace: {
-    id: fixedId(GROUP.plan, 2),
-    name: "E2E Arbeitsbereich",
-  },
-  /** Start and End only: a run finishes on its own. */
-  shared: {
-    id: fixedId(GROUP.plan, 11),
-    name: "E2E Gemeinsamer Plan",
-  },
-  /** Start and End only; no team, so only administrators see it. */
-  adminOnly: {
-    id: fixedId(GROUP.plan, 12),
-    name: "E2E Plan nur für Administratoren",
-  },
-  /** With one simulated agent step; the simulation refuses its session, so a run fails. */
-  agentStep: {
-    id: fixedId(GROUP.plan, 13),
-    name: "E2E Plan mit Agentenschritt",
-    instruction:
-      "Fasse den Stand des Projekts E2E Plattform in einem Satz zusammen.",
-  },
+  /** The own running run of E2E Anna to pause, resume and stop. */
+  control: { id: "e2e-plan-control", name: "E2E Plan Steuerung" },
 } as const;
+
+export type E2ePlanKey = Exclude<
+  keyof typeof E2E_PLANS,
+  "profile" | "workspace"
+>;

@@ -21,6 +21,8 @@ import type { User } from "@/definition/User";
 import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
 
 const REFRESH_COOLDOWN_MILLISECONDS = 15_000;
+/** Distinct provider queries the Mobile refresh path runs at once in one Pages process. */
+const MAXIMUM_PARALLEL_REFRESHES = 4;
 
 /** Services shared with the quota cards on the Agents page. */
 export interface PicaMobileUsageServices {
@@ -51,6 +53,56 @@ interface UsageReadings {
   readonly accounts: readonly QuotaAccount[];
   readonly isCoolingDown: boolean;
 }
+
+/**
+ * Runs at most a fixed number of provider queries at once; later queries
+ * wait in the order they arrived.
+ * @remarks
+ * Equal refreshes join the running or waiting query before they ask for a
+ * slot, so the waiting line holds at most one query per connection.
+ */
+class RefreshSlots {
+  private readonly capacity: number;
+  private readonly waiting: (() => void)[] = [];
+  private running = 0;
+
+  public constructor(capacity: number) {
+    this.capacity = capacity;
+  }
+
+  /** Runs a task when a refresh slot becomes available and releases it afterwards. */
+  public async run<Result>(task: () => Promise<Result>): Promise<Result> {
+    await this.acquire();
+    try {
+      return await task();
+    } finally {
+      this.release();
+    }
+  }
+
+  private acquire(): Promise<void> {
+    if (this.running < this.capacity) {
+      this.running += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      this.waiting.push(resolve);
+    });
+  }
+
+  private release(): void {
+    const next = this.waiting.shift();
+    // The slot passes straight to the next query, so `running` stays unchanged.
+    if (next !== undefined) {
+      next();
+      return;
+    }
+    this.running -= 1;
+  }
+}
+
+// One line for the whole process: single refreshes and "refresh all" share it.
+const refreshSlots = new RefreshSlots(MAXIMUM_PARALLEL_REFRESHES);
 
 function orderedAccounts(
   accounts: readonly QuotaAccount[],
@@ -112,7 +164,9 @@ function visibleAccount(
  * Reads provider cards on behalf of the current Mobile session.
  * @remarks
  * The gateway shares the refresh operation across sockets. Each caller's
- * current scope decides which readings can be sent in its response.
+ * current scope decides which readings can be sent in its response. At most
+ * four different connections are queried at once in the process; further
+ * refreshes wait for a free slot, and a failed query frees its slot as well.
  */
 export class PagesPicaMobileUsage implements PicaMobileUsageProvider {
   private readonly resolveServices: () => Promise<
@@ -264,13 +318,15 @@ export class PagesPicaMobileUsage implements PicaMobileUsageProvider {
   ): Promise<QuotaSnapshot> {
     const pending = this.pending.get(connectionId);
     if (pending !== undefined) return pending;
-    const refresh = quotas.refreshForUser(userId, connectionId).finally(() => {
-      this.coolingDownUntil.set(
-        connectionId,
-        this.now() + REFRESH_COOLDOWN_MILLISECONDS,
-      );
-      this.pending.delete(connectionId);
-    });
+    const refresh = refreshSlots
+      .run(() => quotas.refreshForUser(userId, connectionId))
+      .finally(() => {
+        this.coolingDownUntil.set(
+          connectionId,
+          this.now() + REFRESH_COOLDOWN_MILLISECONDS,
+        );
+        this.pending.delete(connectionId);
+      });
     this.pending.set(connectionId, refresh);
     return refresh;
   }

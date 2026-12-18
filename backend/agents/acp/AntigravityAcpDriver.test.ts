@@ -105,30 +105,25 @@ it("starts an observer with no tools", () => {
   expect(launch.environment.BROWSER).toBe("/bin/true");
 });
 
-it("starts a read-only chat without native tools and a full-access chat with them", () => {
+it("starts a read-only chat with only the dispatcher of the Pages tools and a full-access chat with every native tool", () => {
   expect(
     ANTIGRAVITY_ACP_DRIVER.plan(specification("read_only", "chat")).sessionMeta,
-  ).toEqual({
-    antigravity: { enabledTools: [], eagerMcpServers: ["pages"] },
-  });
+  ).toEqual({ antigravity: { enabledTools: ["call_mcp_tool"] } });
   expect(
     ANTIGRAVITY_ACP_DRIVER.plan(specification("yolo", "chat")).sessionMeta,
-  ).toEqual({ antigravity: { eagerMcpServers: ["pages"] } });
+  ).toEqual({ antigravity: {} });
 });
 
 it("restricts a read-only plan node to the reading tools", () => {
   const launch = ANTIGRAVITY_ACP_DRIVER.plan(specification("read_only"));
   expect(launch.mcpServers).toHaveLength(1);
   expect(launch.sessionMeta).toEqual({
-    antigravity: {
-      enabledTools: ANTIGRAVITY_READ_TOOLS,
-      eagerMcpServers: ["pages"],
-    },
+    antigravity: { enabledTools: ANTIGRAVITY_READ_TOOLS },
   });
 });
 
 it("leaves every native tool to a yolo plan node", () => {
   expect(
     ANTIGRAVITY_ACP_DRIVER.plan(specification("yolo")).sessionMeta,
-  ).toEqual({ antigravity: { eagerMcpServers: ["pages"] } });
+  ).toEqual({ antigravity: {} });
 });

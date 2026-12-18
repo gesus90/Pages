@@ -1248,14 +1248,19 @@ the report check requires every entry done. Claude Code 2.1 offers no built-in
 task list in `claude -p`, so its sessions keep the list only in this field.
 `agy acp` (Antigravity 1.5.9) offers no task list tool and sends no ACP plan
 update, so Antigravity keeps the list only in this field, and a session
-without Pages MCP gets no native work list rules. Antigravity lists the tools
-of an MCP server only on demand, behind its own tool search, and ignores the
-`eagerMcpServers` hint of `session/new`; a model that does not search would
-never see `update_step_progress`. Pages therefore marks the tools the run
-contract names (ticket and checklist tools, `set_ticket_status`,
-`update_step_progress`, `report_step_result` and the swarm tools) in every
-`tools/list` answer with `_meta` `antigravity/alwaysLoad`
-(`planStepTools`); the rest of the catalog stays on demand. Every choice of
+without Pages MCP gets no native work list rules. Antigravity (`agy acp`
+1.5.26 and later) offers the tools of an MCP server on demand: its prompt names
+them, and the model reads a tool's schema file and calls the tool through
+`call_mcp_tool`; a model that never looks there would never call
+`update_step_progress`. The `eagerMcpServers` hint of `session/new` would
+declare the whole server instead and drop every tool beyond the CLI's
+customization budget for the session, the largest first, which removed
+`update_step_progress` and `report_step_result` from a full catalog. Pages
+therefore sends no such hint and marks the tools the run contract names
+(ticket and checklist tools, `set_ticket_status`, `update_step_progress`,
+`report_step_result` and the swarm tools) in every `tools/list` answer with
+`_meta` `antigravity/alwaysLoad` (`planStepTools`); the rest of the catalog
+stays on demand. Every choice of
 these tools names `type: "string"` beside its `enum` (`stringChoice`): a Gemini
 function declaration accepts `enum` only on a string property, and an
 Antigravity session had no declaration of `update_step_progress` and

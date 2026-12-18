@@ -41,6 +41,17 @@ export function isPicaMobileSpeechType(type: string): boolean {
 }
 
 /**
+ * Tells whether a validated message belongs to `speech.v1`.
+ * @param message - The validated message.
+ * @returns `true` for the five speech requests.
+ */
+export function isPicaMobileSpeechMessage(message: {
+  readonly type: string;
+}): message is PicaMobileSpeechClientMessage {
+  return isPicaMobileSpeechType(message.type);
+}
+
+/**
  * Reads a request of `speech.v1`.
  * @param type - The type of the envelope.
  * @param requestId - The checked request identifier.

@@ -168,10 +168,17 @@ export interface AcpDriver {
   isSupportedAdapter(
     agent: Implementation | null | undefined,
   ): agent is Implementation;
-  /** The profile of a mode; the chat purpose has its own narrower profile. */
+  /**
+   * The profile of a mode; the chat purpose has its own narrower profile.
+   * @param mode - The Pages mode of the session.
+   * @param purpose - What the session serves; a plan node by default.
+   * @param home - The context of the connection the session starts in, for
+   * a decision about the adapter's own files in it; a driver may ignore it.
+   */
   profile(
     mode: AcpPermissionMode,
     purpose?: AcpSessionPurpose,
+    home?: CliHome,
   ): AcpSessionProfile;
   plan(specification: AcpLaunchSpecification): AcpLaunch;
   /**

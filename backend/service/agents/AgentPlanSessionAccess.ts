@@ -1,3 +1,4 @@
+import { ANTIGRAVITY_ALWAYS_LOAD } from "@/backend/agents/acp/AntigravityAcpLaunch";
 import {
   isAcpProvider,
   isAgentWriteAccess,
@@ -44,9 +45,6 @@ const SESSION_TOOLS = [
 // Moving a bound ticket between statuses is offered only to a node that reports its own progress.
 const STATUS_OPERATION = "ticket.setStatus";
 const STATUS_TOOL = "set_ticket_status";
-
-/** The `_meta` key with which an MCP server has Antigravity hand one of its tools to the agent up front. */
-const ANTIGRAVITY_ALWAYS_LOAD = "antigravity/alwaysLoad";
 
 /** The tools the run contract and the swarm rules of a step tell the agent to call. */
 const CONTRACT_TOOLS: ReadonlySet<string> = new Set([
@@ -155,13 +153,15 @@ function upfrontTool(tool: Tool): Tool {
  * @param allowed - The operations the credential of the step may call.
  * @returns The definitions; those the run contract names ask Antigravity to load them up front.
  * @remarks
- * `agy acp` offers the tools of an MCP server only on demand, behind its own
- * tool search, and ignores the `eagerMcpServers` hint of `session/new`. A
- * model that never searches never sees `update_step_progress`, so the work
- * list of its node stayed empty for the whole turn. An MCP server can mark a
- * tool in its `tools/list` answer instead; other clients ignore the key. Only
- * the tools the contract names are marked, so the rest of a `read` or `full`
- * catalog is still found on demand.
+ * `agy acp` offers the tools of an MCP server on demand: its system prompt
+ * names them, and the model calls one through `call_mcp_tool` after reading
+ * its schema. A model that never looks there never calls
+ * `update_step_progress`, so the work list of its node stayed empty for the
+ * whole turn; the marked tools are declared to the model directly. Only the
+ * tools the contract names are marked, at most about 20 KB of schema, so
+ * they stay within the customization budget of the CLI; the rest of a `read`
+ * or `full` catalog (up to about 400 KB) stays on demand, where no tool is
+ * dropped. Other clients ignore the key.
  */
 export function planStepTools(allowed: readonly string[]): readonly Tool[] {
   return TOOL_ENTRIES.filter((entry) => allowed.includes(entry.operation)).map(

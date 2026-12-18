@@ -6,12 +6,12 @@ import {
   E2E_CALENDAR,
   E2E_GROUPS,
   E2E_PROJECTS,
+  E2E_TIME_ZONE,
 } from "./e2e-fixtures";
 
 import type { NewCalendarEvent } from "../../../backend/database/repositories/calendar/CalendarEventRepository";
 import type { SeedContext, SeedCounts } from "./seed-support";
 
-const TIME_ZONE = "Europe/Berlin";
 const ONE_HOUR = 60;
 
 function dateOf(isoTime: string): string {
@@ -22,7 +22,7 @@ function timedEvents(context: SeedContext): readonly NewCalendarEvent[] {
   const { clock } = context;
   const base = {
     allDay: false,
-    timeZone: TIME_ZONE,
+    timeZone: E2E_TIME_ZONE,
     createdBy: E2E_ACCOUNTS.admin.id,
     recurrence: null,
   } as const;
@@ -34,7 +34,7 @@ function timedEvents(context: SeedContext): readonly NewCalendarEvent[] {
       description: E2E_CALENDAR.planning.description,
       startAt: clock.afterDays(1),
       endAt: clock.afterMinutes(1440 + ONE_HOUR),
-      projectId: E2E_PROJECTS.platform.id,
+      projectId: E2E_PROJECTS.visible.id,
     },
     {
       ...base,
@@ -61,15 +61,6 @@ function timedEvents(context: SeedContext): readonly NewCalendarEvent[] {
       endAt: clock.afterMinutes(180 + ONE_HOUR),
       projectId: null,
     },
-    {
-      ...base,
-      id: E2E_CALENDAR.salesVisit.id,
-      title: E2E_CALENDAR.salesVisit.title,
-      description: E2E_CALENDAR.salesVisit.description,
-      startAt: clock.afterDays(2),
-      endAt: clock.afterMinutes(2880 + 90),
-      projectId: E2E_PROJECTS.sales.id,
-    },
   ];
 }
 
@@ -81,22 +72,23 @@ function allDayEvent(context: SeedContext): NewCalendarEvent {
     allDay: true,
     startAt: dateOf(context.clock.afterDays(2)),
     endAt: dateOf(context.clock.afterDays(3)),
-    timeZone: TIME_ZONE,
-    projectId: E2E_PROJECTS.platform.id,
+    timeZone: E2E_TIME_ZONE,
+    projectId: E2E_PROJECTS.visible.id,
     createdBy: E2E_ACCOUNTS.admin.id,
     recurrence: null,
   };
 }
 
 /**
- * Writes the calendar entries: a meeting, a weekly series, an all-day entry,
- * a private entry of the administrator and a meeting of the sales project.
+ * Writes the calendar entries: a meeting, a weekly series, an all-day entry
+ * and a private entry of the administrator.
  * @param context - The database and the fixed clock.
  * @returns What was written.
  * @remarks
- * The entries differ in who sees them: invitations name the user, the plan
- * group and the reader, project calendars follow project membership, and one
- * entry has neither, so only its creator sees it.
+ * The entries differ in who sees them: invitations name E2E Anna and the plan
+ * group, the project calendar follows project membership, and one entry has
+ * neither, so only its creator sees it. No title equals one the Pica Mobile
+ * runner creates and counts.
  */
 export async function seedCalendar(context: SeedContext): Promise<SeedCounts> {
   const events = new CalendarEventRepository(context.database);
@@ -104,13 +96,10 @@ export async function seedCalendar(context: SeedContext): Promise<SeedCounts> {
   const all = [...timedEvents(context), allDayEvent(context)];
   for (const event of all) await events.insert(event);
   await participation.replaceInvitations(E2E_CALENDAR.planning.id, [
-    { kind: "person", id: E2E_ACCOUNTS.user.id },
+    { kind: "person", id: E2E_ACCOUNTS.userA.id },
   ]);
   await participation.replaceInvitations(E2E_CALENDAR.standup.id, [
-    { kind: "group", id: E2E_GROUPS.platformTeam.id },
+    { kind: "group", id: E2E_GROUPS.planTeam.id },
   ]);
-  await participation.replaceInvitations(E2E_CALENDAR.salesVisit.id, [
-    { kind: "person", id: E2E_ACCOUNTS.reader.id },
-  ]);
-  return { calendarEvents: all.length, calendarInvitations: 3 };
+  return { calendarEvents: all.length, calendarInvitations: 2 };
 }

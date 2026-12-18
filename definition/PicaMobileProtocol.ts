@@ -7,6 +7,7 @@ import type {
   PicaMobileDashboardPayload,
 } from "./PicaMobileDashboard";
 import type { PicaMobileSpeechAnswer } from "./PicaMobileSpeech";
+import type { PicaMobileTicketPayload } from "./PicaMobileTickets";
 import type { PicaMobileUsagePayload } from "./PicaMobileUsage";
 import type {
   PicaMobileNotificationEventPayload,
@@ -15,10 +16,7 @@ import type {
   PicaMobileNotificationUnregisteredPayload,
 } from "./PicaMobileNotifications";
 
-export type {
-  PicaMobileAvatarPayload,
-  PicaMobileDashboardPayload,
-} from "./PicaMobileDashboard";
+export type { PicaMobileAvatarPayload, PicaMobileDashboardPayload };
 export {
   picaMobileUsagePayloadSchema,
   picaMobileUsageRequestSchema,
@@ -251,6 +249,10 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * channel `pica-calendar-invitations`.
  * `usage.v1` offers `usage_get` and `usage_refresh` with the reply
  * `usage` while the quota service is available.
+ * `tickets.v1` offers `ticket_get` with the reply `ticket`: one ticket the
+ * account may read, named by its key, with its visible children, read-only.
+ * A missing, deleted and hidden ticket are all answered with the same
+ * `access: "gone"`.
  */
 export const PICA_MOBILE_CAPABILITY = {
   DASHBOARD_V1: "dashboard.v1",
@@ -270,6 +272,7 @@ export const PICA_MOBILE_CAPABILITY = {
   SPEECH_V1: "speech.v1",
   CALENDAR_V1: "calendar.v1",
   USAGE_V1: "usage.v1",
+  TICKETS_V1: "tickets.v1",
 } as const;
 
 /** One extension of {@link PICA_MOBILE_CAPABILITY}. */
@@ -951,6 +954,7 @@ export type PicaMobileServerMessage =
   | PicaMobileEnvelope<"dashboard", PicaMobileDashboardPayload>
   | PicaMobileEnvelope<"avatar", PicaMobileAvatarPayload>
   | PicaMobileEnvelope<"usage", PicaMobileUsagePayload>
+  | PicaMobileEnvelope<"ticket", PicaMobileTicketPayload>
   | PicaMobileEnvelope<
       "notification_registered",
       PicaMobileNotificationRegisteredPayload

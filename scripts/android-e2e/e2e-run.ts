@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { Database } from "../../backend/database/Database";
 import { IntegrationCluster } from "../postgres-integration/integration-cluster";
-import { processesNaming } from "../postgres-restore-check/postgres-programs";
 import { readMigrations } from "../read-database-migrations";
 
 import {
@@ -16,6 +15,7 @@ import {
 import {
   InstanceProcess,
   pickFreePorts,
+  processesOfInstance,
   waitForHealth,
 } from "./e2e-instance-processes";
 import { probeInstance } from "./e2e-mobile-probe";
@@ -43,7 +43,9 @@ import { E2E_ACCOUNTS } from "./seed/e2e-fixtures";
 import { seedE2eData } from "./seed/e2e-seed";
 
 import type { E2eEndpoints } from "./e2e-instance-config";
+import type { InstanceProcessOptions } from "./e2e-instance-processes";
 import type { E2eOptions } from "./e2e-options";
+import type { PreparedBuild, ResolvedCommit } from "./e2e-source-build";
 import type {
   CleanupFacts,
   E2eReport,
@@ -61,10 +63,45 @@ const API_START_TIMEOUT_MS = 120_000;
 const INGRESS_START_TIMEOUT_MS = 30_000;
 const PASSWORD_BYTES = 12;
 
+/** The code an instance runs: its commit and its build. */
+export interface PreparedSource {
+  readonly commit: ResolvedCommit;
+  readonly build: PreparedBuild;
+}
+
 /** What the tool starts: the repository it runs in and what the command line asked for. */
 export interface E2eStartInput {
   readonly options: E2eOptions;
   readonly repositoryRoot: string;
+  /**
+   * Prepares the code of the instance in a run whose directories exist; by
+   * default the commit of the command line is built from the repository.
+   */
+  readonly prepareSource?: (paths: E2eRunPaths) => Promise<PreparedSource>;
+}
+
+/** How the API process is started, kept to start it again on its port. */
+interface ApiLaunch {
+  readonly url: string;
+  readonly options: InstanceProcessOptions;
+}
+
+function commitSource(
+  input: E2eStartInput,
+): (paths: E2eRunPaths) => Promise<PreparedSource> {
+  return async () => {
+    const commit = await resolveCommit(
+      input.repositoryRoot,
+      input.options.commit,
+    );
+    await requireSameMigrations(input.repositoryRoot, commit.sha);
+    const build = await ensureBuild(
+      input.repositoryRoot,
+      e2eRoots(input.options.workDirectory).builds,
+      { sha: commit.sha, isRebuild: input.options.isRebuild },
+    );
+    return { commit, build };
+  };
 }
 
 function newCredentials(): E2eCredential[] {
@@ -87,7 +124,8 @@ function newCredentials(): E2eCredential[] {
  */
 export class E2eRun {
   private readonly paths: E2eRunPaths;
-  private readonly credentials: readonly E2eCredential[];
+  private credentials: readonly E2eCredential[];
+  private readonly suite: string | null;
   private readonly reportDirectory: string;
   private readonly startedAt = new Date();
   private readonly processes: InstanceProcess[] = [];
@@ -99,10 +137,18 @@ export class E2eRun {
   private postgresVersion: string | null = null;
   private stopping: Promise<number> | null = null;
   private isInterrupted = false;
+  private isRestarting = false;
+  private controlDatabase: Database | null = null;
+  private apiLaunch: ApiLaunch | null = null;
+  private reportEnd: (name: string) => void = () => undefined;
+  private readonly unexpectedEnd = new Promise<string>((resolve) => {
+    this.reportEnd = resolve;
+  });
 
   private constructor(paths: E2eRunPaths, runId: string, input: E2eStartInput) {
     this.paths = paths;
     this.credentials = newCredentials();
+    this.suite = input.options.suite;
     this.reportDirectory =
       input.options.outputDirectory === null
         ? path.join(e2eRoots(input.options.workDirectory).reports, runId)
@@ -187,14 +233,58 @@ export class E2eRun {
     return this.stopping !== null;
   }
 
-  /** Resolves when the API or the entrance ended; check {@link isStopping} to tell why. */
-  public whenInstanceEnds(): Promise<string> {
-    return Promise.race(
-      this.processes.map(async (instanceProcess) => {
-        await instanceProcess.whenEnded();
-        return instanceProcess.name;
-      }),
+  /** The connection of the owner to the database of the ready instance. */
+  public get database(): Database | null {
+    return this.controlDatabase;
+  }
+
+  /**
+   * Stores the new password of an account after it changed in Pages.
+   * @param username - The account.
+   * @param password - Its new password; it joins the secrets the logs hide.
+   */
+  public async replacePassword(
+    username: string,
+    password: string,
+  ): Promise<void> {
+    registerRunSecrets([password]);
+    this.credentials = this.credentials.map((entry) =>
+      entry.username === username ? { ...entry, password } : entry,
     );
+    await writeCredentials(this.paths, this.credentials);
+  }
+
+  /**
+   * Resolves with the name of the API or the entrance when it ended on its
+   * own; a stop and a restart of the API do not count.
+   */
+  public whenInstanceEnds(): Promise<string> {
+    return this.unexpectedEnd;
+  }
+
+  /**
+   * Stops the API and starts it again on the same port; the Mobile WebSocket
+   * goes down with it and answers again when the API is healthy.
+   * @throws When the instance never started, is stopping or the API does not
+   * become healthy again.
+   */
+  public async restartApi(): Promise<void> {
+    const launch = this.apiLaunch;
+    if (launch === null || this.stopping !== null)
+      throw new Error("The instance does not run.");
+    this.isRestarting = true;
+    try {
+      const index = this.processes.findIndex((entry) => entry.name === "api");
+      const current = this.processes[index];
+      if (current === undefined) throw new Error("The API does not run.");
+      await current.stop();
+      const apiProcess = this.launch("api", launch.options);
+      this.processes[index] = apiProcess;
+      await waitForHealth(launch.url, apiProcess, API_START_TIMEOUT_MS);
+      await this.update({});
+    } finally {
+      this.isRestarting = false;
+    }
   }
 
   /**
@@ -213,16 +303,8 @@ export class E2eRun {
     registerRunSecrets(this.credentials.map((entry) => entry.password));
     await writeCredentials(this.paths, this.credentials);
     await this.update({ phase: "building" });
-    const commit = await resolveCommit(
-      input.repositoryRoot,
-      input.options.commit,
-    );
-    await requireSameMigrations(input.repositoryRoot, commit.sha);
-    const build = await ensureBuild(
-      input.repositoryRoot,
-      e2eRoots(input.options.workDirectory).builds,
-      { sha: commit.sha, isRebuild: input.options.isRebuild },
-    );
+    const prepare = input.prepareSource ?? commitSource(input);
+    const { commit, build } = await prepare(this.paths);
     await this.update({
       commit: {
         ...commit,
@@ -233,7 +315,23 @@ export class E2eRun {
     const databaseUrl = await this.startDatabase();
     await this.seedDatabase(databaseUrl);
     await this.startInstance(input, build.directory, databaseUrl);
-    await this.verifyReady();
+    this.controlDatabase = await Database.connect(databaseUrl);
+    await this.verifyReady(this.controlDatabase);
+  }
+
+  private launch(
+    name: string,
+    options: InstanceProcessOptions,
+  ): InstanceProcess {
+    const instanceProcess = InstanceProcess.start(
+      name,
+      process.execPath,
+      options,
+    );
+    void instanceProcess.whenEnded().then(() => {
+      if (!this.isRestarting && this.stopping === null) this.reportEnd(name);
+    });
+    return instanceProcess;
   }
 
   private async startDatabase(): Promise<string> {
@@ -261,7 +359,9 @@ export class E2eRun {
         passwords: new Map(
           this.credentials.map((entry) => [entry.username, entry.password]),
         ),
-        reference: this.startedAt,
+        // Times are relative to the moment of seeding: the stored quota
+        // reading shows its forecast for 30 minutes after it.
+        reference: new Date(),
       });
     } finally {
       await database.close();
@@ -289,23 +389,23 @@ export class E2eRun {
       workingDirectory: buildDirectory,
       environment: instanceEnvironment(this.paths, input.options.logLevel),
     };
-    const apiProcess = InstanceProcess.start("api", process.execPath, {
-      ...common,
-      parameters: [
-        "--max-old-space-size=1024",
-        "server.mjs",
-        "--config",
-        this.paths.configFile,
-      ],
-      logFile: path.join(this.paths.logDirectory, "api.log"),
-    });
+    this.apiLaunch = {
+      url: `${endpoints.api}/health`,
+      options: {
+        ...common,
+        parameters: [
+          "--max-old-space-size=1024",
+          "server.mjs",
+          "--config",
+          this.paths.configFile,
+        ],
+        logFile: path.join(this.paths.logDirectory, "api.log"),
+      },
+    };
+    const apiProcess = this.launch("api", this.apiLaunch.options);
     this.processes.push(apiProcess);
-    await waitForHealth(
-      `${endpoints.api}/health`,
-      apiProcess,
-      API_START_TIMEOUT_MS,
-    );
-    const ingressProcess = InstanceProcess.start("ingress", process.execPath, {
+    await waitForHealth(this.apiLaunch.url, apiProcess, API_START_TIMEOUT_MS);
+    const ingressProcess = this.launch("ingress", {
       ...common,
       parameters: [
         "--max-old-space-size=256",
@@ -331,10 +431,15 @@ export class E2eRun {
     await this.update({ ports });
   }
 
-  private async verifyReady(): Promise<void> {
+  private async verifyReady(database: Database): Promise<void> {
     if (this.endpoints === null)
       throw new Error("The instance has no addresses.");
-    const runs = await startSeedRuns(this.endpoints, this.credentials);
+    const runs = await startSeedRuns({
+      endpoints: this.endpoints,
+      credentials: this.credentials,
+      database,
+      suite: this.suite,
+    });
     this.probe = [
       ...(await probeInstance(this.endpoints, this.credentials, {
         isCurrentCommit: this.state.commit?.isHead ?? false,
@@ -378,14 +483,15 @@ export class E2eRun {
       phase: this.state.phase === "failed" ? "failed" : "stopping",
     };
     await writeRunState(this.paths, this.state).catch(() => undefined);
+    await this.controlDatabase?.close().catch((error: unknown) => {
+      problems.push(`control database: ${describe(error)}`);
+    });
     for (const instanceProcess of [...this.processes].reverse())
       await instanceProcess.stop().catch((error: unknown) => {
         problems.push(`${instanceProcess.name}: ${describe(error)}`);
       });
     const isDatabaseStopped = await this.stopDatabase(problems);
-    const remaining = await processesNaming(this.paths.directory).catch(
-      () => [],
-    );
+    const remaining = await processesOfInstance(this.paths).catch(() => []);
     if (remaining.length > 0)
       problems.push(`Processes remain: ${remaining.join(", ")}.`);
     const report = await this.writeReport({

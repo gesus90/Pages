@@ -15,9 +15,25 @@ export interface PlanBridgeResponse {
   readonly sessionId?: string;
 }
 
-/** The text a tool call returns; a refused operation sets `isError`. */
+/** The text block of a tool result. */
+export interface PlanBridgeTextContent {
+  readonly type: "text";
+  readonly text: string;
+}
+
+/** An image a tool result shows the model: base64 data and its MIME type, as MCP defines it. */
+export interface PlanBridgeImageContent {
+  readonly type: "image";
+  readonly data: string;
+  readonly mimeType: string;
+}
+
+/** The text a tool call returns, then the images it shows; a refused operation sets `isError`. */
 export interface PlanBridgeToolResult {
-  readonly content: readonly [{ readonly type: "text"; readonly text: string }];
+  readonly content: readonly [
+    PlanBridgeTextContent,
+    ...PlanBridgeImageContent[],
+  ];
   readonly isError?: true;
 }
 

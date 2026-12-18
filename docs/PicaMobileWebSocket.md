@@ -7,6 +7,9 @@ Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzw
 [`usage.v1`](#erweiterung-usagev1) liefert die Kontingentkarten der KI-Konten
 auf Anfrage.
 
+[`tickets.v1`](#erweiterung-ticketsv1) liefert ein Ticket, das das Konto lesen
+darf, samt seinen sichtbaren Teilaufgaben auf Anfrage, nur lesend.
+
 ## Einrichtung durch einen Administrator
 
 Einstellungen → Verbindungen zeigt Administratoren im Admin-Modus oben die Karte „Pica Mobile“:
@@ -1842,7 +1845,15 @@ des Kontos. Weitere Karten folgen nach Verbindungsname.
 zusätzlich `connectionId` und höchstens ihre eine Karte. `accounts: []`
 bedeutet, dass die Karte unbekannt oder für das Konto nicht mehr verfügbar
 ist. Parallele Aufrufe verschiedener Sockets für dieselbe Verbindung teilen
-sich die laufende Abfrage. In den 15 Sekunden nach ihrem Ende liefert Pages
+sich die laufende Abfrage. Eine Pages-Instanz fragt im Mobile-Pfad höchstens
+vier verschiedene Verbindungen gleichzeitig ab; einzelne Aktualisierungen
+und „alle aktualisieren“ teilen sich diese Grenze. Weitere Abfragen warten
+in Ankunftsreihenfolge, und eine fehlgeschlagene Abfrage gibt ihren Platz
+ebenso frei wie eine erfolgreiche. Während `usage_refresh` auf die Abfrage
+wartet, beantwortet Pages die übrigen Nachrichten des Sockets weiter. Die
+Antworten kommen deshalb in der Reihenfolge an, in der ihre Abfragen fertig
+werden, nicht in der Reihenfolge der Anfragen; die `requestId` ordnet sie
+zu. In den 15 Sekunden nach ihrem Ende liefert Pages
 den gespeicherten Stand mit `status.kind: "stored"`. Bei OpenRouter steht
 der Zustand unter `openRouter.key.status`. Ein ungültiger Schlüssel behält
 dort `invalid_key`. Pages sendet `usage` ausschließlich auf Anfrage.
@@ -1922,6 +1933,109 @@ Für Administratoren kann `openRouter.credits` zusätzlich
 zusätzlich `purchased` und `used` in der Lesung. Änderungen am Guthaben
 gehören weiterhin zur Agents-Seite.
 
+## Erweiterung tickets.v1
+
+Pages nennt `tickets.v1` in `connected.payload.server.capabilities` auf dem
+Endpunkt von Pica Mobile. Die Erweiterung liest ein einzelnes Ticket mit
+seinen sichtbaren Teilaufgaben und ändert keine fachlichen Daten. Ohne die
+Fähigkeit beantwortet Pages `ticket_get` mit `unknown_type`; vor der Anmeldung
+gilt `authentication_required`. Die Erweiterung ist ein reiner Zusatz: Ein
+Client, der `tickets.v1` nicht kennt, sendet `ticket_get` nicht, und alle
+anderen Nachrichten bleiben unverändert.
+
+### ticket_get und ticket
+
+```json
+{
+  "version": 1,
+  "type": "ticket_get",
+  "requestId": "t1",
+  "payload": { "key": "TICKET-12" }
+}
+```
+
+`key` ist der Schlüssel des Tickets, wie Pages ihn vergibt und etwa in
+`dashboard` nennt, 1 bis 200 Zeichen; Groß- und Kleinschreibung zählen. Ein
+fehlender oder ungültiger `key` ergibt `invalid_message`, weitere Felder im
+Payload ignoriert Pages. Die Antwort ist `ticket` mit derselben `requestId`:
+
+```json
+{
+  "version": 1,
+  "type": "ticket",
+  "requestId": "t1",
+  "payload": {
+    "access": "ok",
+    "ticket": {
+      "key": "TICKET-12",
+      "title": "Rechnungen exportieren",
+      "type": "task",
+      "status": { "key": "in_progress", "name": "In Arbeit", "isDone": false },
+      "project": { "id": "…", "name": "Beispielprojekt" },
+      "assignee": { "id": "…", "name": "Anna Beispiel" },
+      "archived": false,
+      "description": { "text": "…", "truncated": false },
+      "children": {
+        "items": [
+          {
+            "key": "TICKET-13",
+            "title": "CSV-Format festlegen",
+            "status": { "key": "done", "name": "Done", "isDone": true }
+          }
+        ],
+        "total": 3,
+        "done": 1
+      }
+    }
+  }
+}
+```
+
+- `type` ist `initiative`, `epic`, `task` oder `subtask`.
+- `status` nennt Schlüssel und Anzeigenamen des Status aus der
+  Ablaufdefinition des Projekts und mit `isDone`, ob er als erledigt zählt.
+- `project` nennt ID und Namen des Projekts.
+- `assignee` ist die zugewiesene Person mit Konto-ID und Anzeigenamen, `null`
+  ohne Zuweisung und bei einer Zuweisung an eine Gruppe.
+- `archived` ist `true` für ein archiviertes Ticket. Pages liefert es mit dem
+  bisherigen Leserecht des Kontos, wie die Ticketansicht im Web, und gibt keinem
+  Konto ein archiviertes Ticket, das es dort nicht öffnen könnte.
+- `description.text` ist die gespeicherte Beschreibung als Text, also der
+  Markdown-Quelltext, mit höchstens 8000 Zeichen. `truncated` ist `true`, wenn
+  Pages sie gekürzt hat. Zeichenangaben sind UTF-16-Codeeinheiten; ein
+  gekürzter Text endet nie mit einem halben Zeichen.
+- `children.items` nennt die ersten höchstens 20 sichtbaren direkten
+  Teilaufgaben in der Reihenfolge des Boards, jeweils mit `key`, `title` und
+  `status`. `total` zählt alle sichtbaren Teilaufgaben und `done` die davon in
+  einem erledigten Status, unabhängig von der Grenze der Liste. Archivierte
+  Teilaufgaben und solche, die das Konto nicht sehen darf, fehlen in der Liste
+  und in beiden Zählern, wie in der Ticketansicht im Web.
+
+Ein unbekanntes, ein gelöschtes und ein für das Konto nicht sichtbares Ticket
+beantwortet Pages gleich und ohne Angaben zum Ticket:
+
+```json
+{
+  "version": 1,
+  "type": "ticket",
+  "requestId": "t2",
+  "payload": { "access": "gone" }
+}
+```
+
+### Rechte, Aktualität und Fehler
+
+Pages prüft bei jeder Anfrage die Sitzung und liest Ticket und Teilaufgaben
+mit den aktuellen Rechten des Kontos über denselben Ticketdienst wie die
+Ticketansicht im Web: nur nicht archivierte Projekte, die das Konto sehen darf,
+und nur Tickets ohne Abteilung oder mit einer eigenen Abteilung. Ein entzogenes
+Recht gilt deshalb schon beim nächsten `ticket_get`; eine frühere Antwort
+ändert daran nichts. Pages sendet `ticket` nie von sich aus. Endet die Sitzung,
+antwortet Pages mit `authentication_failed` und trennt die Verbindung; kann es
+die Anfrage nicht entscheiden, antwortet es mit `server_unavailable`. Wie jede
+Nachricht zählt `ticket_get` zum Rate-Limit. Checklisten, Anhänge, Kommentare,
+Verknüpfungen und Änderungen am Ticket gehören nicht zu `tickets.v1`.
+
 ## Authentifizierung und Rechte
 
 Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
@@ -1930,7 +2044,7 @@ Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
 - `method: "session"` weist eine solche Sitzung vor. Sie ist 14 Tage gültig, wie im Browser.
 - Konten, die ihr Passwort erst ändern müssen, können sich nicht verbinden (`password_change_required`), ebenso wenig wie sie Pages im Browser nutzen können.
 
-Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1` und mit `runId` der Erweiterung `plans.team.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1` und `chat_delete` der Erweiterung `chat.delete`.
+Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1` und mit `runId` der Erweiterung `plans.team.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1`, `chat_delete` der Erweiterung `chat.delete` und `ticket_get` der Erweiterung `tickets.v1`.
 
 Pages prüft die Sitzung einer Verbindung etwa jede Minute neu. Wurde sie beendet oder das Konto deaktiviert, sendet Pages `authentication_failed` und trennt mit Code 1008 („Session ended“). Schlägt nur die Prüfung selbst fehl (zum Beispiel wegen einer Störung der Datenbank), bleibt die Verbindung bestehen.
 

@@ -4,7 +4,10 @@ import { readPlanInput } from "../../../backend/agents/AgentPlanInput";
 import { AgentPlanRepository } from "../../../backend/database/repositories/agent/AgentPlanRepository";
 import { AgentPlanTeamRepository } from "../../../backend/database/repositories/agent/AgentPlanTeamRepository";
 import { agentModelKey } from "../../../definition/AgentPlanConfiguration";
-import { DEFAULT_AGENT_RUN_OPTIONS } from "../../../definition/AgentConfiguration";
+import {
+  acpRunOptions,
+  DEFAULT_AGENT_RUN_OPTIONS,
+} from "../../../definition/AgentConfiguration";
 
 import {
   E2E_ACCOUNTS,
@@ -13,10 +16,13 @@ import {
   E2E_PLANS,
   E2E_PROJECTS,
   E2E_SIMULATION,
+  E2E_TICKETS,
 } from "./e2e-fixtures";
 
 import type { AgentPlan } from "../../../definition/AgentPlan";
+import type { AgentRunOptions } from "../../../definition/AgentConfiguration";
 import type { AgentPlanTeam } from "../../../definition/AgentPlanTeam";
+import type { E2ePlanKey } from "./e2e-fixtures";
 import type { SeedContext, SeedCounts } from "./seed-support";
 
 const INSERT_PROFILE = `
@@ -87,19 +93,33 @@ const AGENT_CONFIGURATION = {
   run: DEFAULT_AGENT_RUN_OPTIONS,
 } as const;
 
+/**
+ * An agent step that writes in the workspace. Its run needs the write
+ * reservation of the workspace before any step starts, so it waits, and
+ * keeps running, while another run holds it.
+ */
+const WRITING_RUN = acpRunOptions("yolo", 0);
+
+/** How the agent step of a plan works. */
+type StepKind = "writing" | "reading";
+
+const INSTRUCTION =
+  "Fasse den Stand des Projekts E2E Projekt Sichtbar in einem Satz zusammen.";
+
 function stepNode(
-  id: string,
-  instruction: string,
+  kind: StepKind,
   position: { readonly x: number; readonly y: number },
 ): Record<string, unknown> {
+  const run: AgentRunOptions =
+    kind === "writing" ? WRITING_RUN : DEFAULT_AGENT_RUN_OPTIONS;
   return {
-    id,
+    id: "analyse",
     type: "agent",
     x: position.x,
     y: position.y,
     agentId: E2E_PLANS.profile.id,
     personalAgentId: null,
-    instruction,
+    instruction: INSTRUCTION,
     bindings: {},
     configuration: {
       name: E2E_SIMULATION.model,
@@ -116,9 +136,27 @@ function stepNode(
         markdown: AGENT_CONFIGURATION.markdown,
         parameters: [],
         directoryParameter: null,
-        run: DEFAULT_AGENT_RUN_OPTIONS,
+        run,
       },
     },
+  };
+}
+
+function stackNode(): Record<string, unknown> {
+  const entries = E2E_TICKETS.filter(
+    (ticket) => ticket.number === 210 || ticket.number === 212,
+  ).map((ticket) => ({
+    id: `e2e-stack-entry-${String(ticket.number)}`,
+    type: "task",
+    taskId: ticket.id,
+  }));
+  return {
+    id: E2E_PLANS.fresh.stackId,
+    type: "stack",
+    x: 300,
+    y: 80,
+    name: E2E_PLANS.fresh.stackName,
+    entries,
   };
 }
 
@@ -127,33 +165,30 @@ function flowEdge(from: string, to: string): Record<string, string> {
 }
 
 /**
- * Start, an optional simulated agent step and End.
+ * Start, the middle node and End.
  * @param name - Name of the plan.
  * @param workspaceId - The workspace of the project.
- * @param instruction - Instruction of the agent step, or `null` for a plan without one.
+ * @param middle - The agent step or the stack between Start and End.
  */
 function planDefinition(
   name: string,
   workspaceId: string,
-  instruction: string | null,
+  middle: Record<string, unknown>,
 ): unknown {
-  const stepIds = instruction === null ? [] : ["analyse"];
-  const chain = ["start", ...stepIds, "end"];
+  const middleId = typeof middle.id === "string" ? middle.id : "middle";
   return {
     name,
     workspaceId,
     usage: "workspace",
-    projectId: E2E_PROJECTS.platform.id,
+    projectId: E2E_PROJECTS.visible.id,
     sharing: { isGlobal: false, targets: [] },
     globals: {},
     nodes: [
       { id: "start", type: "start", x: 40, y: 80 },
-      ...(instruction === null
-        ? []
-        : [stepNode("analyse", instruction, { x: 300, y: 80 })]),
+      middle,
       { id: "end", type: "end", x: 560, y: 80 },
     ],
-    edges: chain.slice(1).map((to, index) => flowEdge(chain[index] ?? "", to)),
+    edges: [flowEdge("start", middleId), flowEdge(middleId, "end")],
   };
 }
 
@@ -168,37 +203,10 @@ async function seedWorkspace(context: SeedContext): Promise<string> {
     name: E2E_PLANS.workspace.name,
     path: directory,
     directory_identity: `${String(dev)}:${String(ino)}`,
-    project_id: E2E_PROJECTS.platform.id,
+    project_id: E2E_PROJECTS.visible.id,
     registered_by: E2E_ACCOUNTS.admin.id,
   });
   return E2E_PLANS.workspace.id;
-}
-
-async function savePlan(
-  context: SeedContext,
-  plan: {
-    readonly id: string;
-    readonly definition: unknown;
-    readonly departmentId: string | null;
-    readonly teams: readonly AgentPlanTeam[];
-  },
-): Promise<void> {
-  const input = readPlanInput(plan.definition);
-  const stored: AgentPlan = {
-    ...input,
-    id: plan.id,
-    ownerId: E2E_ACCOUNTS.admin.id,
-    projectId: E2E_PROJECTS.platform.id,
-    revision: 1,
-    departmentId: plan.departmentId,
-  };
-  await new AgentPlanRepository(context.database).save(
-    stored,
-    true,
-    (transaction) =>
-      new AgentPlanTeamRepository(transaction).replace(plan.id, plan.teams),
-    E2E_ACCOUNTS.admin.id,
-  );
 }
 
 /** The teams the shared plans are open to: the department may change and run, the group may run. */
@@ -212,26 +220,85 @@ const SHARED_TEAMS: readonly AgentPlanTeam[] = [
   },
   {
     kind: "group",
-    targetId: E2E_GROUPS.platformTeam.id,
+    targetId: E2E_GROUPS.planTeam.id,
     canRead: true,
     canEdit: false,
     canRun: true,
   },
 ];
 
+/** The middle node of each plan and whether the plan is shared with the employees. */
+const PLAN_LAYOUT: Readonly<
+  Record<
+    E2ePlanKey,
+    { readonly middle: StepKind | "stack"; readonly isShared: boolean }
+  >
+> = {
+  holder: { middle: "writing", isShared: false },
+  running: { middle: "writing", isShared: true },
+  blocked: { middle: "reading", isShared: true },
+  failed: { middle: "writing", isShared: true },
+  team: { middle: "writing", isShared: true },
+  fresh: { middle: "stack", isShared: true },
+  control: { middle: "writing", isShared: true },
+};
+
+const PLAN_KEYS: readonly E2ePlanKey[] = [
+  "holder",
+  "running",
+  "blocked",
+  "failed",
+  "team",
+  "fresh",
+  "control",
+];
+
+async function savePlan(
+  context: SeedContext,
+  key: E2ePlanKey,
+  workspaceId: string,
+): Promise<void> {
+  const plan = E2E_PLANS[key];
+  const layout = PLAN_LAYOUT[key];
+  const middle =
+    layout.middle === "stack"
+      ? stackNode()
+      : stepNode(layout.middle, { x: 300, y: 80 });
+  const input = readPlanInput(planDefinition(plan.name, workspaceId, middle));
+  const stored: AgentPlan = {
+    ...input,
+    id: plan.id,
+    ownerId: E2E_ACCOUNTS.admin.id,
+    projectId: E2E_PROJECTS.visible.id,
+    revision: 1,
+    departmentId: layout.isShared ? E2E_DEPARTMENTS.development.id : null,
+  };
+  await new AgentPlanRepository(context.database).save(
+    stored,
+    true,
+    (transaction) =>
+      new AgentPlanTeamRepository(transaction).replace(
+        plan.id,
+        layout.isShared ? SHARED_TEAMS : [],
+      ),
+    E2E_ACCOUNTS.admin.id,
+  );
+}
+
 /**
- * Writes the agent definition and workspace the plans need, and three plans.
+ * Writes the agent definition and workspace the plans need, and the plans.
  * @param context - The database, the data directory and the fixed clock.
  * @returns What was written.
  * @remarks
- * The shared plan and the administrator's plan have no agent step, so a run
- * finishes on its own without a provider and sends the notification of a
- * successful run. The plan with an agent step names the simulated model: the
- * simulation refuses every agent session, so that run ends as failed, which
- * gives the notification of a failed run. The shared plans are open to the
- * plan group and to the department E2E Entwicklung (the user may read, change
- * and run them); the administrator's plan has no team. Plan definitions go
- * through the parser the application uses, so an invalid graph fails the seed.
+ * Every agent step names the simulated model, which refuses its session, so
+ * no plan ever reaches a provider. A step that writes needs the write
+ * reservation of the workspace first: the seed runs let the administrator's
+ * plan fail while it holds the reservation, so every later writing run
+ * waits and keeps running. The reading step of E2E Plan Blockiert starts at
+ * once and is refused. E2E Plan Frisch holds a stack of two tickets and never
+ * ran. The shared plans are open to E2E Entwicklung and the plan group; the
+ * plan holding the workspace has no team. Plan definitions go through the
+ * parser the application uses, so an invalid graph fails the seed.
  */
 export async function seedPlans(context: SeedContext): Promise<SeedCounts> {
   const { database } = context;
@@ -246,27 +313,6 @@ export async function seedPlans(context: SeedContext): Promise<SeedCounts> {
     profile_id: E2E_PLANS.profile.id,
   });
   const workspaceId = await seedWorkspace(context);
-  await savePlan(context, {
-    id: E2E_PLANS.shared.id,
-    definition: planDefinition(E2E_PLANS.shared.name, workspaceId, null),
-    departmentId: E2E_DEPARTMENTS.development.id,
-    teams: SHARED_TEAMS,
-  });
-  await savePlan(context, {
-    id: E2E_PLANS.adminOnly.id,
-    definition: planDefinition(E2E_PLANS.adminOnly.name, workspaceId, null),
-    departmentId: null,
-    teams: [],
-  });
-  await savePlan(context, {
-    id: E2E_PLANS.agentStep.id,
-    definition: planDefinition(
-      E2E_PLANS.agentStep.name,
-      workspaceId,
-      E2E_PLANS.agentStep.instruction,
-    ),
-    departmentId: E2E_DEPARTMENTS.development.id,
-    teams: SHARED_TEAMS,
-  });
-  return { agentDefinitions: 1, workspaces: 1, plans: 3 };
+  for (const key of PLAN_KEYS) await savePlan(context, key, workspaceId);
+  return { agentDefinitions: 1, workspaces: 1, plans: PLAN_KEYS.length };
 }

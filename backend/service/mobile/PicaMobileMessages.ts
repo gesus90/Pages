@@ -21,6 +21,7 @@ import { parsePicaMobileCalendarPayload } from "./calendar/PicaMobileCalendarMes
 import { parsePicaMobileNotificationPayload } from "./notifications/PicaMobileNotificationMessages";
 import { parsePicaMobilePlanEditPayload } from "./plans/PicaMobilePlanEditMessages";
 import { parsePicaMobileSpeechPayload } from "./speech/PicaMobileSpeechMessages";
+import { parsePicaMobileTicketPayload } from "./tickets/PicaMobileTicketMessages";
 import { parsePicaMobileUsagePayload } from "./usage/PicaMobileUsageMessages";
 
 import type {
@@ -50,6 +51,7 @@ import type { PicaMobileCalendarClientMessage } from "./calendar/PicaMobileCalen
 import type { PicaMobileNotificationClientMessage } from "./notifications/PicaMobileNotificationMessages";
 import type { PicaMobilePlanEditClientMessage } from "./plans/PicaMobilePlanEditMessages";
 import type { PicaMobileSpeechClientMessage } from "./speech/PicaMobileSpeechMessages";
+import type { PicaMobileTicketClientMessage } from "./tickets/PicaMobileTicketMessages";
 import type { PicaMobileUsageClientMessage } from "./usage/PicaMobileUsageMessages";
 
 /** A message of a client that passed every check of the envelope and its payload. */
@@ -73,6 +75,7 @@ export type PicaMobileClientMessage =
   | PicaMobileConversationClientMessage
   | PicaMobileSpeechClientMessage
   | PicaMobileUsageClientMessage
+  | PicaMobileTicketClientMessage
   | PicaMobileCalendarClientMessage;
 
 /** A request of `conversations.v1` that passed every check of its payload. */
@@ -396,6 +399,28 @@ function parseEmptyPayload(
       );
 }
 
+function parseExtensionPayload(
+  type: string,
+  requestId: string,
+  payload: JsonRecord,
+): PicaMobileParseResult {
+  return (
+    parsePicaMobileNotificationPayload(type, requestId, payload) ??
+    parsePicaMobilePlanEditPayload(type, requestId, payload) ??
+    parseChatPayload(type, requestId, payload) ??
+    parseConversationPayload(type, requestId, payload) ??
+    parsePicaMobileSpeechPayload(type, requestId, payload) ??
+    parsePicaMobileCalendarPayload(type, requestId, payload) ??
+    parsePicaMobileUsagePayload(type, requestId, payload) ??
+    parsePicaMobileTicketPayload(type, requestId, payload) ??
+    reject(
+      PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
+      "The message type is not known.",
+      requestId,
+    )
+  );
+}
+
 function parsePayload(
   type: string,
   requestId: string,
@@ -417,20 +442,7 @@ function parsePayload(
     case PICA_MOBILE_CLIENT_MESSAGE_TYPE.PLAN_RUN_CONTROL:
       return parsePlanRunControlPayload(requestId, payload);
     default:
-      return (
-        parsePicaMobileNotificationPayload(type, requestId, payload) ??
-        parsePicaMobilePlanEditPayload(type, requestId, payload) ??
-        parseChatPayload(type, requestId, payload) ??
-        parseConversationPayload(type, requestId, payload) ??
-        parsePicaMobileSpeechPayload(type, requestId, payload) ??
-        parsePicaMobileCalendarPayload(type, requestId, payload) ??
-        parsePicaMobileUsagePayload(type, requestId, payload) ??
-        reject(
-          PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
-          "The message type is not known.",
-          requestId,
-        )
-      );
+      return parseExtensionPayload(type, requestId, payload);
   }
 }
 

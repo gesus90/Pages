@@ -1,5 +1,6 @@
 import {
   E2E_ACCOUNTS,
+  E2E_AGENT,
   E2E_CONVERSATIONS,
   E2E_ID_GROUP,
   E2E_PNG_BASE64,
@@ -44,16 +45,13 @@ const INSERT_MEMBER = `
 `;
 
 // The sequence of a message is a database-wide counter; a member has read
-// everything up to the highest sequence of the conversation.
-const MARK_READ = `
+// everything up to the sequence of the message named.
+const MARK_READ_UNTIL = `
   UPDATE conversation_members
-  SET read_sequence = COALESCE(
-      (
-          SELECT MAX(conversation_messages.sequence)
-          FROM conversation_messages
-          WHERE conversation_messages.conversation_id = $conversation_id
-      ),
-      0
+  SET read_sequence = (
+      SELECT conversation_messages.sequence
+      FROM conversation_messages
+      WHERE conversation_messages.id = $message_id
   )
   WHERE conversation_id = $conversation_id
       AND user_id = $user_id;
@@ -117,55 +115,150 @@ interface SeedMessage {
   readonly minutes: number;
 }
 
-const DIRECT_MESSAGES: readonly SeedMessage[] = [
-  {
-    senderId: E2E_ACCOUNTS.admin.id,
-    text: "Hallo Uwe, das Dashboard zeigt jetzt deine Tickets.",
-    minutes: -50,
-  },
-  {
-    senderId: E2E_ACCOUNTS.user.id,
-    text: "Danke Erika, ich prüfe die Login-Maske heute noch.",
-    minutes: -45,
-  },
-];
+/** A conversation of the fixtures with what each member has read. */
+interface SeededConversation {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly memberIds: readonly string[];
+  readonly messages: readonly SeedMessage[];
+  readonly idBase: number;
+  /** Per member, how many of the messages it has read; the rest is unread. */
+  readonly readCounts: ReadonlyMap<string, number>;
+}
 
-const GROUP_MESSAGES: readonly SeedMessage[] = [
-  {
-    senderId: E2E_ACCOUNTS.admin.id,
-    text: "Willkommen im E2E Plattform-Chat. Hier liegt auch ein Bild.",
-    minutes: -30,
-  },
-  {
-    senderId: E2E_ACCOUNTS.user.id,
-    text: "Das Bild ist angekommen.",
-    minutes: -25,
-  },
-];
+const ANNA = E2E_ACCOUNTS.userA.id;
+const BEN = E2E_ACCOUNTS.userB.id;
+const ADMIN = E2E_ACCOUNTS.admin.id;
+
+function directKey(memberIds: readonly string[]): string {
+  return [...memberIds].sort().join(":");
+}
+
+/**
+ * The three conversations. E2E Anna has not read the last message of the
+ * direct chat with E2E Ben and of the group: two unread chats.
+ */
+function conversations(): readonly SeededConversation[] {
+  return [
+    {
+      ...E2E_CONVERSATIONS.direct,
+      memberIds: [ANNA, BEN],
+      messages: [
+        {
+          senderId: BEN,
+          text: "Hallo Anna, die Testdateien kommen gleich hier.",
+          minutes: -50,
+        },
+        {
+          senderId: ANNA,
+          text: "Danke Ben, ich schaue sie mir an.",
+          minutes: -45,
+        },
+        {
+          senderId: BEN,
+          text: "Hast du die Release-Notizen schon gesehen?",
+          minutes: -40,
+        },
+      ],
+      idBase: 201,
+      readCounts: new Map([
+        [ANNA, 2],
+        [BEN, 3],
+      ]),
+    },
+    {
+      ...E2E_CONVERSATIONS.group,
+      memberIds: [ADMIN, ANNA, BEN],
+      messages: [
+        {
+          senderId: ADMIN,
+          text: "Willkommen in der E2E Gruppe. Hier liegt auch ein Bild.",
+          minutes: -30,
+        },
+        {
+          senderId: BEN,
+          text: "Das Bild ist angekommen.",
+          minutes: -28,
+        },
+        {
+          senderId: ANNA,
+          text: "Bei mir auch.",
+          minutes: -25,
+        },
+        {
+          senderId: ADMIN,
+          text: "Morgen ist die E2E Planungsrunde.",
+          minutes: -20,
+        },
+      ],
+      idBase: 211,
+      readCounts: new Map([
+        [ADMIN, 4],
+        [ANNA, 3],
+        [BEN, 4],
+      ]),
+    },
+    {
+      ...E2E_CONVERSATIONS.agent,
+      memberIds: [ANNA, E2E_AGENT.id],
+      messages: [
+        {
+          senderId: ANNA,
+          text: "Hallo Agent, bist du da?",
+          minutes: -15,
+        },
+        {
+          senderId: E2E_AGENT.id,
+          text: "Ja, ich antworte in diesem Testlauf über die Simulation.",
+          minutes: -14,
+        },
+      ],
+      idBase: 221,
+      readCounts: new Map([
+        [ANNA, 2],
+        [E2E_AGENT.id, 2],
+      ]),
+    },
+  ];
+}
+
+async function insertMessages(
+  context: SeedContext,
+  conversation: SeededConversation,
+): Promise<readonly string[]> {
+  const messageIds: string[] = [];
+  for (const [index, message] of conversation.messages.entries()) {
+    const id = fixedId(E2E_ID_GROUP.conversation, conversation.idBase + index);
+    messageIds.push(id);
+    await context.database.execute(INSERT_MESSAGE, {
+      id,
+      conversation_id: conversation.id,
+      sender_id: message.senderId,
+      client_message_id: id,
+      text: message.text,
+      created_at: context.clock.afterMinutes(message.minutes),
+    });
+  }
+  return messageIds;
+}
 
 async function seedConversation(
   context: SeedContext,
-  conversation: {
-    readonly id: string;
-    readonly kind: string;
-    readonly name: string;
-    readonly directKey: string | null;
-    readonly memberIds: readonly string[];
-    readonly messages: readonly SeedMessage[];
-    readonly idBase: number;
-  },
+  conversation: SeededConversation,
 ): Promise<readonly string[]> {
   const { database, clock } = context;
   const first = conversation.messages[0];
-  const last = conversation.messages[conversation.messages.length - 1];
+  const last = conversation.messages.at(-1);
   if (first === undefined || last === undefined)
     throw new Error("A seeded conversation needs messages.");
   await database.execute(INSERT_CONVERSATION, {
     id: conversation.id,
     kind: conversation.kind,
     name: conversation.name,
-    direct_key: conversation.directKey,
-    created_by: E2E_ACCOUNTS.admin.id,
+    direct_key:
+      conversation.kind === "direct" ? directKey(conversation.memberIds) : null,
+    created_by: first.senderId,
     created_at: clock.afterMinutes(first.minutes),
     last_activity_at: clock.afterMinutes(last.minutes),
   });
@@ -175,80 +268,64 @@ async function seedConversation(
       user_id: userId,
       joined_at: clock.afterMinutes(first.minutes),
     });
-  const messageIds: string[] = [];
-  for (const [index, message] of conversation.messages.entries()) {
-    const id = fixedId(E2E_ID_GROUP.conversation, conversation.idBase + index);
-    messageIds.push(id);
-    await database.execute(INSERT_MESSAGE, {
-      id,
+  const messageIds = await insertMessages(context, conversation);
+  for (const [userId, count] of conversation.readCounts)
+    await database.execute(MARK_READ_UNTIL, {
       conversation_id: conversation.id,
-      sender_id: message.senderId,
-      client_message_id: id,
-      text: message.text,
-      created_at: clock.afterMinutes(message.minutes),
+      user_id: userId,
+      message_id: messageIds[count - 1] ?? null,
     });
-  }
-  await database.execute(MARK_READ, {
-    conversation_id: conversation.id,
-    user_id: E2E_ACCOUNTS.admin.id,
-  });
   return messageIds;
 }
 
-/**
- * Writes the saved conversations: a direct one between the administrator and
- * the user, and a group of both with a picture.
- * @param context - The database, the data directory and the fixed clock.
- * @returns What was written.
- * @remarks
- * The reader belongs to neither, so the conversation list differs by account.
- * The administrator has read everything; the user has not read the first
- * message of the administrator in either conversation, which the unread
- * badge of the app shows.
- */
-export async function seedConversations(
+async function seedGroupImage(
   context: SeedContext,
-): Promise<SeedCounts> {
-  const pair = [E2E_ACCOUNTS.admin.id, E2E_ACCOUNTS.user.id];
-  await seedConversation(context, {
-    id: E2E_CONVERSATIONS.direct.id,
-    kind: E2E_CONVERSATIONS.direct.kind,
-    name: E2E_CONVERSATIONS.direct.name,
-    directKey: [...pair].sort().join(":"),
-    memberIds: pair,
-    messages: DIRECT_MESSAGES,
-    idBase: 201,
-  });
-  const groupMessages = await seedConversation(context, {
-    id: E2E_CONVERSATIONS.group.id,
-    kind: E2E_CONVERSATIONS.group.kind,
-    name: E2E_CONVERSATIONS.group.name,
-    directKey: null,
-    memberIds: pair,
-    messages: GROUP_MESSAGES,
-    idBase: 211,
-  });
-  const image = Buffer.from(E2E_PNG_BASE64, "base64");
+  messageId: string | null,
+): Promise<void> {
   const file = await storeSeedFile(
     context.dataDirectory,
     "conversation-files",
-    image,
+    Buffer.from(E2E_PNG_BASE64, "base64"),
   );
   await context.database.execute(INSERT_ATTACHMENT, {
     id: E2E_CONVERSATIONS.groupImage.id,
     conversation_id: E2E_CONVERSATIONS.group.id,
-    message_id: groupMessages[0] ?? null,
-    uploader_id: E2E_ACCOUNTS.admin.id,
+    message_id: messageId,
+    uploader_id: ADMIN,
     name: E2E_CONVERSATIONS.groupImage.name,
     mime_type: E2E_CONVERSATIONS.groupImage.mimeType,
     size_bytes: file.size,
     storage_name: file.storageName,
-    created_at: context.clock.afterMinutes(GROUP_MESSAGES[0]?.minutes ?? 0),
+    created_at: context.clock.afterMinutes(-30),
     sha256: file.checksum,
   });
+}
+
+/**
+ * Writes the saved conversations: the direct chat of E2E Anna and E2E Ben,
+ * the group E2E Gruppe of the administrator and both, with a picture, and the
+ * direct chat of E2E Anna with the simulated E2E Agent.
+ * @param context - The database, the data directory and the fixed clock.
+ * @returns What was written.
+ * @remarks
+ * A direct chat is named after the other member, so E2E Anna sees "E2E Ben"
+ * and "E2E Agent", and E2E Ben sees "E2E Anna". E2E Anna has not read the
+ * last message of the direct chat and of the group, which the app counts as
+ * two unread chats; everybody else has read everything.
+ */
+export async function seedConversations(
+  context: SeedContext,
+): Promise<SeedCounts> {
+  let messages = 0;
+  for (const conversation of conversations()) {
+    const messageIds = await seedConversation(context, conversation);
+    if (conversation.id === E2E_CONVERSATIONS.group.id)
+      await seedGroupImage(context, messageIds[0] ?? null);
+    messages += messageIds.length;
+  }
   return {
-    conversations: 2,
-    conversationMessages: DIRECT_MESSAGES.length + GROUP_MESSAGES.length,
+    conversations: conversations().length,
+    conversationMessages: messages,
     conversationFiles: 1,
   };
 }
