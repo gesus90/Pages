@@ -14,6 +14,7 @@ import { AgentPlanStartResourceRepository } from "@/backend/database/repositorie
 import { createModelNodeRunners } from "./agent-plan-swarm.server";
 import { createPlanTodoProgress } from "./agent-plan-todo-progress.server";
 
+import type { PlanExecution } from "@/backend/agents/AgentPlanExecution";
 import type { RunnerPlanExecution } from "@/backend/service/runner/RunnerPlanExecution";
 import type { RunnerPlanScripts } from "@/backend/service/runner/RunnerPlanScripts";
 import type { AgentPlanRemoteExecution } from "@/backend/service/agents/AgentPlanRemoteExecution";
@@ -27,6 +28,7 @@ import type { AgentSessionService } from "@/backend/service/agents/sessions/Agen
 import type { PlanRunEnginePort } from "@/backend/service/agents/runs/PlanRunEnginePort";
 import type { AgentApplicationServices } from "./agent-services.server";
 import type { createAgentPlanService } from "./agent-plan-services.server";
+import type { PlanAgentServices } from "./plan-agent-services.server";
 
 /** The runner facts learn which runs an engine of this process still drives. */
 export function attachRunOwnership(
@@ -36,6 +38,22 @@ export function attachRunOwnership(
   const localEngine: AgentPlanRunEngine | null =
     engine instanceof AgentPlanRunEngine ? engine : null;
   runners.attachRunOwnership((id) => localEngine?.isActive(id) ?? true);
+}
+
+/**
+ * The execution the model nodes of a plan run on.
+ * @remarks
+ * Nodes run on the runner boundary, which authorizes the stored connection of
+ * a node. While the agent simulation is on, that boundary would refuse the
+ * simulated connection, which no stored connection backs, and would reach the
+ * real provider of every other node. The simulated execution answers the
+ * simulated nodes instead and refuses every other request.
+ */
+function nodeExecution(
+  agents: Pick<PlanAgentServices, "agentPlanExecution" | "agentSimulation">,
+  runner: RunnerPlanExecution,
+): PlanExecution {
+  return agents.agentSimulation.isActive ? agents.agentPlanExecution : runner;
 }
 
 /** Builds the plan engine with one runner execution boundary for every node kind. */
@@ -72,6 +90,7 @@ async function createPlanEngine(
     attachRunOwnership(input.agents.runnerService, engine);
     return engine;
   }
+  const execution = nodeExecution(input.agents, parts.execution);
   const engine = new AgentPlanRunEngine({
     startResources: new AgentPlanStartResources({
       repository: new AgentPlanStartResourceRepository(input.database),
@@ -95,7 +114,7 @@ async function createPlanEngine(
     ...createModelNodeRunners(
       {
         ...input,
-        agents: { ...input.agents, agentPlanExecution: parts.execution },
+        agents: { ...input.agents, agentPlanExecution: execution },
       },
       parts,
     ),
@@ -117,7 +136,7 @@ async function createPlanEngine(
             ? parts.remoteExecution.prepareGroupSession(run, snapshot, groupId)
             : parts.start.prepareGroup(run, snapshot, groupId),
       },
-      execution: parts.execution,
+      execution,
       tasks: parts.tasks,
       access: parts.sessions,
       stepReports: new AgentPlanStepReportService(

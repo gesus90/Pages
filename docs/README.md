@@ -56,6 +56,10 @@ a Pages instance or its private wiki. Some specialized guides are in German.
 - [PostgreSQL integration suite](PostgresIntegration.md): throwaway PostgreSQL 18
   server, migration chain and upgrade checks, transaction, binding and
   notification checks, exit codes, report and CI run.
+- [Android end-to-end instance](AndroidE2e.md): `pnpm run android-e2e`, a
+  throwaway instance of a chosen commit with its own PostgreSQL server, fixed
+  test data, simulated providers, the local entrance, readiness checks, a
+  report with cleaned logs and complete cleanup.
 - [GitHub, security and setup inventory](BackendGitHubSecuritySetup.md): second
   mandatory section, module boundaries, open areas and validation limits.
 - [Script runtime](../backend/service/agents/ScriptRuntime.md),
