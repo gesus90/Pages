@@ -15,7 +15,10 @@ import { followQuotaPushes, QuotaRequests } from "./quota-requests";
 import { INITIAL_QUOTA_STATE, reduceQuotas } from "./quota-state";
 import { useQuotaCardOrder } from "./use-quota-card-order";
 
-import type { SaveOpenRouterBalance } from "./quota-requests";
+import type {
+  RedeemCodexResetCredit,
+  SaveOpenRouterBalance,
+} from "./quota-requests";
 import type { ClaudeQuotaState, QuotaAction } from "./quota-state";
 import type { SortedQuotaCards } from "./use-quota-card-order";
 
@@ -83,6 +86,7 @@ export function AgentsPage(): React.ReactElement {
               onRetry={quotas.retryCard}
               onMove={order.move}
               onSaveOpenRouterBalance={quotas.saveOpenRouterBalance}
+              onRedeemCodexResetCredit={quotas.redeemCodexResetCredit}
             />
           </>
         )}
@@ -97,6 +101,7 @@ interface AgentQuotas {
   readonly refresh: () => void;
   readonly retryCard: (connectionId: string) => Promise<void>;
   readonly saveOpenRouterBalance: SaveOpenRouterBalance;
+  readonly redeemCodexResetCredit: RedeemCodexResetCredit;
 }
 
 function useAgentQuotas(): AgentQuotas {
@@ -147,12 +152,19 @@ function useAgentQuotas(): AgentQuotas {
     [requests],
   );
 
+  const redeemCodexResetCredit = useCallback<RedeemCodexResetCredit>(
+    (connectionId, idempotencyKey) =>
+      requests.redeemCodexResetCredit(connectionId, idempotencyKey),
+    [requests],
+  );
+
   return {
     state,
     isRefreshing,
     refresh,
     retryCard,
     saveOpenRouterBalance,
+    redeemCodexResetCredit,
   };
 }
 

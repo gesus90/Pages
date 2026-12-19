@@ -13,26 +13,45 @@ import type {
   DatabaseValue,
 } from "@/backend/database/Database";
 import type { CodexPlan, CodexQuotaWindow } from "@/definition/CodexQuota";
+import type { CodexResetCreditsReading } from "@/definition/CodexResetCredit";
 
 /**
  * The stored quota of one connection.
  * @remarks
  * `reportedAt` is the ISO time of the last successful answer of the app
  * server, also when that answer held no window; a connection without an
- * answer has no record.
+ * answer has no record. `resetCredits` is absent when the answer reported none.
  */
 export interface CodexQuotaRecord {
   readonly plan: CodexPlan | null;
   readonly windows: readonly CodexQuotaWindow[];
   readonly isLimitReached: boolean;
+  readonly resetCredits?: CodexResetCreditsReading;
   readonly reportedAt: string;
 }
 
-/** What one successful answer of the app server holds. */
+/**
+ * What one successful answer of the app server holds.
+ * @remarks
+ * `resetCredits` is absent when the answer named no reset credits, which is
+ * not the same as the account having none: a reported count of 0 is present.
+ */
 export interface CodexQuotaReading {
   readonly plan: CodexPlan | null;
   readonly windows: readonly CodexQuotaWindow[];
   readonly isLimitReached: boolean;
+  readonly resetCredits?: CodexResetCreditsReading;
+}
+
+function readResetCredits(
+  row: readonly DatabaseValue[],
+): CodexResetCreditsReading | undefined {
+  const availableCount = readNullableCountColumn(row, 4, "reset_credit_count");
+  if (availableCount === null) return undefined;
+  return {
+    availableCount,
+    expiresAt: readNullableTextColumn(row, 5, "reset_credit_expires_at"),
+  };
 }
 
 function readWindows(
@@ -105,7 +124,9 @@ export class CodexQuotaRepository {
           connection_id,
           plan,
           is_limit_reached,
-          observed_at
+          observed_at,
+          reset_credit_count,
+          reset_credit_expires_at
       FROM codex_connection_quotas;
     `,
     );
@@ -132,12 +153,14 @@ export class CodexQuotaRepository {
     return new Map(
       headers.map((row): [string, CodexQuotaRecord] => {
         const connectionId = readTextColumn(row, 0, "connection_id");
+        const resetCredits = readResetCredits(row);
         return [
           connectionId,
           {
             plan: readCodexPlan(readNullableTextColumn(row, 1, "plan")),
             windows: readWindows(rowsByConnection.get(connectionId) ?? []),
             isLimitReached: readBooleanColumn(row, 2, "is_limit_reached"),
+            ...(resetCredits ? { resetCredits } : {}),
             reportedAt: readTextColumn(row, 3, "observed_at"),
           },
         ];
@@ -158,18 +181,24 @@ export class CodexQuotaRepository {
           connection_id,
           plan,
           is_limit_reached,
-          observed_at
+          observed_at,
+          reset_credit_count,
+          reset_credit_expires_at
       )
       VALUES (
           $connection_id,
           $plan,
           $is_limit_reached,
-          $observed_at
+          $observed_at,
+          $reset_credit_count,
+          $reset_credit_expires_at
       )
       ON CONFLICT (connection_id) DO UPDATE SET
           plan = excluded.plan,
           is_limit_reached = excluded.is_limit_reached,
-          observed_at = excluded.observed_at
+          observed_at = excluded.observed_at,
+          reset_credit_count = excluded.reset_credit_count,
+          reset_credit_expires_at = excluded.reset_credit_expires_at
       WHERE codex_connection_quotas.observed_at <= excluded.observed_at
       RETURNING connection_id;
     `,
@@ -178,6 +207,8 @@ export class CodexQuotaRepository {
         plan: reading.plan,
         is_limit_reached: reading.isLimitReached,
         observed_at: observedAt,
+        reset_credit_count: reading.resetCredits?.availableCount ?? null,
+        reset_credit_expires_at: reading.resetCredits?.expiresAt ?? null,
       },
     );
     return rows.length > 0;

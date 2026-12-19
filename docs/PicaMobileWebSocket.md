@@ -179,9 +179,10 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 | `too_many_attempts`        | die Anmeldesperre von Pages greift (`retryAfterSeconds`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | wie `authentication_failed`                                                          |
 | `already_authenticated`    | zweites `auth` auf einer authentifizierten Verbindung                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Verbindung bleibt                                                                    |
 | `rate_limited`             | mehr als 30 Nachrichten in 10 Sekunden                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Verbindung wird getrennt                                                             |
+| `busy`                     | mehr als 24 unerledigte Nachrichten auf der Verbindung; Pages hat die Nachricht nicht bearbeitet, sie darf unverändert mit derselben `requestId` wiederholt werden                                                                                                                                                                                                                                                                                                                                                                         | Verbindung bleibt; fünf abgelehnte Nachrichten in Folge trennen sie                  |
 | `server_unavailable`       | Pages kann die Nachricht gerade nicht entscheiden (zum Beispiel vor Abschluss des Setups); `notification_register`, solange Pages keinen verwendbaren FCM-Sender hat                                                                                                                                                                                                                                                                                                                                                                       | Verbindung bleibt                                                                    |
 
-Fünf abgelehnte Nachrichten in Folge trennen die Verbindung (Code 1008, „Too many rejected messages“); eine gültige Nachricht setzt den Zähler zurück.
+Fünf abgelehnte Nachrichten in Folge trennen die Verbindung (Code 1008, „Too many rejected messages“); eine gültige Nachricht setzt den Zähler zurück. Auch `busy` zählt als Ablehnung; die Grenzen und das Verhalten bei einem Stau beschreibt [Startanfragen und Warteschlange](#startanfragen-und-warteschlange).
 
 Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `calendar.v1`, `plans.control.v1` und `plans.edit.v1`, `conflict` von `plans.control.v1` und `plans.edit.v1` sowie `plan_locked` von `plans.edit.v1` lassen die Verbindung bestehen; ihre Bedeutung beschreiben die Abschnitte der Erweiterungen. `plan_run_control` ergibt bei einem Pages ohne `plans.control.v1` `unknown_type`.
 
@@ -415,7 +416,7 @@ Pages nennt `dashboard.v1` in `connected.payload.server.capabilities` nur, wenn 
 - Jede Antwort geht von dem Konto aus, zu dem die Sitzung jetzt gehört, und liest Projekte, Ticketzahlen, Tickets, Läufe und Bild über die Dienste, die die aktuellen Rechte anwenden. Frühere Antworten oder ein Zwischenspeicher der App gelten nichts.
 - Ist die Sitzung beendet oder das Konto deaktiviert, antwortet Pages auf das `dashboard_get` oder `avatar_get` mit `authentication_failed` (mit der `requestId` der Anfrage) und trennt mit Code 1008 („Session ended“), wie bei der regelmäßigen Prüfung.
 - Kann Pages eine Anfrage gar nicht beantworten (zum Beispiel wegen einer Störung der Datenbank), antwortet es mit `server_unavailable` und derselben `requestId`; die Verbindung bleibt.
-- Anfragen laufen in der Reihenfolge ihres Eintreffens; die Antworten tragen die `requestId` ihrer Anfrage. Wie bei jeder Nachricht zählen sie zum Rate-Limit (30 in 10 Sekunden), zu den höchstens 8 unerledigten Nachrichten und, wenn sie abgelehnt werden, zu den fünf abgelehnten Nachrichten in Folge; eine erfolgreiche Antwort setzt diesen Zähler zurück.
+- Anfragen laufen nebeneinander, ohne dass eine langsame die übrigen aufhält (siehe [Startanfragen und Warteschlange](#startanfragen-und-warteschlange)); die Antworten tragen die `requestId` ihrer Anfrage. Wie bei jeder Nachricht zählen sie zum Rate-Limit (30 in 10 Sekunden), zu den höchstens 24 unerledigten Nachrichten (weitere erhalten `busy`) und, wenn sie abgelehnt werden, zu den fünf abgelehnten Nachrichten in Folge; eine erfolgreiche Antwort setzt diesen Zähler zurück.
 
 ### Abstimmung mit dem Dashboard-Vertrag
 
@@ -567,7 +568,7 @@ Innerhalb jeder Klasse gilt `at` absteigend und danach `name`; Zeilen ohne `at` 
 - Den Lauf selbst liest Pages mit denselben Prüfungen wie beim Öffnen auf der Planseite (Ticket, Wiki-Seite, Modell, Arbeitsumgebung). Damit nicht jede Abfrage alle Läufe neu prüft, merkt sich Pages je Verbindung das Ergebnis dieser Prüfung und wiederholt sie nur, wenn der Lauf seit der letzten Prüfung geschrieben wurde oder die Prüfung mehr als 60 Sekunden zurückliegt; abgelaufene Prüfungen holt ein Lesevorgang für höchstens 20 Läufe nach, die ältesten zuerst. Die 60 Sekunden entsprechen der regelmäßigen Sitzungsprüfung der Verbindung. **Der Entzug eines einzelnen Rechts an einem Ticket, einer Wiki-Seite oder einem Modell wird also spätestens nach rund 60 Sekunden wirksam.**
 - Scheitert die Prüfung eines Laufs an fehlenden Rechten, steht der Plan auf `idle`, oder er fällt heraus, wenn er nur über diesen Lauf zur Liste gehörte. Kann Pages dagegen nicht lesen (zum Beispiel wegen einer Störung der Datenbank), ist das kein Rechteverlust: Die Anfrage erhält `server_unavailable` mit ihrer `requestId`, und der bisherige Stand der Verbindung (`seq` und zuletzt gesendete Zeilen) bleibt.
 - Pages liest von sich aus neu, sobald ein bestätigter Schreibvorgang eines eigenen Laufs etwas ändert, das eine Zeile oder die Ablaufstruktur von [plans.flow.v1](#erweiterung-plansflowv1) zeigt: den Laufstatus, das Ende, den Status eines Schritts (samt Wiederholung und gewähltem Zweig einer Entscheidung), den Zustand einer Schleife, ihrer Iterationen und der Knoten darin, den Steuerungsfehler oder den Fehlercode. Seit der Einführung zählt also auch eine Änderung nur innerhalb einer laufenden Schleife; reine Fortschrittsmeldungen lösen nichts aus. Gesendet wird nur, was sich an den Zeilen der Verbindung ändert: Eine Verbindung ohne `flow` erhält für eine Änderung, die nur in der Schleife liegt, deshalb weiterhin nichts. Ein Laufstart wird mit dem ersten Schreibvorgang des Laufs gemeldet, spätestens findet ihn die nächste Abfrage. Pages wartet nach einer Änderung 300 ms auf weitere und liest dann einmal; ändert sich an den Zeilen nichts, sendet es nichts. Scheitert dieser Lesevorgang, protokolliert Pages das und sendet nichts; die nächste Abfrage holt es nach. Diese Lesevorgänge zählen weder zum Rate-Limit noch zu den unerledigten Nachrichten der App.
-- Anfragen zählen wie jede Nachricht zum Rate-Limit (30 in 10 Sekunden), zu den höchstens 8 unerledigten Nachrichten und, wenn sie abgelehnt werden, zu den fünf abgelehnten Nachrichten in Folge.
+- Anfragen zählen wie jede Nachricht zum Rate-Limit (30 in 10 Sekunden), zu den höchstens 24 unerledigten Nachrichten (weitere erhalten `busy`) und, wenn sie abgelehnt werden, zu den fünf abgelehnten Nachrichten in Folge.
 - Dauert ein Lesevorgang der Planliste 500 ms oder länger, schreibt Pages `pica_mobile.plans.slow` mit Dauer und Zeilenzahl ins Protokoll.
 - **Klartext.** Plannamen, Schrittnamen und Fehlercodes laufen wie alle Nachrichten von Version 1 über `ws://` im Klartext durch das Netz (siehe [Sicherheit](#sicherheit)). Fehlertexte, Prompts, Ausgaben, Pfade und Sitzungsdaten enthält der Vertrag nicht.
 
@@ -1232,7 +1233,7 @@ Fehler sind `{ ok: false, error: <ChatErrorCode> }`: Status 404 für `sessionMis
 
 - Text-Frames von Pages an die App haben bei `chat_*` höchstens 524288 UTF-16-Codeeinheiten.
 - Frames an Pages haben bis zur Anmeldung höchstens 16 KiB; ein größerer Frame beendet die Verbindung mit 1009. Nach der Anmeldung lehnt Pages einen Frame über 16 KiB mit `invalid_message` ab, außer `chat_send`, das bis 128 KiB groß sein darf. Größere Frames beendet der WebSocket mit 1009.
-- Chat-Anfragen zählen wie jede Nachricht zum Rate-Limit (30 in 10 Sekunden) und zu den höchstens 8 unerledigten Nachrichten.
+- Chat-Anfragen zählen wie jede Nachricht zum Rate-Limit (30 in 10 Sekunden) und zu den höchstens 24 unerledigten Nachrichten (weitere erhalten `busy`).
 
 ### Rechte, Sitzung und Klartext
 
@@ -1499,7 +1500,7 @@ Laden: `GET /pica-mobile/conversations/voice/<messageId>` am selben Host und Por
 ### Grenzen
 
 - `conversation_send` und `voice_chunk` dürfen wie `chat_send` bis 128 KiB groß sein (`PICA_MOBILE_MAXIMUM_CHAT_SEND_BYTES`), jeder andere Frame bleibt bei 16 KiB.
-- `voice_chunk` zählt nicht zum allgemeinen Rate-Limit (30 Nachrichten in 10 Sekunden, 8 unerledigte), sondern zu einem eigenen: 160 Stücke in 10 Sekunden und 64 unerledigte. Ein Frame, der sich als `voice_chunk` ausgibt, aber keiner ist, wird abgelehnt.
+- `voice_chunk` zählt nicht zum allgemeinen Rate-Limit (30 Nachrichten in 10 Sekunden, 24 unerledigte), sondern zu einem eigenen: 160 Stücke in 10 Sekunden und 64 unerledigte (ein weiteres Stück erhält `busy`). Ein Frame, der sich als `voice_chunk` ausgibt, aber keiner ist, wird abgelehnt.
 - Frames von Pages an die App haben höchstens 524288 UTF-16-Codeeinheiten.
 
 ### Push bei neuen Nachrichten
@@ -2057,7 +2058,9 @@ Pages prüft die Sitzung einer Verbindung etwa jede Minute neu. Wurde sie beende
 | Zeit bis zur Authentifizierung          | 10 s          | danach Close-Code 1008 „Authentication timeout“                                                                                                  |
 | Größe einer Nachricht                   | 16 KiB        | vor der Anmeldung beendet ein größerer Frame die Verbindung (Close-Code 1009); danach wird er mit `invalid_message` abgelehnt, außer `chat_send` |
 | Größe von `chat_send`                   | 128 KiB       | größere Frames beenden die Verbindung (Close-Code 1009)                                                                                          |
-| unerledigte Nachrichten je Verbindung   | 8             | mehr beenden die Verbindung (1008 „Too many pending messages“)                                                                                   |
+| Nachrichten je 10 Sekunden              | 30            | mehr beenden die Verbindung (1008 „Rate limit exceeded“)                                                                                         |
+| unerledigte Nachrichten je Verbindung   | 24            | weitere erhalten `busy` mit ihrer `requestId`, die Verbindung bleibt offen; erst fünf abgelehnte Nachrichten in Folge beenden sie (1008)         |
+| Sprach- und Audio-Stücke                | 160 je 10 s   | eigenes Budget (`voice_chunk`, `speech_chunk`); mehr beenden die Verbindung; mehr als 64 unerledigte erhalten `busy`                             |
 | Verbindungen insgesamt                  | 100           | weitere Handshakes erhalten HTTP 503                                                                                                             |
 | Abschluss-Handshake bei Pages-Schließen | 2 s           | danach wird die Verbindung getrennt                                                                                                              |
 
@@ -2065,13 +2068,37 @@ Jede Nachricht und jedes Pong des Clients gilt als Lebenszeichen. Eine App sollt
 
 Close-Codes, die Pages sendet:
 
-| Code | Anlass                                                                                                             |
-| ---- | ------------------------------------------------------------------------------------------------------------------ |
-| 1001 | Pages beendet sich oder der Administrator hat den Port gewechselt: verbinde dich mit der Adresse neu               |
-| 1008 | Verstoß gegen die Regeln: Authentifizierungsfrist, zu viele Fehlversuche, Ablehnungen, Rate-Limit, Sitzung beendet |
-| 1009 | Nachricht zu groß                                                                                                  |
+| Code | Anlass                                                                                                                                         |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1001 | Pages beendet sich oder der Administrator hat den Port gewechselt: verbinde dich mit der Adresse neu                                           |
+| 1008 | Verstoß gegen die Regeln: Authentifizierungsfrist, zu viele Fehlversuche, Ablehnungen (auch fünf `busy` in Folge), Rate-Limit, Sitzung beendet |
+| 1009 | Nachricht zu groß                                                                                                                              |
 
 Ein Abbruch wegen verlorener Verbindung (1006) oder Pages-Neustart (1001) ist normal. Die App verbindet sich mit wachsendem Abstand (zum Beispiel 1 s, 2 s, 5 s, bis 30 s) neu, authentifiziert sich mit `method: "session"` und beendet den Versuch bei `authentication_failed` durch Anmelden mit dem Passwort. Nach 1008 wartet sie mindestens 30 Sekunden.
+
+### Startanfragen und Warteschlange
+
+Pages bearbeitet die Nachrichten einer Verbindung in der Reihenfolge, in der sie eintreffen. Nur reine Leseanfragen laufen nebeneinander: `dashboard_get`, `avatar_get`, `usage_get`, `ticket_get`, `calendar_range`, `chat_sessions`, `conversation_participants`, `conversation_avatar_get` und `conversation_mentions`. Eine solche Anfrage beginnt, sobald alle Nachrichten beendet sind, die vor ihr eingetroffen sind (also auch die Anmeldung und jede frühere Schreibanfrage); sie wartet nicht auf andere Leseanfragen, und sie hält keine spätere Nachricht auf. Alle anderen Nachrichten (zum Beispiel `plans_sync`, `plan_get`, `conversations_list`, `conversation_stream_start`, `chat_send` und alle Schreibanfragen) laufen nacheinander. Eine langsame Leseanfrage staut deshalb die übrigen Anfragen nicht mehr über die Grenze.
+
+Die Antworten kommen in der Reihenfolge an, in der die Anfragen fertig werden, nicht in der Reihenfolge der Anfragen. Die App ordnet jede Antwort über die `requestId` ihrer Anfrage zu; sie wartet nicht auf eine bestimmte Reihenfolge.
+
+Zwei Grenzen gelten je Verbindung und bleiben bestehen: höchstens 30 Nachrichten in 10 Sekunden (mehr beenden die Verbindung mit Code 1008) und höchstens 24 unerledigte Nachrichten. Unerledigt ist eine Nachricht von ihrem Eintreffen bis zu ihrer Antwort. Die 24 reichen für alle Startanfragen der App nach `connected` (Dashboard, Profilbild, Nutzung, Kalender, Tickets, Konversationen, Pläne, Erwähnungs-Verzeichnis, Chat-Verlauf, Benachrichtigungen) auf einmal.
+
+Trifft eine Nachricht ein, während schon 24 unerledigt sind, beendet Pages die Verbindung nicht. Es bearbeitet die Nachricht nicht und antwortet mit `error`, `code: "busy"` und der `requestId` der abgewiesenen Nachricht:
+
+```json
+{
+  "version": 1,
+  "type": "error",
+  "requestId": "d7",
+  "payload": {
+    "code": "busy",
+    "message": "Too many earlier messages are still being handled. Send the message again shortly."
+  }
+}
+```
+
+`busy` ist wiederholbar: Pages hat nichts getan, die App sendet dieselbe Nachricht unverändert und mit derselben `requestId` noch einmal, sobald eine Antwort eingetroffen ist (spätestens nach einer Sekunde). Die Wiederholung zählt zum Rate-Limit. `busy` zählt wie jede Ablehnung zu den fünf abgelehnten Nachrichten in Folge; erst eine erfolgreiche Antwort setzt den Zähler zurück. Eine App, die dauerhaft weiter über die Grenze hinaus sendet, verliert die Verbindung also weiterhin (Code 1008, „Too many rejected messages“). Damit sie gar nicht erst in `busy` läuft, sendet die App höchstens 24 Anfragen auf einmal und schickt weitere, sobald Antworten eintreffen.
 
 ## Sicherheit
 

@@ -10076,6 +10076,25 @@
         "minutes_one": "{{count}} Min.",
         "minutes_other": "{{count}} Min."
       },
+      "resetCredit": {
+        "summary_one": "{{count}} Reset-Guthaben",
+        "summary_other": "{{count}} Reset-Guthaben",
+        "summaryExpires_one": "{{count}} Reset-Guthaben, läuft am {{date}} ab",
+        "summaryExpires_other": "{{count}} Reset-Guthaben, das nächste läuft am {{date}} ab",
+        "action": "Limit jetzt zurücksetzen",
+        "title": "Limit jetzt zurücksetzen",
+        "confirm": "Das setzt das Codex-Limit der Verbindung „{{name}}“ sofort zurück. Dafür wird ein Reset-Guthaben eingelöst und verbraucht. Das lässt sich nicht rückgängig machen.",
+        "cancel": "Abbrechen",
+        "close": "Schließen",
+        "retry": "Erneut versuchen",
+        "outcome": {
+          "reset": "Das Limit wurde zurückgesetzt. Ein Reset-Guthaben wurde verbraucht, die Kontingente werden neu geladen.",
+          "nothingToReset": "Es gab nichts zurückzusetzen: Aktuell kommt kein Kontingentfenster für ein Zurücksetzen infrage. Das Guthaben wird dafür nicht eingelöst.",
+          "noCredit": "Dieses Konto hat kein Reset-Guthaben mehr. Es wurde nichts zurückgesetzt.",
+          "alreadyRedeemed": "Dieser Versuch wurde bereits erfolgreich eingelöst. Es wird kein weiteres Guthaben verbraucht."
+        },
+        "failed": "Der Aufruf bei Codex ist fehlgeschlagen. Ob das Guthaben schon eingelöst wurde, ist unklar; die Kontingente werden neu geladen. Ein erneuter Versuch verbraucht kein zweites Guthaben."
+      },
       "notice": {
         "noWindows": {
           "title": "Codex hat für diese Verbindung keine Kontingentfenster gemeldet.",

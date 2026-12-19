@@ -22,6 +22,7 @@ import type {
 import type { ProviderCheckOutcome } from "@/backend/agents/providers/ProviderContracts";
 import type { AgentCatalogModel } from "@/definition/AgentModelCatalog";
 import type { AntigravityQuotaGroup } from "@/definition/AntigravityQuota";
+import type { CodexResetOutcome } from "@/definition/CodexResetCredit";
 import type { AgentCredentialStore } from "./AgentCredentialStore";
 import type { ClaudeUsageReading } from "./ClaudeUsageResult";
 import type { CliHome, CliLoginAdapter, CliToolAdapter } from "./CliContracts";
@@ -225,6 +226,38 @@ export class AgentCliRuntime {
       connection.provider,
       CODEX_LOGIN_FILE,
       (home) => cli.readUsage(home, signal),
+    );
+  }
+
+  /**
+   * Redeems one reset credit of a signed-in Codex connection.
+   * @param connection - A Codex connection.
+   * @param idempotencyKey - The UUID of this attempt, passed on unchanged.
+   * @param signal - Deadline of the call.
+   * @returns The outcome the Codex app server named.
+   * @throws {AgentError} `provider_invalid` for another provider,
+   * `cli_not_logged_in` before a confirmed login, or the CLI failure code.
+   * @remarks
+   * Like the usage query it starts no thread and no turn and runs beside a
+   * native session of the same connection, see {@link withUsageHome}. The
+   * caller has already decided that the person may redeem; this method only
+   * performs the single call and never repeats it.
+   */
+  public async redeemCodexResetCredit(
+    connection: AgentConnectionRecord,
+    idempotencyKey: string,
+    signal: AbortSignal,
+  ): Promise<CodexResetOutcome> {
+    if (connection.provider !== "codex_cli")
+      throw new AgentError("provider_invalid");
+    if (connection.cliLoggedInAt === null)
+      throw new AgentError("cli_not_logged_in");
+    const cli = new CodexCli(await this.execution(connection.provider));
+    return this.withUsageHome(
+      connection,
+      connection.provider,
+      CODEX_LOGIN_FILE,
+      (home) => cli.redeemResetCredit(home, idempotencyKey, signal),
     );
   }
 

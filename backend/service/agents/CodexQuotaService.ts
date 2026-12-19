@@ -1,4 +1,5 @@
 import { visibleCodexQuotaWindows } from "@/definition/CodexQuota";
+import { visibleCodexResetCredits } from "@/definition/CodexResetCredit";
 
 import { quotaCardStatus, quotaWindowsAt } from "./QuotaCardStatus";
 import { QuotaConnectionAccess } from "./QuotaConnectionAccess";
@@ -10,6 +11,7 @@ import type { AgentConnectionRecord } from "@/backend/database/repositories/agen
 import type { CodexQuotaRecord } from "@/backend/database/repositories/agent/CodexQuotaRepository";
 import type { QuotaSnapshot } from "@/definition/AgentQuota";
 import type { CodexQuotaAccount } from "@/definition/CodexQuota";
+import type { CodexResetCredits } from "@/definition/CodexResetCredit";
 import type { CodexQuotaProbe } from "./CodexQuotaProbe";
 import type { QuotaProbeOutcome } from "./ProviderQuotaProbe";
 
@@ -24,6 +26,18 @@ interface CodexQuotaDependencies {
 
 /** The outcomes of an answer that asked Codex about no connection. */
 const NO_OUTCOMES: ReadonlyMap<string, QuotaProbeOutcome> = new Map();
+
+/** The stored reset credits of a card as far as they are still ahead of their expiry at that moment. */
+function storedResetCredits(
+  record: CodexQuotaRecord | null,
+  display: { readonly canRedeem: boolean; readonly at: Date },
+): CodexResetCredits | undefined {
+  if (!record?.resetCredits) return undefined;
+  return visibleCodexResetCredits(
+    { ...record.resetCredits, canRedeem: display.canRedeem },
+    display.at,
+  );
+}
 
 /**
  * Answers the quota page for Codex: one card per Codex connection a person
@@ -65,6 +79,7 @@ export class CodexQuotaService {
     connectionId?: string,
   ): Promise<QuotaSnapshot> {
     return this.snapshot(
+      userId,
       await this.usableFor(userId, connectionId),
       NO_OUTCOMES,
     );
@@ -90,7 +105,11 @@ export class CodexQuotaService {
           ] as const,
       ),
     );
-    return this.snapshot(await this.usableFor(userId), new Map(outcomes));
+    return this.snapshot(
+      userId,
+      await this.usableFor(userId),
+      new Map(outcomes),
+    );
   }
 
   /**
@@ -105,9 +124,10 @@ export class CodexQuotaService {
     connectionId: string,
   ): Promise<QuotaSnapshot> {
     const [connection] = await this.usableFor(userId, connectionId);
-    if (!connection) return this.snapshot([], NO_OUTCOMES);
+    if (!connection) return this.snapshot(userId, [], NO_OUTCOMES);
     const outcome = await this.dependencies.probe.refresh(connection);
     return this.snapshot(
+      userId,
       await this.usableFor(userId, connectionId),
       new Map([[connection.id, outcome]]),
     );
@@ -120,7 +140,26 @@ export class CodexQuotaService {
     return this.access.usableFor(userId, "codex_cli", connectionId);
   }
 
+  /**
+   * Whether the person may redeem a reset credit of the cards.
+   * @remarks
+   * The right is read only when a card holds a credit to redeem, so a card
+   * without one costs no extra read. Only administrators may redeem.
+   */
+  private async canRedeem(
+    userId: string,
+    connections: readonly AgentConnectionRecord[],
+    records: ReadonlyMap<string, CodexQuotaRecord>,
+  ): Promise<boolean> {
+    const hasCredits = connections.some(
+      (connection) =>
+        (records.get(connection.id)?.resetCredits?.availableCount ?? 0) > 0,
+    );
+    return hasCredits && (await this.access.isAdministrator(userId));
+  }
+
   private async snapshot(
+    userId: string,
     connections: readonly AgentConnectionRecord[],
     outcomes: ReadonlyMap<string, QuotaProbeOutcome>,
   ): Promise<QuotaSnapshot> {
@@ -130,6 +169,7 @@ export class CodexQuotaService {
     if (connections.length === 0)
       return { accounts: [], readAt: now.toISOString() };
     const records = await this.dependencies.connections.codexQuotas().list();
+    const canRedeem = await this.canRedeem(userId, connections, records);
     const accounts = connections
       .map((connection) =>
         this.account(
@@ -139,6 +179,7 @@ export class CodexQuotaService {
               outcomes.get(connection.id) ??
               this.dependencies.probe.latestFailure(connection.id),
             record: records.get(connection.id) ?? null,
+            canRedeem,
           },
           now,
         ),
@@ -153,27 +194,33 @@ export class CodexQuotaService {
    * A connection without a sign-in has no subscription Codex could vouch
    * for, so its card shows neither a plan nor windows. The limit statement
    * is the stored one; the page names it only for a current answer and never
-   * lets it change the figures of a window.
+   * lets it change the figures of a window. The reset credits are the stored
+   * ones as long as their soonest expiry has not passed.
    */
   private account(
     connection: AgentConnectionRecord,
     query: {
       readonly outcome: QuotaProbeOutcome | null;
       readonly record: CodexQuotaRecord | null;
+      readonly canRedeem: boolean;
     },
     now: Date,
   ): CodexQuotaAccount {
     const { outcome, record } = query;
     const reportedAt = record?.reportedAt ?? null;
-    const windows = visibleCodexQuotaWindows(
-      record?.windows ?? [],
-      quotaWindowsAt(outcome, reportedAt, now),
-    );
+    const shownAt = quotaWindowsAt(outcome, reportedAt, now);
+    const windows = visibleCodexQuotaWindows(record?.windows ?? [], shownAt);
     const status = quotaCardStatus(outcome, {
       at: reportedAt,
       hasWindows: windows.length > 0,
     });
     const isSignedOut = status.kind === "signed_out";
+    const resetCredits = isSignedOut
+      ? undefined
+      : storedResetCredits(record, {
+          canRedeem: query.canRedeem,
+          at: shownAt,
+        });
     return {
       provider: "codex_cli",
       connectionId: connection.id,
@@ -182,6 +229,7 @@ export class CodexQuotaService {
       plan: isSignedOut ? null : (record?.plan ?? null),
       windows: isSignedOut ? [] : windows,
       isLimitReached: !isSignedOut && (record?.isLimitReached ?? false),
+      ...(resetCredits ? { resetCredits } : {}),
       status,
     };
   }

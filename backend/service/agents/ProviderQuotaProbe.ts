@@ -116,6 +116,23 @@ export class ProviderQuotaProbe {
     return probe;
   }
 
+  /**
+   * Queries the usage of a connection anew after something changed it.
+   * @param connection - An active connection the reader may use.
+   * @returns The outcome of a query that started after the change; it never throws.
+   * @remarks
+   * A running query may have started before the change, and a recent one
+   * answers from before it, so the probe waits for the running query,
+   * forgets the recent answer and then queries once more.
+   */
+  public async refreshAnew(
+    connection: AgentConnectionRecord,
+  ): Promise<QuotaProbeOutcome> {
+    await this.running.get(connection.id);
+    this.finished.delete(connection.id);
+    return this.refresh(connection);
+  }
+
   /** Keeps a failed or skipped status when a card reopens. */
   public latestMissedReading(connectionId: string): QuotaProbeOutcome | null {
     const outcome = this.finished.get(connectionId)?.outcome;

@@ -330,6 +330,7 @@ const ERROR_CLASSES: Readonly<Record<AgentErrorCode, AgentPlanBlockerClass>> = {
   openrouter_auth_failed: "harm",
   openrouter_balance_invalid: "open",
   openrouter_balance_changed: "open",
+  codex_reset_key_invalid: "open",
   provider_permission_denied: "harm",
   provider_quota_exhausted: "infrastructure",
   provider_rate_limited: "infrastructure",

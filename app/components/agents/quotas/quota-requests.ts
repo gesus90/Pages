@@ -1,6 +1,8 @@
 import { quotaSnapshotSchema } from "@/definition/AgentQuota";
+import { codexResetCreditAnswerSchema } from "@/definition/CodexResetCredit";
 
 import type { QuotaSnapshot } from "@/definition/AgentQuota";
+import type { CodexResetOutcome } from "@/definition/CodexResetCredit";
 import type { OpenRouterBalanceDisplay } from "@/definition/OpenRouterQuota";
 import type { QuotaAction } from "./quota-state";
 
@@ -27,6 +29,15 @@ export type SaveOpenRouterBalance = (
   connectionId: string,
   display: OpenRouterBalanceDisplay,
 ) => Promise<OpenRouterBalanceSaveResult>;
+
+/** What one attempt to redeem a Codex reset credit ends with: Codex's outcome, or no answer. */
+export type CodexResetRedeemResult = CodexResetOutcome | "failed";
+
+/** Redeems one reset credit for the Codex card of a connection. */
+export type RedeemCodexResetCredit = (
+  connectionId: string,
+  idempotencyKey: string,
+) => Promise<CodexResetRedeemResult>;
 
 function cardUrl(connectionId: string): string {
   return `${CLAUDE_QUOTA_CARD_ENDPOINT}/${encodeURIComponent(connectionId)}`;
@@ -193,6 +204,41 @@ export class QuotaRequests {
     } finally {
       if (!snapshot) this.dispatch({ type: "querySettled", connectionId });
       this.controllers.delete(controller);
+    }
+  }
+
+  /**
+   * Redeems one reset credit, then queries the card anew.
+   * @param connectionId - The Codex connection of the card.
+   * @param idempotencyKey - The UUID of the attempt; a retry of the same
+   * attempt passes the same one, so Codex never consumes a second credit.
+   * @returns What Codex answered, or `failed` when the call brought no answer.
+   * @remarks
+   * Exactly one request is sent per call and it is never repeated here. The
+   * card is queried again whatever the result, because a failed call may
+   * still have used the credit.
+   */
+  public async redeemCodexResetCredit(
+    connectionId: string,
+    idempotencyKey: string,
+  ): Promise<CodexResetRedeemResult> {
+    const controller = this.track();
+    try {
+      const response = await fetch(`${cardUrl(connectionId)}/reset-credit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idempotencyKey }),
+        signal: controller.signal,
+      });
+      const answer = response.ok
+        ? codexResetCreditAnswerSchema.safeParse(await response.json())
+        : null;
+      return answer?.success ? answer.data.outcome : "failed";
+    } catch {
+      return "failed";
+    } finally {
+      this.controllers.delete(controller);
+      if (!controller.signal.aborted) void this.query(connectionId);
     }
   }
 

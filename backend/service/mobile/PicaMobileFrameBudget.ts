@@ -36,9 +36,13 @@ const AUDIO_CHUNK_TYPE = /"type"\s*:\s*"(?:voice|speech)_chunk"/u;
  * Voice and speech chunks have their own budget: 160 chunks of 64 KB are
  * 10 MB in ten seconds, so a recording does not use up the limit of the
  * other messages.
+ * @remarks
+ * The 24 unfinished messages leave room for everything the app asks for right
+ * after the authentication; they stay below the 30 messages of a window, so
+ * the rate limit remains the hard cap.
  */
 const LIMITS: Readonly<Record<PicaMobileFrameKind, BudgetLimit>> = {
-  message: { perWindow: 30, pending: 8 },
+  message: { perWindow: 30, pending: 24 },
   voiceChunk: { perWindow: 160, pending: 64 },
 };
 
@@ -79,8 +83,9 @@ export function describePicaMobileFrameMismatch(
  * Counts the frames of one connection against its rate and queue limits.
  * @remarks
  * Every frame counts in the window of ten seconds it arrives in, and as
- * pending until its handling ended. A peer that exceeds either limit loses
- * its connection.
+ * pending until its handling ended. A peer that exceeds the rate loses its
+ * connection; a frame over the pending limit is only refused as busy, and
+ * the connection ends when the peer keeps sending such frames.
  */
 export class PicaMobileFrameBudget {
   private readonly now: () => number;

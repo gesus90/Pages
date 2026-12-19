@@ -8,6 +8,7 @@ import {
   isCodexWindowExhausted,
   visibleCodexQuotaWindows,
 } from "@/definition/CodexQuota";
+import { visibleCodexResetCredits } from "@/definition/CodexResetCredit";
 import {
   isZaiWindowExhausted,
   visibleZaiQuotaWindows,
@@ -29,6 +30,7 @@ import type {
   CodexQuotaAccount,
   CodexQuotaWindow,
 } from "@/definition/CodexQuota";
+import type { CodexResetCredits } from "@/definition/CodexResetCredit";
 import type {
   ZaiCodingPlanQuotaAccount,
   ZaiCodingPlanQuotaWindow,
@@ -165,6 +167,8 @@ export interface CodexCardView {
   readonly body: CodexCardBody;
   /** `null` unless the answer is current and states that the limit is reached. */
   readonly limit: CodexCardLimit | null;
+  /** The reset credits the card names; absent when it has none to show. */
+  readonly resetCredits?: CodexResetCredits;
 }
 
 /**
@@ -179,7 +183,9 @@ export interface CodexCardView {
  * keeps the windows from the last measurement. The limit
  * statement of the account adds "Limit erreicht" to the status line of a
  * current answer; it never changes a window's figures, and the reset it
- * names is that of the one used-up window, if there is exactly one.
+ * names is that of the one used-up window, if there is exactly one. The
+ * reset credits stay while their soonest expiry is ahead, and a signed-out
+ * card names none.
  */
 export function codexCardView(
   account: CodexQuotaAccount,
@@ -193,11 +199,17 @@ export function codexCardView(
     account.status.kind === "reported" && windows.length === 0
       ? { kind: "no_windows", at: account.status.at }
       : account.status;
+  const resetCredits =
+    status.kind === "signed_out"
+      ? undefined
+      : codexResetCreditsAt(account, { isStale, now });
+  const credits = resetCredits ? { resetCredits } : {};
   if (status.kind === "signed_out" || windows.length === 0)
     return {
       status,
       body: { kind: "notice", notice: NOTICE_BY_STATUS[status.kind] },
       limit: null,
+      ...credits,
     };
   return {
     status,
@@ -207,7 +219,18 @@ export function codexCardView(
       (account.isLimitReached || windows.some(isCodexWindowExhausted))
         ? { resetsAt: codexLimitResetsAt(windows) }
         : null,
+    ...credits,
   };
+}
+
+/** The reset credits a card names: those of the last answer when a query missed, otherwise the unexpired ones. */
+function codexResetCreditsAt(
+  account: CodexQuotaAccount,
+  display: { readonly isStale: boolean; readonly now: Date },
+): CodexResetCredits | undefined {
+  return display.isStale
+    ? account.resetCredits
+    : visibleCodexResetCredits(account.resetCredits, display.now);
 }
 
 /** What the group area of an Antigravity card holds. */

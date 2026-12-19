@@ -12,7 +12,10 @@ import { ZaiCodingPlanQuotaCard } from "./zai-coding-plan-quota-card";
 
 import type { ReactNode } from "react";
 import type { QuotaAccount } from "@/definition/AgentQuota";
-import type { SaveOpenRouterBalance } from "./quota-requests";
+import type {
+  RedeemCodexResetCredit,
+  SaveOpenRouterBalance,
+} from "./quota-requests";
 import type { QuotaCard } from "./quota-state";
 import type { QuotaCardSort } from "./use-quota-card-sort";
 
@@ -28,11 +31,13 @@ const QuotaCardOfConnection = memo(function ConnectionQuotaCard({
   targetAt,
   onRetry,
   onSaveOpenRouterBalance,
+  onRedeemCodexResetCredit,
 }: {
   readonly account: QuotaAccount;
   readonly targetAt: number;
   readonly onRetry: (connectionId: string) => Promise<void>;
   readonly onSaveOpenRouterBalance: SaveOpenRouterBalance;
+  readonly onRedeemCodexResetCredit: RedeemCodexResetCredit;
 }): React.ReactElement {
   const [isRetrying, setIsRetrying] = useState(false);
 
@@ -68,7 +73,12 @@ const QuotaCardOfConnection = memo(function ConnectionQuotaCard({
     );
   if (account.provider === "codex_cli")
     return (
-      <CodexQuotaCard account={account} targetAt={targetAt} {...interaction} />
+      <CodexQuotaCard
+        account={account}
+        targetAt={targetAt}
+        {...interaction}
+        onRedeemResetCredit={onRedeemCodexResetCredit}
+      />
     );
   if (account.provider === "zai_coding_plan")
     return (
@@ -108,11 +118,13 @@ export function QuotaCardGrid({
   onRetry,
   onMove,
   onSaveOpenRouterBalance,
+  onRedeemCodexResetCredit,
 }: {
   readonly cards: readonly QuotaCard[] | null;
   readonly onRetry: (connectionId: string) => Promise<void>;
   readonly onMove: (connectionId: string, toIndex: number) => void;
   readonly onSaveOpenRouterBalance: SaveOpenRouterBalance;
+  readonly onRedeemCodexResetCredit: RedeemCodexResetCredit;
 }): React.ReactElement {
   const { t } = useTranslation();
   const descriptionId = useId();
@@ -142,6 +154,7 @@ export function QuotaCardGrid({
                   targetAt={card.displayedAt}
                   onRetry={onRetry}
                   onSaveOpenRouterBalance={onSaveOpenRouterBalance}
+                  onRedeemCodexResetCredit={onRedeemCodexResetCredit}
                 />
               </SortableQuotaCard>
             ))}

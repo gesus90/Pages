@@ -10069,6 +10069,25 @@
         "minutes_one": "{{count}} min",
         "minutes_other": "{{count}} min"
       },
+      "resetCredit": {
+        "summary_one": "{{count}} reset credit",
+        "summary_other": "{{count}} reset credits",
+        "summaryExpires_one": "{{count}} reset credit, expires on {{date}}",
+        "summaryExpires_other": "{{count}} reset credits, the next one expires on {{date}}",
+        "action": "Reset limit now",
+        "title": "Reset limit now",
+        "confirm": "This resets the Codex limit of the connection “{{name}}” immediately. It redeems and uses up one reset credit, and that cannot be undone.",
+        "cancel": "Cancel",
+        "close": "Close",
+        "retry": "Try again",
+        "outcome": {
+          "reset": "The limit was reset. One reset credit was used up and the quotas are reloading.",
+          "nothingToReset": "There was nothing to reset: no quota window is eligible for a reset right now. The credit is not redeemed for this.",
+          "noCredit": "This account has no reset credit left. Nothing was reset.",
+          "alreadyRedeemed": "This attempt was already redeemed successfully. No further credit is used up."
+        },
+        "failed": "The call to Codex failed. It is unclear whether the credit was redeemed; the quotas are reloading. Trying again does not use up a second credit."
+      },
       "notice": {
         "noWindows": {
           "title": "Codex reported no quota windows for this connection.",

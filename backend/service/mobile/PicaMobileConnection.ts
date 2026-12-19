@@ -1,4 +1,3 @@
-import { SerialQueue } from "@/backend/concurrency/SerialQueue";
 import { logCaughtError, logEvent } from "@/backend/logging/Logger";
 import {
   PICA_MOBILE_AUTHENTICATION_TIMEOUT_MILLISECONDS,
@@ -33,6 +32,10 @@ import {
   readPicaMobileFrameKind,
 } from "./PicaMobileFrameBudget";
 import {
+  isPicaMobileParallelRead,
+  PicaMobileMessageLanes,
+} from "./PicaMobileMessageLanes";
+import {
   describePicaMobileAuthenticationFailure,
   encodePicaMobileConnected,
   encodePicaMobileError,
@@ -42,108 +45,20 @@ import {
   parsePicaMobileMessage,
 } from "./PicaMobileMessages";
 
-import type {
-  PicaMobileAuthenticator,
-  PicaMobileAuthOutcome,
-  PicaMobileClientOrigin,
-} from "./PicaMobileAuthenticator";
-import type {
-  PicaMobileDashboardProvider,
-  PicaMobileSessionIdentity,
-} from "./PicaMobileDashboardProvider";
-import type { PicaMobileCalendarProvider } from "./calendar/PicaMobileCalendarProvider";
-import type { PicaMobileSpeechProvider } from "./speech/PicaMobileSpeechProvider";
+import type { PicaMobileAuthOutcome } from "./PicaMobileAuthenticator";
+import type { PicaMobileConnectionOptions } from "./PicaMobileConnectionOptions";
+import type { PicaMobileChannel } from "./PicaMobileConnectionOptions";
+import type { PicaMobileSessionIdentity } from "./PicaMobileDashboardProvider";
 import type { PicaMobileClientMessage } from "./PicaMobileMessages";
+import type { PicaMobileParseResult } from "./PicaMobileMessages";
 import type { PicaMobileRejection } from "./PicaMobileMessages";
 import type { PicaMobileFrameKind } from "./PicaMobileFrameBudget";
-import type { PicaMobileChatProvider } from "./chat/PicaMobileChatProvider";
-import type { PicaMobileConversationPresence } from "./conversations/PicaMobileConversationPresence";
-import type { PicaMobileConversationsProvider } from "./conversations/PicaMobileConversationsProvider";
-import type { ConversationAnswerStream } from "@/backend/service/conversation/ConversationAnswerStream";
-import type { PicaMobileNotificationProvider } from "./notifications/PicaMobileNotificationProvider";
 import type { PicaMobilePlansHost } from "./plans/PicaMobilePlansHandler";
-import type { PicaMobilePlansProvider } from "./plans/PicaMobilePlansProvider";
-import type { PicaMobileTicketsProvider } from "./tickets/PicaMobileTicketsProvider";
-import type { PicaMobileUsageProvider } from "./usage/PicaMobileUsageProvider";
 
-/** The operations a connection needs on its WebSocket; `ws` provides them. */
-export interface PicaMobileChannel {
-  send(text: string): void;
-  close(code: number, reason: string): void;
-  terminate(): void;
-  ping(): void;
-}
-
-/** What a connection is created with. */
-export interface PicaMobileConnectionOptions {
-  readonly connectionId: string;
-  readonly origin: PicaMobileClientOrigin;
-  readonly authenticator: PicaMobileAuthenticator;
-  /** Version of this Pages build, reported to a connected client. */
-  readonly serverVersion: string;
-  /**
-   * Answers `dashboard_get` and `avatar_get`; without it the connection does
-   * not announce `dashboard.v1` and treats both messages as unknown.
-   */
-  readonly dashboard?: PicaMobileDashboardProvider;
-  /**
-   * Answers the notification messages; without it the connection announces
-   * neither `notifications.v1`, `notifications.push.fcm` nor `notifications.team.v1` and treats the
-   * messages as unknown.
-   */
-  readonly notifications?: PicaMobileNotificationProvider;
-  /**
-   * Answers `plans_sync` and `plan_get`, `plan_run_control` when it offers
-   * run control and the requests of `plans.edit.v1` when it offers plan
-   * editing; without it the connection announces none of `plans.v1`,
-   * `plans.control.v1` and `plans.edit.v1` and treats the messages as unknown.
-   */
-  readonly plans?: PicaMobilePlansProvider;
-  /**
-   * Answers the `chat_*` requests; without it the connection announces
-   * neither `chat.v1` nor `chat.delete` and treats the requests as unknown.
-   */
-  readonly chat?: PicaMobileChatProvider;
-  /**
-   * Answers the requests of `conversations.v1` and sends the changes of the
-   * account's conversations; without it the connection does not announce
-   * `conversations.v1` and treats the requests as unknown.
-   */
-  readonly conversations?: PicaMobileConversationsProvider;
-  /**
-   * Answers the requests of `speech.v1`; without it the connection does not
-   * announce `speech.v1` and treats the requests as unknown.
-   */
-  readonly speech?: PicaMobileSpeechProvider;
-  /** Answers `calendar.v1` and sends `calendar_changed`; without it `calendar.v1` is unknown. */
-  readonly calendar?: PicaMobileCalendarProvider;
-  /** Answers `usage.v1` when the shared quota service is available. */
-  readonly usage?: PicaMobileUsageProvider;
-  /** Answers `ticket_get` of `tickets.v1`; without it `tickets.v1` is unknown. */
-  readonly tickets?: PicaMobileTicketsProvider;
-  /** Where the connection notes the conversation it shows; the process's own by default. */
-  readonly presence?: Pick<PicaMobileConversationPresence, "set">;
-  /**
-   * The answers agents are writing: a connection that has them announces
-   * `conversations.stream.v1` and can receive their parts, as `streamMode`
-   * says.
-   */
-  readonly answers?: Pick<ConversationAnswerStream, "snapshots">;
-  /**
-   * `automatic`, the default of the signed-in browser, sends the parts of
-   * the answers right after the authentication; `on_request`, the endpoint of
-   * Pica Mobile, only after `conversation_stream_start`, and without thoughts
-   * and the input and result of tool calls.
-   */
-  readonly streamMode?: "automatic" | "on_request";
-  /**
-   * `http://<Host>` of the handshake; `chat_send` protects it as the web
-   * route protects its origin. Absent for a missing or invalid host.
-   */
-  readonly handshakeOrigin?: string;
-  /** Clock in milliseconds; tests replace it. */
-  readonly now?: () => number;
-}
+export type {
+  PicaMobileChannel,
+  PicaMobileConnectionOptions,
+} from "./PicaMobileConnectionOptions";
 
 const CLOSE_GOING_AWAY = 1001;
 const CLOSE_POLICY = 1008;
@@ -165,13 +80,16 @@ const COMPONENT = "PicaMobileConnection";
  * connection is then bound to the Pages account of that authentication and
  * its session is checked again regularly, so ending the session or
  * deactivating the account ends the connection. Messages are handled one
- * after another; only `usage_refresh` waits for its provider outside that
- * order, once it passed the checks. Credentials and tokens are never logged.
+ * after another; only the reads of `PicaMobileMessageLanes` and
+ * `usage_refresh` wait for their provider next to other messages, once they
+ * passed the checks. A message beyond the limit of unfinished messages is
+ * answered with `busy` and the connection stays open. Credentials and tokens
+ * are never logged.
  */
 export class PicaMobileConnection {
   private readonly channel: PicaMobileChannel;
   private readonly options: PicaMobileConnectionOptions;
-  private readonly queue = new SerialQueue();
+  private readonly lanes = new PicaMobileMessageLanes();
   private readonly notifications: PicaMobileNotificationHandler;
   private readonly plans: PicaMobilePlansHandler;
   private readonly chat: PicaMobileChatHandler;
@@ -261,7 +179,9 @@ export class PicaMobileConnection {
    * `calendar_event_save` keeps the smaller
    * limit: before authentication a larger one closes the connection, after
    * it a larger one is refused. Voice chunks count in their own budget, so
-   * a recording does not use up the limit of the other messages.
+   * a recording does not use up the limit of the other messages. A frame that
+   * finds the limit of unfinished messages reached is not handled but
+   * answered with `busy` under its `requestId`.
    */
   public receiveText(text: string): void {
     const kind = readPicaMobileFrameKind(text, this.session !== null);
@@ -280,18 +200,19 @@ export class PicaMobileConnection {
       return;
     }
 
-    this.budget.countPending(kind, 1);
-    void this.queue.run(async () => {
-      try {
-        await this.handleText(text, { isLarge, kind });
-      } catch (error: unknown) {
-        logCaughtError(COMPONENT, error);
+    const parsed = this.readFrame(text);
 
-        this.reportFailure(null, error);
-      } finally {
-        this.budget.countPending(kind, -1);
-      }
-    });
+    if (parsed === null) {
+      return;
+    }
+
+    if (this.budget.isQueueFull(kind)) {
+      this.answerBusy(parsed);
+
+      return;
+    }
+
+    this.schedule(parsed, { isLarge, kind });
   }
 
   /** Handles a binary frame, which the protocol does not use. */
@@ -397,21 +318,69 @@ export class PicaMobileConnection {
       return false;
     }
 
-    if (this.budget.isQueueFull(kind)) {
-      this.logClosing("queue_limit");
-      this.close(CLOSE_POLICY, "Too many pending messages");
-
-      return false;
-    }
-
     return true;
   }
 
-  private async handleText(
-    text: string,
+  /** Reads a frame; a failure of the reader itself is answered like one of a handler. */
+  private readFrame(text: string): PicaMobileParseResult | null {
+    try {
+      return parsePicaMobileMessage(text);
+    } catch (error: unknown) {
+      logCaughtError(COMPONENT, error);
+
+      this.reportFailure(null, error);
+
+      return null;
+    }
+  }
+
+  /**
+   * Refuses a message because too many earlier ones are unfinished.
+   * @remarks
+   * The refusal counts like every rejection, so a peer that keeps sending
+   * beyond the limit still loses the connection after five in a row.
+   */
+  private answerBusy(parsed: PicaMobileParseResult): void {
+    this.reject({
+      code: PICA_MOBILE_ERROR_CODE.BUSY,
+      message:
+        "Too many earlier messages are still being handled. Send the message again shortly.",
+      requestId: parsed.ok
+        ? parsed.message.requestId
+        : parsed.rejection.requestId,
+    });
+  }
+
+  /** Counts a message as unfinished and hands it to the lane that keeps its order. */
+  private schedule(
+    parsed: PicaMobileParseResult,
+    frame: { readonly isLarge: boolean; readonly kind: PicaMobileFrameKind },
+  ): void {
+    this.budget.countPending(frame.kind, 1);
+
+    const task = async (): Promise<void> => {
+      try {
+        await this.handleParsed(parsed, frame);
+      } catch (error: unknown) {
+        logCaughtError(COMPONENT, error);
+
+        this.reportFailure(null, error);
+      } finally {
+        this.budget.countPending(frame.kind, -1);
+      }
+    };
+
+    if (parsed.ok && isPicaMobileParallelRead(parsed.message)) {
+      this.lanes.runRead(task);
+    } else {
+      this.lanes.runOrdered(task);
+    }
+  }
+
+  private async handleParsed(
+    parsed: PicaMobileParseResult,
     frame: { readonly isLarge: boolean; readonly kind: PicaMobileFrameKind },
   ): Promise<void> {
-    const parsed = parsePicaMobileMessage(text);
     const mismatch = parsed.ok
       ? describePicaMobileFrameMismatch(parsed.message.type, frame)
       : null;
@@ -533,7 +502,7 @@ export class PicaMobileConnection {
 
   /** Runs work of the connection itself behind the queued messages, outside their limits. */
   private enqueue(task: () => Promise<void>): void {
-    void this.queue.run(async () => {
+    this.lanes.runOrdered(async () => {
       try {
         await task();
       } catch (error: unknown) {

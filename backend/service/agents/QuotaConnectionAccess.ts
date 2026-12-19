@@ -1,4 +1,5 @@
 import { isInAgentConnectionScope } from "@/backend/auth/AgentConnectionScopePolicy";
+import { UserPolicyService } from "@/backend/auth/UserPolicyService";
 
 import type { AgentViewer } from "@/backend/auth/AgentProfilePolicy";
 import type { AgentConnectionRepository } from "@/backend/database/repositories/AgentConnectionRepository";
@@ -76,6 +77,18 @@ export class QuotaConnectionAccess {
     );
     const connections = await this.usableConnections(candidates, viewer);
     return { viewer, connections };
+  }
+
+  /**
+   * Whether the person is an active administrator right now.
+   * @param userId - The person.
+   * @returns `false` for an unknown or inactive account.
+   */
+  public async isAdministrator(userId: string): Promise<boolean> {
+    const viewer = await this.viewer(userId);
+    return (
+      viewer !== null && new UserPolicyService().isAdministrator(viewer.actor)
+    );
   }
 
   private async storedConnections(

@@ -46,8 +46,9 @@ admits the reader (`CodexQuotaProbe`). The card reads the general Codex quota
 of the connection's own ChatGPT sign-in from the Codex app server: `codex
 app-server` on standard input and output receives `initialize`, the
 notification `initialized` and `account/rateLimits/read` (with
-`excludeResetCreditDetails`), never a thread or a turn, so no model is called
-and the sign-in is not changed. The input stays open until the answer
+`excludeResetCreditDetails: false`, because the expiry of the reset credits
+stands on the card), never a thread or a turn, so no model is called and the
+sign-in is not changed. The input stays open until the answer
 arrived. Checked on 18 November 2026 against Codex 0.166.0 with an empty
 temporary `CODEX_HOME`: the three lines in one write are answered in order,
 and without a sign-in the request fails with "codex account authentication
@@ -62,7 +63,7 @@ variants (`enterprise`, `enterprise_cbp_*`) and the education variants
 when the server names it. The general snapshot is `rateLimitsByLimitId.codex`
 when present, otherwise `rateLimits` when it names the limit `codex` or names
 none while the answer has no per-limit view; a snapshot of another limit is a
-model quota and is never shown, nor are credits and reset credits. The windows
+model quota and is never shown, nor are credits. The windows
 are `primary` and then `secondary`; the label comes from `windowDurationMins`
 (300 reads "5 Stunden", 10080 "7 Tage", otherwise whole days, hours or
 minutes), the rest is 100 minus `usedPercent`, the reset is `resetsAt` (epoch
@@ -72,6 +73,27 @@ with no window is its own state. The limit statement is
 "Limit erreicht", with a reset only when exactly one window is used up and
 names its reset; it never overwrites the figures of a window, and "0 % übrig"
 stands only for a window whose used share reached 100.
+
+The reset credits are read from `rateLimitResetCredits` of the answer:
+`availableCount` is the number of credits the account can still redeem, and
+the soonest `expiresAt` (epoch seconds) among the listed credits with the
+status `available` is their expiry; the list is optional and may be shorter
+than the count, so only the count says how many exist. A card names "N
+Reset-Guthaben" with the soonest expiry, and nothing at all when the answer
+names none, the count is 0 or the expiry has passed (the next answer corrects
+a count that still held other credits). Redeeming goes through
+`account/rateLimitResetCredit/consume`, again on a fresh app server with only
+the handshake and this request; `idempotencyKey` is the UUID of one attempt,
+and `creditId` is not sent, so the backend takes the next credit. The answer
+`outcome` is `reset`, `nothingToReset`, `noCredit` or `alreadyRedeemed`, and
+each has its own text. Only an active administrator who may use the
+connection redeems, checked by the server on every call; the page asks for an
+explicit confirmation, keeps the key of an attempt until Codex gave a
+definite outcome so a retry never consumes a second credit, and Pages allows
+one redemption per connection at a time. Nothing ever redeems a credit
+automatically. Checked against the schema Codex 0.177.4 generates with
+`codex app-server generate-json-schema`; the call itself was not triggered,
+because it consumes a credit.
 
 The Agents page asks when it opens, on its refresh button and with every push
 of its minute stream, and each query re-reads the reader's rights. A connection

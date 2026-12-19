@@ -128,6 +128,26 @@ export function formatQuotaClock(time: Date, language: string): string {
 }
 
 /**
+ * The calendar day on which a reset credit expires.
+ * @param expiry - The moment the credit expires.
+ * @param now - The moment of display.
+ * @param language - The language of the interface.
+ * @returns For example `26.12.`; the year is added when it is not the current one.
+ */
+export function formatQuotaExpiryDate(
+  expiry: Date,
+  now: Date,
+  language: string,
+): string {
+  const isThisYear = expiry.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(language, {
+    day: "2-digit",
+    month: "2-digit",
+    ...(isThisYear ? {} : { year: "numeric" }),
+  }).format(expiry);
+}
+
+/**
  * A moment of a card, such as a reset or the last answer: the time today,
  * otherwise the weekday and the time.
  * @param moment - The moment.

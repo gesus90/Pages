@@ -73,7 +73,7 @@ describe("PicaMobileFrameBudget", () => {
   it("limits the pending frames per kind", () => {
     const budget = new PicaMobileFrameBudget(() => 0);
 
-    for (let count = 0; count < 8; count += 1) {
+    for (let count = 0; count < 24; count += 1) {
       expect(budget.isQueueFull("message")).toBe(false);
       budget.countPending("message", 1);
     }

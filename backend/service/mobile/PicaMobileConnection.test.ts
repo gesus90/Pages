@@ -12,6 +12,8 @@ import type {
 import type { PicaMobileAuthOutcome } from "./PicaMobileAuthenticator";
 import type { PicaMobilePlansHost } from "./plans/PicaMobilePlansHandler";
 
+const CONNECTION_LOG_SOURCE = "PicaMobileConnection";
+
 interface HandlerDouble {
   host: PicaMobilePlansHost;
   extra: unknown;
@@ -291,10 +293,7 @@ describe("PicaMobileConnection failed authentication", () => {
     subject.connection.receiveText(authFrame);
     await flush();
 
-    expect(logCaughtError).toHaveBeenCalledWith(
-      "PicaMobileConnection",
-      failure,
-    );
+    expect(logCaughtError).toHaveBeenCalledWith(CONNECTION_LOG_SOURCE, failure);
     expect(sent(subject)[0]).toMatchObject({
       payload: { code: "server_unavailable" },
       requestId: "r1",
@@ -422,18 +421,30 @@ describe("PicaMobileConnection frames", () => {
     );
   });
 
-  it("closes when too many frames wait for their turn", () => {
+  it("answers frames beyond the pending limit as busy and closes only when they persist", () => {
     const subject = harness({
       authenticator: stub({ authenticate: () => new Promise(() => undefined) }),
     });
+    const send = (count: number): void =>
+      subject.connection.receiveText(
+        message("auth", { method: "session", token: "t" }, `r${String(count)}`),
+      );
 
-    for (let count = 0; count < 9; count += 1) {
-      subject.connection.receiveText(authFrame);
+    for (let count = 0; count < 25; count += 1) {
+      send(count);
+    }
+
+    expect(errorCodes(subject)).toEqual(["busy"]);
+    expect(sent(subject)[0]?.requestId).toBe("r24");
+    expect(subject.channel.close).not.toHaveBeenCalled();
+
+    for (let count = 25; count < 29; count += 1) {
+      send(count);
     }
 
     expect(subject.channel.close).toHaveBeenCalledWith(
       1008,
-      "Too many pending messages",
+      "Too many rejected messages",
     );
   });
 
@@ -463,10 +474,7 @@ describe("PicaMobileConnection frames", () => {
     subject.connection.receiveText(message("ping"));
     await flush();
 
-    expect(logCaughtError).toHaveBeenCalledWith(
-      "PicaMobileConnection",
-      failure,
-    );
+    expect(logCaughtError).toHaveBeenCalledWith(CONNECTION_LOG_SOURCE, failure);
     expect(sent(subject)[0]).toMatchObject({
       payload: { code: "server_unavailable" },
       requestId: null,
@@ -616,10 +624,7 @@ describe("PicaMobileConnection host", () => {
     await flush();
 
     expect(done).toHaveBeenCalledOnce();
-    expect(logCaughtError).toHaveBeenCalledWith(
-      "PicaMobileConnection",
-      failure,
-    );
+    expect(logCaughtError).toHaveBeenCalledWith(CONNECTION_LOG_SOURCE, failure);
   });
 
   it("terminates a socket that cannot take a frame", () => {
@@ -687,10 +692,7 @@ describe("PicaMobileConnection heartbeat and lifecycle", () => {
 
     await elapseMinute(subject);
 
-    expect(logCaughtError).toHaveBeenCalledWith(
-      "PicaMobileConnection",
-      failure,
-    );
+    expect(logCaughtError).toHaveBeenCalledWith(CONNECTION_LOG_SOURCE, failure);
     expect(subject.channel.close).not.toHaveBeenCalled();
   });
 

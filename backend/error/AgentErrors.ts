@@ -502,6 +502,8 @@ export const AGENT_ERROR_MESSAGES = {
   openrouter_balance_invalid: "Choose a valid OpenRouter balance display.",
   openrouter_balance_changed:
     "The OpenRouter connection changed while its balance display was being saved.",
+  codex_reset_key_invalid:
+    "The reset attempt needs an identifier in the form of a UUID.",
   provider_permission_denied: "The provider denied access.",
   provider_quota_exhausted: "The provider quota or balance is exhausted.",
   provider_rate_limited:

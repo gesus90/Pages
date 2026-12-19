@@ -372,6 +372,10 @@ function agentWorkspaceRoutes(routes: RouteBuilder): RouteConfigEntry[] {
       "agent-api/quotas/cards/:connectionId",
       "routes/agent-quota-card.ts",
     ),
+    resource(
+      "agent-api/quotas/cards/:connectionId/reset-credit",
+      "routes/agent-quota-reset-credit.ts",
+    ),
     ...page("agents", { browser: "routes/agents.tsx" }),
   ];
 }

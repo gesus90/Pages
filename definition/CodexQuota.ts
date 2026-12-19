@@ -1,10 +1,12 @@
 import { z } from "zod";
 
 import { quotaStatusSchema } from "@/definition/ClaudeQuota";
+import { codexResetCreditsSchema } from "@/definition/CodexResetCredit";
 import { executionLocationSchema } from "@/definition/ExecutionLocation";
 import { quotaPaceSchema } from "@/definition/QuotaForecast";
 
 import type { ClaudeQuotaStatus } from "@/definition/ClaudeQuota";
+import type { CodexResetCredits } from "@/definition/CodexResetCredit";
 import type { ExecutionLocation } from "@/definition/ExecutionLocation";
 import type { QuotaPace } from "@/definition/QuotaForecast";
 
@@ -79,9 +81,11 @@ export interface CodexQuotaWindow {
  * `windows` holds only the windows the app server reported, `primary` before
  * `secondary`; a missing window is absent, never a window with 0 %.
  * `isLimitReached` is the account's own statement that its limit is reached;
- * it never changes the figures of the windows. The status kinds are those of
- * the Claude card; a Codex card never has the status `skipped`, because a
- * running session does not keep Pages from asking.
+ * it never changes the figures of the windows. `resetCredits` names the reset
+ * credits the account can redeem and is absent when the account has none or
+ * Codex reported none; a card never shows an error for it. The status kinds
+ * are those of the Claude card; a Codex card never has the status `skipped`,
+ * because a running session does not keep Pages from asking.
  */
 export interface CodexQuotaAccount {
   readonly provider: "codex_cli";
@@ -92,6 +96,7 @@ export interface CodexQuotaAccount {
   readonly plan: CodexPlan | null;
   readonly windows: readonly CodexQuotaWindow[];
   readonly isLimitReached: boolean;
+  readonly resetCredits?: CodexResetCredits;
   readonly status: ClaudeQuotaStatus;
 }
 
@@ -112,6 +117,7 @@ export const codexQuotaAccountSchema = z.object({
   plan: z.enum(CODEX_PLANS).nullable(),
   windows: z.array(windowSchema).max(CODEX_QUOTA_WINDOWS.length),
   isLimitReached: z.boolean(),
+  resetCredits: codexResetCreditsSchema.optional(),
   status: quotaStatusSchema,
 });
 

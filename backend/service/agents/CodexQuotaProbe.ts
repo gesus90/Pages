@@ -47,6 +47,17 @@ export class CodexQuotaProbe {
     return this.probe.refresh(connection);
   }
 
+  /**
+   * Queries the quota of a connection anew, after a reset credit changed it.
+   * @param connection - An active Codex connection the reader may use.
+   * @returns The outcome; it never throws.
+   */
+  public refreshAnew(
+    connection: AgentConnectionRecord,
+  ): Promise<QuotaProbeOutcome> {
+    return this.probe.refreshAnew(connection);
+  }
+
   /** Returns the last failed query while stored figures are being reopened. */
   public latestFailure(connectionId: string): QuotaProbeOutcome | null {
     return this.probe.latestMissedReading(connectionId);

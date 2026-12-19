@@ -36,6 +36,7 @@ import { ClaudeQuotaProbe } from "@/backend/service/agents/ClaudeQuotaProbe";
 import { ClaudeQuotaService } from "@/backend/service/agents/ClaudeQuotaService";
 import { CodexQuotaProbe } from "@/backend/service/agents/CodexQuotaProbe";
 import { CodexQuotaService } from "@/backend/service/agents/CodexQuotaService";
+import { CodexResetCreditService } from "@/backend/service/agents/CodexResetCreditService";
 import { OpenRouterQuotaProbe } from "@/backend/service/agents/OpenRouterQuotaProbe";
 import { OpenRouterQuotaService } from "@/backend/service/agents/OpenRouterQuotaService";
 import { QuotaConnectionAccess } from "@/backend/service/agents/QuotaConnectionAccess";
@@ -111,6 +112,8 @@ export interface AgentApplicationServices
   readonly agentConnectionAccess: AgentConnectionAccess;
   /** Quota cards of the provider connections a person may use. */
   readonly quotaService: AgentQuotaService;
+  /** Redeems the reset credit of a Codex account for an administrator. */
+  readonly codexResetCreditService: CodexResetCreditService;
   /** Current scope of the connections whose quota cards an account may see. */
   readonly quotaConnectionAccess: QuotaConnectionAccess;
   /** The order in which a person arranged the quota cards, kept per account. */
@@ -134,6 +137,49 @@ export interface AgentApplicationServices
   readonly agentCliGitHubCredentials: CliGitHubCredentials;
 }
 
+function createQuotaAccessServices(input: {
+  readonly repository: AgentConnectionRepository;
+  readonly authorization: AuthorizationRepository;
+  readonly groups: UserGroupRepository;
+  readonly runtime: AgentCliRuntime;
+  readonly codexProbe: CodexQuotaProbe;
+}): Pick<
+  AgentApplicationServices,
+  "codexResetCreditService" | "quotaConnectionAccess"
+> {
+  const { repository, authorization, groups, runtime, codexProbe } = input;
+  return {
+    codexResetCreditService: new CodexResetCreditService({
+      connections: repository,
+      authorization,
+      groups,
+      reader: runtime,
+      probe: codexProbe,
+    }),
+    quotaConnectionAccess: new QuotaConnectionAccess({
+      connections: repository,
+      authorization,
+      groups,
+    }),
+  };
+}
+
+function createConnectionAccess(input: {
+  readonly database: Database;
+  readonly repository: AgentConnectionRepository;
+  readonly authorization: AuthorizationRepository;
+  readonly groups: UserGroupRepository;
+}): AgentConnectionAccess {
+  return new AgentConnectionAccess({
+    connections: input.repository,
+    claudeBudget: new ClaudeMonthlyBudget(
+      new ClaudeMonthlyBudgetRepository(input.database),
+    ),
+    authorization: input.authorization,
+    groups: input.groups,
+  });
+}
+
 /**
  * The connection scope check, the quota page and the decision model, which
  * share one reading of the groups; the quota page asks Claude, Codex and
@@ -148,6 +194,7 @@ function createAccessServices(
 ): {
   readonly access: AgentConnectionAccess;
   readonly quotaService: AgentQuotaService;
+  readonly codexResetCreditService: CodexResetCreditService;
   readonly quotaConnectionAccess: QuotaConnectionAccess;
 } & ChatDecisionApplicationServices {
   const groups = new UserGroupRepository(database);
@@ -155,17 +202,24 @@ function createAccessServices(
   const measurements = new QuotaMeasurementService(
     new QuotaMeasurementRepository(database),
   );
+  // The cards and the redemption share this probe, so a redemption can make
+  // the next query of a card ask Codex anew.
+  const codexProbe = new CodexQuotaProbe({
+    measurements,
+    reader: runtime,
+    repository: repository.codexQuotas(),
+  });
   return {
-    quotaConnectionAccess: new QuotaConnectionAccess({
-      connections: repository,
+    ...createQuotaAccessServices({
+      repository,
       authorization,
       groups,
+      runtime,
+      codexProbe,
     }),
-    access: new AgentConnectionAccess({
-      connections: repository,
-      claudeBudget: new ClaudeMonthlyBudget(
-        new ClaudeMonthlyBudgetRepository(database),
-      ),
+    access: createConnectionAccess({
+      database,
+      repository,
       authorization,
       groups,
     }),
@@ -185,11 +239,7 @@ function createAccessServices(
         connections: repository,
         authorization,
         groups,
-        probe: new CodexQuotaProbe({
-          measurements,
-          reader: runtime,
-          repository: repository.codexQuotas(),
-        }),
+        probe: codexProbe,
       }),
       antigravity: new AntigravityQuotaService({
         connections: repository,

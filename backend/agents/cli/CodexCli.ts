@@ -7,14 +7,18 @@ import { readCodexModels } from "./CliModelCatalog";
 import { readCodexTest } from "./CliResultParser";
 import {
   CODEX_INITIALIZE_REQUEST_ID,
+  CODEX_RESET_CREDIT_REQUEST_ID,
   CODEX_USAGE_REQUEST_ID,
+  isCodexResetCreditAnswer,
   isCodexUsageAnswer,
+  readCodexResetCredit,
   readCodexUsage,
 } from "./CodexUsageResult";
 
 import type { AgentErrorCode } from "@/backend/error/AgentErrors";
 import type { ProviderCheckOutcome } from "@/backend/agents/providers/ProviderContracts";
 import type { AgentCatalogModel } from "@/definition/AgentModelCatalog";
+import type { CodexResetOutcome } from "@/definition/CodexResetCredit";
 import type {
   CliHome,
   CliLoginChallenge,
@@ -33,6 +37,18 @@ const CODEX_AUTH_ARGUMENTS = [
   "-c",
   'forced_login_method="chatgpt"',
 ];
+
+/** The handshake every app server query starts with. */
+const CODEX_HANDSHAKE_REQUESTS = [
+  {
+    id: CODEX_INITIALIZE_REQUEST_ID,
+    method: "initialize",
+    params: {
+      clientInfo: { name: "pages_quota", title: "Pages", version: "1.0.0" },
+    },
+  },
+  { method: "initialized" },
+] as const;
 
 /** Controls the unchanged Codex binary using an isolated, file-backed ChatGPT account. */
 export class CodexCli implements CliLoginAdapter {
@@ -163,32 +179,27 @@ export class CodexCli implements CliLoginAdapter {
    * Reads the general Codex quota through `account/rateLimits/read` of the app server.
    * @param home - The Codex home with the connection's ChatGPT login.
    * @param signal - Deadline of the query.
-   * @returns The plan, the windows and the limit statement of the account.
+   * @returns The plan, the windows, the limit statement and the reset
+   * credits of the account.
    * @throws {AgentError} The CLI failure code, the sign-in failure the app
    * server names, or `cli_unexpected_output`.
    * @remarks
    * The app server is started on standard input and output and receives only
    * the handshake and the usage request, never a thread or a turn, so no
-   * model is called and the sign-in is not changed. Reset credit details are
-   * not asked for. The input stays open until the answer arrived.
+   * model is called and the sign-in is not changed. The reset credit details
+   * are asked for, because their expiry stands on the card. The input stays
+   * open until the answer arrived.
    */
   public async readUsage(
     home: CliHome,
     signal: AbortSignal,
   ): Promise<CodexUsageReading> {
     const requests = [
-      {
-        id: CODEX_INITIALIZE_REQUEST_ID,
-        method: "initialize",
-        params: {
-          clientInfo: { name: "pages_quota", title: "Pages", version: "1.0.0" },
-        },
-      },
-      { method: "initialized" },
+      ...CODEX_HANDSHAKE_REQUESTS,
       {
         id: CODEX_USAGE_REQUEST_ID,
         method: "account/rateLimits/read",
-        params: { excludeResetCreditDetails: true },
+        params: { excludeResetCreditDetails: false },
       },
     ];
     const result = await this.execution.exchange(
@@ -203,6 +214,47 @@ export class CodexCli implements CliLoginAdapter {
     );
     if (result.errorCode) throw new AgentError(result.errorCode);
     return readCodexUsage(result.stdout);
+  }
+
+  /**
+   * Redeems one reset credit through `account/rateLimitResetCredit/consume` of the app server.
+   * @param home - The Codex home with the connection's ChatGPT login.
+   * @param idempotencyKey - The UUID of this attempt; a retry of the same
+   * attempt passes the same key, so the server never consumes a second credit.
+   * @param signal - Deadline of the call.
+   * @returns The outcome the app server named.
+   * @throws {AgentError} The CLI failure code, the sign-in failure the app
+   * server names, or `cli_unexpected_output`.
+   * @remarks
+   * The app server receives only the handshake and this one request, never a
+   * thread or a turn. The credit is not named, so the backend takes the next
+   * available one. This is sent exactly once per call and never repeated here.
+   */
+  public async redeemResetCredit(
+    home: CliHome,
+    idempotencyKey: string,
+    signal: AbortSignal,
+  ): Promise<CodexResetOutcome> {
+    const requests = [
+      ...CODEX_HANDSHAKE_REQUESTS,
+      {
+        id: CODEX_RESET_CREDIT_REQUEST_ID,
+        method: "account/rateLimitResetCredit/consume",
+        params: { idempotencyKey },
+      },
+    ];
+    const result = await this.execution.exchange(
+      home,
+      {
+        arguments: ["app-server", ...CODEX_AUTH_ARGUMENTS],
+        requests: requests.map((request) => JSON.stringify(request)),
+        environment: {},
+        isAnswer: isCodexResetCreditAnswer,
+      },
+      signal,
+    );
+    if (result.errorCode) throw new AgentError(result.errorCode);
+    return readCodexResetCredit(result.stdout);
   }
 
   /** Logs out only this connection's file-backed login. */
