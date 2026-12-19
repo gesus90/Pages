@@ -1,18 +1,15 @@
 import { logCaughtError } from "@/backend/logging/Logger";
+import { readImageSize } from "@/backend/service/conversation/content/ConversationImageSize";
 import { PICA_MOBILE_MAXIMUM_AVATAR_BYTES } from "@/definition/PicaMobileProtocol";
 
 import type * as CanvasLibrary from "@napi-rs/canvas";
 import type { Image } from "@napi-rs/canvas";
+import type { ImageSize } from "@/backend/service/conversation/content/ConversationImageSize";
 
 /** An avatar image that fits the size limit of the `avatar` message. */
 export interface ShrunkAvatarImage {
   readonly mimeType: string;
   readonly data: Buffer;
-}
-
-interface ImageSize {
-  readonly width: number;
-  readonly height: number;
 }
 
 type CanvasModule = typeof CanvasLibrary;
@@ -23,92 +20,11 @@ const COMPONENT = "PicaMobileAvatarImage";
 const MAXIMUM_SOURCE_PIXELS = 25_000_000;
 const LONGEST_EDGE_STEPS: readonly number[] = [256, 192, 128, 96, 64];
 const LOSSY_QUALITY_STEPS: readonly number[] = [80, 65, 50, 35];
-const JPEG_START_OF_SCAN = 0xda;
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-const JPEG_FRAME_MARKERS: ReadonlySet<number> = new Set([
-  0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
-]);
 
 // The native image library loads on first use, so a platform without it
 // costs the avatars only and never the start of the server.
 function loadCanvasModule(): Promise<CanvasModule> {
   return import("@napi-rs/canvas");
-}
-
-function readPngSize(bytes: Buffer): ImageSize | null {
-  if (bytes.length < 24 || !bytes.subarray(0, 4).equals(PNG_SIGNATURE)) {
-    return null;
-  }
-
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
-function readJpegSize(bytes: Buffer): ImageSize | null {
-  let offset = 2;
-
-  while (offset + 9 <= bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      return null;
-    }
-
-    const marker = bytes[offset + 1] ?? 0;
-
-    if (JPEG_FRAME_MARKERS.has(marker)) {
-      return {
-        width: bytes.readUInt16BE(offset + 7),
-        height: bytes.readUInt16BE(offset + 5),
-      };
-    }
-
-    // The scan data begins: no frame header came before it.
-    if (marker === JPEG_START_OF_SCAN) {
-      return null;
-    }
-
-    offset += marker === 0xff ? 1 : 2 + bytes.readUInt16BE(offset + 2);
-  }
-
-  return null;
-}
-
-function readWebpSize(bytes: Buffer): ImageSize | null {
-  if (bytes.length < 30 || bytes.toString("ascii", 8, 12) !== "WEBP") {
-    return null;
-  }
-
-  const chunk = bytes.toString("ascii", 12, 16);
-
-  if (chunk === "VP8X") {
-    return {
-      width: 1 + bytes.readUIntLE(24, 3),
-      height: 1 + bytes.readUIntLE(27, 3),
-    };
-  }
-
-  if (chunk === "VP8L") {
-    const bits = bytes.readUInt32LE(21);
-
-    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
-  }
-
-  return chunk === "VP8 "
-    ? {
-        width: bytes.readUInt16LE(26) & 0x3fff,
-        height: bytes.readUInt16LE(28) & 0x3fff,
-      }
-    : null;
-}
-
-function readImageSize(bytes: Buffer, mimeType: string): ImageSize | null {
-  if (mimeType === "image/png") {
-    return readPngSize(bytes);
-  }
-
-  if (mimeType === "image/jpeg") {
-    return readJpegSize(bytes);
-  }
-
-  return mimeType === "image/webp" ? readWebpSize(bytes) : null;
 }
 
 function scaledSize(source: ImageSize, longestEdge: number): ImageSize {

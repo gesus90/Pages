@@ -37,6 +37,16 @@ next to the chat (split view).
   sends the files of one message as a ZIP. A voice message to an agent
   (`POST /chat-page-api/voice?agentId=…`) is recognized before sending and
   goes as its text; the audio is not kept.
+- A PNG or JPEG an agent attaches gets its preview image from Pages when it
+  stages the file (`ConversationAttachments.stage`, so for file lines,
+  generated images and the other files of an agent alike): at most 512
+  pixels on the longest edge, a WebP for a PNG and a JPEG for a JPEG, at most
+  1 MB. Pages makes it from files up to 32 MiB and 25 million pixels, never
+  enlarges, and drops metadata such as the location of a photo. A preview
+  that comes along, such as the PNG of a model, is kept. When no preview can
+  be made (another type, a larger or damaged image), the attachment is stored
+  without one and shows as before; the app then loads the original.
+  Uploads of people bring their own preview.
 - `GET /chat/files/<id>` streams the original (`Range` answers 206,
   `?download=1` sends it as a download), `GET /chat/files/<id>/thumbnail` the
   preview image. Membership of the conversation is checked on every request;

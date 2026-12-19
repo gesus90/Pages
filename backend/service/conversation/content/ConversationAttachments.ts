@@ -21,6 +21,7 @@ import {
   conversationMediaFactsOf,
   readConversationMediaFacts,
 } from "./ConversationMediaFacts";
+import { createImageThumbnail } from "./ConversationImageThumbnails";
 import { inspectModelStream } from "./ConversationModelFiles";
 
 import type { ReadStream } from "node:fs";
@@ -260,7 +261,8 @@ export class ConversationAttachments {
    * @param target - The conversation and the agent that sends the answer.
    * @param file - Name, type and bytes of the file, and the preview image it
    * brings along; a preview image that cannot be stored leaves the file
-   * without one.
+   * without one. A PNG or JPEG that brings none gets a small preview made
+   * from it; when that fails, the file stays without one.
    * @throws {ConversationError} `too_large` beyond 512 MB.
    */
   public async stage(
@@ -283,9 +285,11 @@ export class ConversationAttachments {
         now + CONVERSATION_AGENT_FILE_LIFETIME_MILLISECONDS,
       ).toISOString(),
     });
-    return file.thumbnail
-      ? this.storeStagedThumbnail(stored, file.thumbnail)
-      : stored;
+    // The preview a file brings along is kept; a PNG or JPEG without one gets its own.
+    const thumbnail =
+      file.thumbnail ??
+      (await createImageThumbnail(this.dependencies.files, stored));
+    return thumbnail ? this.storeStagedThumbnail(stored, thumbnail) : stored;
   }
 
   /** Drops staged files of a sender that no message took; bound ones stay. */
