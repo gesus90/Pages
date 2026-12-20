@@ -62,7 +62,9 @@ interface Setup {
   readonly change: () => Promise<void>;
 }
 
-function setup(options: { withControl?: boolean } = {}): Setup {
+function setup(
+  options: { withControl?: boolean; readsTeamRuns?: boolean } = {},
+): Setup {
   const host = {
     session: vi.fn(() => session),
     isOpen: vi.fn(() => true),
@@ -92,6 +94,7 @@ function setup(options: { withControl?: boolean } = {}): Setup {
     open: () => reader,
     watch,
     ...(options.withControl === false ? {} : { control: { control } }),
+    ...(options.readsTeamRuns === true ? { readsTeamRuns: true } : {}),
   });
 
   return {
@@ -134,6 +137,14 @@ function getPlan(flow?: boolean): PicaMobilePlansClientMessage {
   });
 }
 
+function getRun(): PicaMobilePlansClientMessage {
+  return stub<PicaMobilePlansClientMessage>({
+    type: "plan_get",
+    requestId: "r4",
+    payload: { planId: "p", runId: "run" },
+  });
+}
+
 function controlMessage(): PicaMobilePlansClientMessage {
   return stub<PicaMobilePlansClientMessage>({
     type: "plan_run_control",
@@ -150,6 +161,33 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("PicaMobilePlansHandler team runs", () => {
+  it("refuses a named run without plans.team.v1", async () => {
+    const held = setup();
+
+    await held.handler.handle(getRun());
+
+    expect(held.host.reject).toHaveBeenCalledWith({
+      code: "invalid_message",
+      message: 'The extension "plans.team.v1" is not available.',
+      requestId: "r4",
+    });
+    expect(held.reader.readPlan).not.toHaveBeenCalled();
+  });
+
+  it("reads the named run when plans.team.v1 is offered", async () => {
+    const held = setup({ readsTeamRuns: true });
+
+    await held.handler.handle(getRun());
+
+    expect(held.host.reject).not.toHaveBeenCalled();
+    expect(held.reader.readPlan).toHaveBeenCalledWith(session, "p", {
+      withFlow: false,
+      runId: "run",
+    });
+  });
 });
 
 describe("PicaMobilePlansHandler requests", () => {

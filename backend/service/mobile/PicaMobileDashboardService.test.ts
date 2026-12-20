@@ -38,6 +38,11 @@ interface Doubles {
   readonly projects: () => Promise<unknown[]>;
   readonly assigned: () => Promise<unknown[]>;
   readonly userService: Record<string, unknown>;
+  readonly mayParticipate: boolean;
+  readonly teamRuns: readonly unknown[];
+  readonly tickets: (options: Record<string, unknown>) => Promise<unknown[]>;
+  readonly statuses: readonly unknown[];
+  readonly statusCounts: ReadonlyMap<string, ReadonlyMap<string, number>>;
 }
 
 function dashboard(overrides: Partial<Doubles> = {}): PagesPicaMobileDashboard {
@@ -47,15 +52,20 @@ function dashboard(overrides: Partial<Doubles> = {}): PagesPicaMobileDashboard {
     projects: async () => [],
     assigned: async () => [],
     userService: {},
+    mayParticipate: true,
+    teamRuns: [],
+    tickets: async () => [],
+    statuses: [],
+    statusCounts: new Map(),
     ...overrides,
   };
   const services = {
     authService: { getAuthenticatedUser: async () => doubles.currentUser },
     agentPlanActiveRunService: { list: doubles.runs },
     agentPlanDashboardRunService: {
-      read: async () => ({ needsAttention: [], running: [] }),
+      read: async () => ({ needsAttention: [], running: doubles.teamRuns }),
     },
-    permissionService: { allows: async () => true },
+    permissionService: { allows: async () => doubles.mayParticipate },
     projectService: {
       findAll: doubles.projects,
       findAssigned: doubles.assigned,
@@ -63,9 +73,10 @@ function dashboard(overrides: Partial<Doubles> = {}): PagesPicaMobileDashboard {
     taskService: {
       countWorkItemsByProject: async () =>
         new Map([["p", { done: 1, total: 2 }]]),
-      countWorkItemsByProjectAndStatus: async () => new Map(),
-      findAllStatuses: async () => [],
-      findAll: async () => [],
+      countWorkItemsByProjectAndStatus: async () => doubles.statusCounts,
+      findAllStatuses: async () => doubles.statuses,
+      findAll: async (...args: [unknown, Record<string, unknown>]) =>
+        doubles.tickets(args[1]),
     },
     userService: doubles.userService,
   } as unknown as PicaMobileDashboardServices;
@@ -173,6 +184,185 @@ describe("PagesPicaMobileDashboard.readDashboard", () => {
       "PicaMobileDashboardService",
       failure,
     );
+  });
+});
+
+function teamRun(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    runId: "run",
+    planId: "plan",
+    planName: "Plan",
+    projectId: "pr",
+    projectName: "Project",
+    status: "running",
+    startedAt: "2026-01-02T10:00:00Z",
+    isOwn: true,
+    startedByName: "Ada",
+    isWaitingForWorkspace: false,
+    details: null,
+    ...overrides,
+  };
+}
+
+function ticket(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    id: "t1",
+    key: "T-1",
+    title: "Title",
+    statusKey: "open",
+    statusName: "Open",
+    projectName: "Project",
+    ...overrides,
+  };
+}
+
+describe("PagesPicaMobileDashboard lists", () => {
+  it("lists the unfinished team runs with their step and progress", async () => {
+    const outcome = await dashboard({
+      teamRuns: [
+        teamRun({
+          details: { stepName: "Build", completedSteps: 1, totalSteps: 3 },
+          isWaitingForWorkspace: true,
+        }),
+        teamRun({
+          runId: "run2",
+          status: "paused",
+          startedAt: "not a time",
+          details: { stepName: null, completedSteps: 0, totalSteps: 2 },
+        }),
+        teamRun({ runId: "run3", status: "succeeded" }),
+        ...Array.from({ length: 6 }, (_, index) =>
+          teamRun({ runId: `more${String(index)}` }),
+        ),
+      ],
+    }).readDashboard(session);
+    const items =
+      outcome.kind === "ready" && outcome.dashboard.teamRuns?.status === "ready"
+        ? outcome.dashboard.teamRuns.items
+        : [];
+
+    expect(items).toHaveLength(5);
+    expect(items[0]).toEqual({
+      id: "run",
+      planId: "plan",
+      planName: "Plan",
+      projectId: "pr",
+      projectName: "Project",
+      status: "running",
+      startedAt: "2026-01-02T10:00:00.000Z",
+      isOwn: true,
+      startedByName: "Ada",
+      waitingForWorkspace: true,
+      canOpen: true,
+      step: "Build",
+      done: 1,
+      total: 3,
+    });
+    expect(items[1]).toEqual({
+      id: "run2",
+      planId: "plan",
+      planName: "Plan",
+      projectId: "pr",
+      projectName: "Project",
+      status: "paused",
+      startedAt: "not a time",
+      isOwn: true,
+      startedByName: "Ada",
+      waitingForWorkspace: false,
+      canOpen: true,
+      done: 0,
+      total: 2,
+    });
+    expect(items[2]).toMatchObject({ id: "more0", canOpen: false });
+    expect(items[2]).not.toHaveProperty("done");
+  });
+});
+
+describe("PagesPicaMobileDashboard ticket lists", () => {
+  it("lists review tickets and tasks of the account", async () => {
+    const queries: Record<string, unknown>[] = [];
+    const outcome = await dashboard({
+      tickets: async (options) => {
+        queries.push(options);
+        return options.statusKey === "review"
+          ? [ticket(), ticket({ id: "t2", key: "T-2", projectName: "" })]
+          : [
+              ticket({ statusKey: "in_progress", statusName: "Doing" }),
+              ticket({ id: "t3", key: "T-3", projectName: "" }),
+            ];
+      },
+    }).readDashboard(session);
+
+    expect(queries.map((query) => query.orderBy).sort()).toEqual([
+      "updated_desc",
+      "work_queue",
+    ]);
+    expect(outcome).toMatchObject({
+      dashboard: {
+        reviewTickets: {
+          items: [
+            { id: "t1", key: "T-1", title: "Title", project: "Project" },
+            { id: "t2", key: "T-2", title: "Title" },
+          ],
+        },
+        tasks: {
+          items: [
+            {
+              id: "t1",
+              status: "Doing",
+              inProgress: true,
+              project: "Project",
+            },
+            { id: "t3", status: "Open" },
+          ],
+        },
+      },
+    });
+    const tasks =
+      outcome.kind === "ready" && outcome.dashboard.tasks?.status === "ready"
+        ? outcome.dashboard.tasks.items
+        : [];
+    expect(tasks[1]).not.toHaveProperty("inProgress");
+    expect(tasks[1]).not.toHaveProperty("project");
+  });
+});
+
+describe("PagesPicaMobileDashboard projects", () => {
+  it("refuses the projects of an account that may not take part in them", async () => {
+    const outcome = await dashboard({ mayParticipate: false }).readDashboard(
+      session,
+    );
+
+    expect(outcome).toMatchObject({
+      dashboard: { projects: { status: "forbidden" } },
+    });
+  });
+
+  it("counts the tickets of each status of the board per project", async () => {
+    const outcome = await dashboard({
+      projects: async () => [{ id: "p", name: "P", updatedAt: "2026-01-01" }],
+      statuses: [
+        { id: "s2", key: "done", name: "Done", position: 2, projectId: null },
+        { id: "s1", key: "open", name: "Open", position: 1, projectId: "p" },
+        { id: "s3", key: "own", name: "Own", position: 3, projectId: "other" },
+      ],
+      statusCounts: new Map([["p", new Map([["s1", 4]])]]),
+    }).readDashboard(session);
+
+    expect(outcome).toMatchObject({
+      dashboard: {
+        projects: {
+          items: [
+            {
+              statuses: [
+                { key: "open", name: "Open", count: 4 },
+                { key: "done", name: "Done", count: 0 },
+              ],
+            },
+          ],
+        },
+      },
+    });
   });
 });
 

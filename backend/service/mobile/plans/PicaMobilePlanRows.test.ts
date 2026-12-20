@@ -137,6 +137,42 @@ describe("toPlanRow", () => {
       state: "s1",
     });
   });
+});
+
+describe("toPlanRow limits", () => {
+  it("leaves out the project whose identifier exceeds the protocol", () => {
+    expect(
+      toPlanRow(
+        {
+          planId: "p",
+          name: "Plan",
+          projectId: "q".repeat(LIMIT + 1),
+          projectName: "Project",
+          run: null,
+        },
+        { withState: false },
+        NOW,
+      ),
+    ).toEqual({ id: "p", name: "Plan", status: "idle" });
+  });
+
+  it("names no attention for a run that started before the window", () => {
+    const mapped = toPlanRow(
+      {
+        planId: "p",
+        name: "n",
+        ...PROJECT,
+        run: run({
+          resumeKind: "failed",
+          startedAt: "2020-01-01T00:00:00.000Z",
+        }),
+      },
+      { withState: false },
+      NOW,
+    );
+
+    expect(mapped).not.toHaveProperty("attention");
+  });
 
   it("maps a failure without a step name", () => {
     const mapped = toPlanRow(

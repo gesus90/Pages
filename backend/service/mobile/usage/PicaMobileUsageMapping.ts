@@ -68,10 +68,11 @@ function statusWithWindows(
 function withVisibleWindows<Window>(
   windows: readonly Window[],
   status: ClaudeQuotaStatus,
-  visible: () => readonly Window[],
+  visible: (answeredAt: string | null) => readonly Window[],
 ): readonly Window[] {
   if (status.kind === "signed_out") return [];
-  return isStale(status) ? windows : visible();
+  if (status.kind === "failed" || status.kind === "skipped") return windows;
+  return visible(status.at);
 }
 
 function unknownUsageProjection(
@@ -233,11 +234,11 @@ function zaiDetails(
   account: ZaiCodingPlanQuotaAccount,
   now: Date,
 ): UsageDetails {
-  const visible = withVisibleWindows(account.windows, account.status, () =>
-    visibleZaiQuotaWindows(account.windows, {
-      now,
-      answeredAt: "at" in account.status ? account.status.at : null,
-    }),
+  const visible = withVisibleWindows(
+    account.windows,
+    account.status,
+    (answeredAt) =>
+      visibleZaiQuotaWindows(account.windows, { now, answeredAt }),
   );
   const status = statusWithWindows(account.status, visible.length > 0);
   const isLimited =

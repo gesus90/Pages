@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { PICA_MOBILE_MAXIMUM_DASHBOARD_FRAME_LENGTH as FRAME_LIMIT } from "@/definition/PicaMobileDashboard";
+
 import { PicaMobileDashboardHandler } from "./PicaMobileDashboardHandler";
 
 import type { Mocked } from "vitest";
@@ -189,5 +191,122 @@ describe("PicaMobileDashboardHandler avatars", () => {
     ).handle(dashboardRequest);
 
     expect(connection.reportFailure).toHaveBeenCalledWith("r1", failure);
+  });
+});
+
+interface SentDashboard {
+  readonly payload: {
+    readonly projects: {
+      readonly status: string;
+      readonly items?: readonly Record<string, unknown>[];
+    };
+  };
+}
+
+function project(
+  index: number,
+  name: string,
+  statuses?: readonly Record<string, unknown>[],
+): Record<string, unknown> {
+  return {
+    id: `p${String(index)}`,
+    name,
+    icon: null,
+    assigned: true,
+    progress: null,
+    ...(statuses === undefined ? {} : { statuses }),
+  };
+}
+
+async function sendDashboard(dashboard: unknown): Promise<string> {
+  const connection = host();
+
+  await new PicaMobileDashboardHandler(
+    provider({
+      readDashboard: async () => ({
+        kind: "ready",
+        dashboard: dashboard as never,
+      }),
+    }),
+    connection,
+  ).handle(dashboardRequest);
+
+  return String(connection.send.mock.calls[0]?.[0]);
+}
+
+function projectItems(frame: string): readonly Record<string, unknown>[] {
+  return (JSON.parse(frame) as SentDashboard).payload.projects.items ?? [];
+}
+
+describe("PicaMobileDashboardHandler frame limit", () => {
+  const long = "x".repeat(FRAME_LIMIT);
+  const profile = { accountId: "a", displayName: "n", avatar: null };
+
+  it("sends a dashboard that fits unchanged, with its statuses", async () => {
+    const statuses = [{ key: "open", name: "Open", count: 1 }];
+    const frame = await sendDashboard({
+      profile,
+      runs: { status: "ready", items: [] },
+      projects: { status: "ready", items: [project(0, "A", statuses)] },
+    });
+
+    expect(projectItems(frame)[0]?.statuses).toEqual(statuses);
+  });
+
+  it("drops the status counts first", async () => {
+    const statuses = Array.from({ length: 100 }, (_, index) => ({
+      key: `k${String(index)}`,
+      name: "n".repeat(100),
+      count: 1,
+    }));
+    const projects = Array.from({ length: 30 }, (_, index) =>
+      project(index, "P", statuses),
+    );
+    const frame = await sendDashboard({
+      profile,
+      runs: { status: "ready", items: [] },
+      projects: { status: "ready", items: projects },
+    });
+
+    expect(projectItems(frame)).toHaveLength(30);
+    expect(projectItems(frame)[0]).not.toHaveProperty("statuses");
+  });
+
+  it("then halves the projects until the frame fits", async () => {
+    const projects = Array.from({ length: 10 }, (_, index) =>
+      project(index, "x".repeat(40_000)),
+    );
+    const frame = await sendDashboard({
+      profile,
+      runs: { status: "ready", items: [] },
+      projects: { status: "ready", items: projects },
+    });
+
+    expect(projectItems(frame)).toHaveLength(5);
+    expect(frame.length).toBeLessThanOrEqual(FRAME_LIMIT);
+  });
+
+  it("ends with no project when even a bare dashboard is too long", async () => {
+    const frame = await sendDashboard({
+      profile: { ...profile, displayName: long },
+      runs: { status: "ready", items: [] },
+      projects: { status: "ready", items: [project(0, "A"), project(1, "B")] },
+    });
+
+    expect(projectItems(frame)).toEqual([]);
+  });
+
+  it("sends a dashboard without projects as it is", async () => {
+    for (const status of ["forbidden", "error"]) {
+      const frame = await sendDashboard({
+        profile: { ...profile, displayName: long },
+        runs: { status: "ready", items: [] },
+        projects: { status },
+      });
+
+      expect((JSON.parse(frame) as SentDashboard).payload.projects).toEqual({
+        status,
+      });
+    }
   });
 });

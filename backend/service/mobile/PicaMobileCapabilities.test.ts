@@ -121,3 +121,37 @@ describe("readPicaMobileCapabilities", () => {
     ).resolves.toEqual(["notifications.v1", "notifications.team.v1"]);
   });
 });
+
+describe("readPicaMobileCapabilities for plans, usage and tickets", () => {
+  it("adds team plan runs when the plans provider reads them", async () => {
+    await expect(read({ plans: { readsTeamRuns: true } })).resolves.toEqual([
+      "plans.v1",
+      "plans.flow.v1",
+      "plans.team.v1",
+    ]);
+  });
+
+  it("names usage only while the provider is available", async () => {
+    const usage = (
+      isAvailable: () => Promise<boolean>,
+    ): { isAvailable: () => Promise<boolean> } => ({ isAvailable });
+
+    await expect(read({ usage: usage(async () => true) })).resolves.toEqual([
+      "usage.v1",
+    ]);
+    await expect(read({ usage: usage(async () => false) })).resolves.toEqual(
+      [],
+    );
+    await expect(
+      read({
+        usage: usage(async () => {
+          throw new Error("down");
+        }),
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("names tickets when the provider is present", async () => {
+    await expect(read({ tickets: {} })).resolves.toEqual(["tickets.v1"]);
+  });
+});

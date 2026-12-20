@@ -137,6 +137,20 @@ vi.mock("@/backend/service/mobile/plans/PagesPicaMobilePlanEdit", () => ({
     }
   },
 }));
+vi.mock("@/backend/service/mobile/usage/PicaMobileUsageProvider", () => ({
+  PagesPicaMobileUsage: class {
+    public constructor(resolver: unknown) {
+      mocks.record("usage", resolver);
+    }
+  },
+}));
+vi.mock("@/backend/service/mobile/tickets/PicaMobileTicketsProvider", () => ({
+  PagesPicaMobileTickets: class {
+    public constructor(resolver: unknown) {
+      mocks.record("tickets", resolver);
+    }
+  },
+}));
 vi.mock("@/backend/service/mobile/plans/PicaMobilePlanRunObserver", () => ({
   PicaMobilePlanRunObserver: class {
     public constructor() {
@@ -195,6 +209,9 @@ const SERVICES = {
   picaAdminService: "admin",
   conversationAttachments: "conversation-attachments",
   speechRecognitionService: "speech",
+  quotaService: "quotas",
+  quotaConnectionAccess: "quota-access",
+  quotaCardOrderService: "quota-order",
 };
 
 function createConfig(
@@ -363,6 +380,24 @@ describe("obtainPicaMobileGateway endpoints", () => {
     expect(mocks.addObserver).toHaveBeenCalledWith(
       isRecord(plans) ? plans.observer : null,
     );
+  });
+
+  it("gives the usage and tickets endpoints their services on demand", async () => {
+    obtainPicaMobileGateway(new StubRuntime(createConfig()));
+
+    expect(gatewayOptions().usage).toBeDefined();
+    expect(gatewayOptions().tickets).toBeDefined();
+    await expect(resolveWith(firstConstructed("usage"), null)).resolves.toEqual(
+      {
+        authService: "auth",
+        quotaService: "quotas",
+        quotaConnectionAccess: "quota-access",
+        quotaCardOrderService: "quota-order",
+      },
+    );
+    await expect(
+      resolveWith(firstConstructed("tickets"), null),
+    ).resolves.toEqual({ authService: "auth", taskService: "tasks" });
   });
 
   it("gives the plan control its services on demand", async () => {
