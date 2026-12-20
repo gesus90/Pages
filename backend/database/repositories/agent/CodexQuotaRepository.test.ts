@@ -52,6 +52,8 @@ it("replaces the stored windows with a newer reading", async () => {
     plan: "plus",
     is_limit_reached: false,
     observed_at: "t1",
+    reset_credit_count: null,
+    reset_credit_expires_at: null,
   });
   expect(execute).toHaveBeenCalledTimes(3);
   expect(execute.mock.calls[2]?.[1]).toEqual({
@@ -60,6 +62,19 @@ it("replaces the stored windows with a newer reading", async () => {
     used_percent: 30,
     duration_minutes: null,
     resets_at: null,
+  });
+});
+
+it("stores the reset credits a reading names", async () => {
+  const { database, query } = databaseOf([["c1"]]);
+  await new CodexQuotaRepository(database).replaceReading(
+    "c1",
+    { ...READING, resetCredits: { availableCount: 2, expiresAt: "e1" } },
+    "t1",
+  );
+  expect(query.mock.calls[0]?.[1]).toMatchObject({
+    reset_credit_count: 2,
+    reset_credit_expires_at: "e1",
   });
 });
 
@@ -72,8 +87,8 @@ it("keeps the stored windows against an older reading", async () => {
 it("lists the quota of each connection", async () => {
   const { database } = databaseOf(
     [
-      ["c1", "plus", 1, "t1"],
-      ["c2", null, 0, "t2"],
+      ["c1", "plus", 1, "t1", 2n, "e1"],
+      ["c2", null, 0, "t2", null, null],
     ],
     [
       ["c1", "primary", 20, 300n, "r1"],
@@ -86,6 +101,7 @@ it("lists the quota of each connection", async () => {
     plan: "plus",
     isLimitReached: true,
     reportedAt: "t1",
+    resetCredits: { availableCount: 2, expiresAt: "e1" },
     windows: [
       {
         kind: "primary",

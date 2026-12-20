@@ -58,6 +58,7 @@ function startOf(host?: object): VerifiedStart {
   return fake<VerifiedStart>({
     file: "/file",
     host,
+    home: "/home/agent",
     credentials: { redact: (text: string) => text.replace("key", "[k]") },
   });
 }
@@ -70,7 +71,11 @@ beforeEach(() => {
 it("prepares a read-only plan session without a native host", () => {
   const driver = driverOf("claude_code");
   const protocol = prepareAcpProtocol(driver, sessionInput(), startOf(), null);
-  expect(driver.profile).toHaveBeenCalledWith("read_only", "plan");
+  expect(driver.profile).toHaveBeenCalledWith(
+    "read_only",
+    "plan",
+    "/home/agent",
+  );
   expect(protocol.profile).toEqual({
     unattended: "read_only/plan",
     permissions: {
@@ -121,5 +126,9 @@ it("treats chat transports of Codex and OpenCode as sensitive", () => {
   expect(h.channel.mock.calls).toEqual([[true], [true], [false]]);
   const driver = driverOf("claude_code");
   prepareAcpProtocol(driver, chat, startOf(), null);
-  expect(driver.profile).toHaveBeenCalledWith("read_only", "chat");
+  expect(driver.profile).toHaveBeenCalledWith(
+    "read_only",
+    "chat",
+    "/home/agent",
+  );
 });

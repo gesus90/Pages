@@ -9,6 +9,17 @@ import type { AgentConnectionRecord } from "@/backend/database/repositories/agen
 
 vi.mock("@/backend/logging/Logger", () => ({ logCaughtError: vi.fn() }));
 
+function deferred<T>(): {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+} {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function connection(id: string): AgentConnectionRecord {
   return JSON.parse(JSON.stringify({ id }));
 }
@@ -140,5 +151,20 @@ describe("ProviderQuotaProbe parallelism", () => {
     await Promise.all(all);
 
     expect(peak).toBe(3);
+  });
+
+  it("queries anew after the running query and drops the recent answer", async () => {
+    const gate = deferred<void>();
+    const query = vi
+      .fn()
+      .mockImplementationOnce(() => gate.promise)
+      .mockResolvedValue(undefined);
+    const probe = probeWith(query);
+    const first = probe.refresh(connection("a"));
+    const anew = probe.refreshAnew(connection("a"));
+    gate.resolve();
+    await first;
+    expect(await anew).toEqual({ status: "read" });
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });

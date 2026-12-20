@@ -5,7 +5,10 @@ import {
   readAgentSimulationMode,
 } from "@/backend/agents/simulation/AgentSimulationMode";
 
+const files = vi.hoisted(() => ({ readFileSync: vi.fn() }));
+
 vi.mock("@/backend/logging/Logger", () => ({ logEvent: vi.fn() }));
+vi.mock("node:fs", () => ({ readFileSync: files.readFileSync }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -48,6 +51,34 @@ describe("readAgentSimulationMode", () => {
       readAgentSimulationMode({ PAGES_AGENT_SIMULATION: "1" }).scenario,
     ).toBe("ok");
     expect(info).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads the scenario from the file on every access", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const mode = readAgentSimulationMode({
+      PAGES_AGENT_SIMULATION: "1",
+      PAGES_AGENT_SIMULATION_SCENARIO: "slow",
+      PAGES_AGENT_SIMULATION_SCENARIO_FILE: "/steer",
+    });
+    files.readFileSync.mockReturnValueOnce("  failed\n");
+    expect(mode.isActive).toBe(true);
+    expect(mode.scenario).toBe("failed");
+    expect(files.readFileSync).toHaveBeenCalledWith("/steer", "utf8");
+    files.readFileSync.mockReturnValueOnce("nonsense");
+    expect(mode.scenario).toBe("slow");
+  });
+
+  it("falls back to the environment scenario without a readable file", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const mode = readAgentSimulationMode({
+      PAGES_AGENT_SIMULATION: "1",
+      PAGES_AGENT_SIMULATION_SCENARIO: "slow",
+      PAGES_AGENT_SIMULATION_SCENARIO_FILE: "/missing",
+    });
+    files.readFileSync.mockImplementationOnce(() => {
+      throw new Error("ENOENT");
+    });
+    expect(mode.scenario).toBe("slow");
   });
 
   it("reads the process environment once", () => {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   readCodexTest: vi.fn(),
   readCodexModels: vi.fn(),
   readCodexUsage: vi.fn(),
+  readCodexResetCredit: vi.fn(),
 }));
 
 vi.mock("./CliResultParser", () => ({ readCodexTest: mocks.readCodexTest }));
@@ -15,6 +16,7 @@ vi.mock("./CliModelCatalog", () => ({
 vi.mock("./CodexUsageResult", async (importOriginal) => ({
   ...(await importOriginal<typeof CodexUsageResultModule>()),
   readCodexUsage: mocks.readCodexUsage,
+  readCodexResetCredit: mocks.readCodexResetCredit,
 }));
 
 import { CliProcessRunner } from "./CliProcessRunner";
@@ -163,6 +165,30 @@ it("reads the usage from the app server handshake and request", async () => {
   expect(sent.arguments[0]).toBe("app-server");
   expect(sent.requests).toHaveLength(3);
   expect(sent.isAnswer(JSON.stringify({ id: 2, result: {} }))).toBe(true);
+});
+
+it("redeems a reset credit with one request after the handshake", async () => {
+  const { cli, execution } = create();
+  const exchange = vi.spyOn(execution, "exchange");
+  exchange.mockResolvedValueOnce(result({ errorCode: "check_timeout" }));
+  await expect(cli.redeemResetCredit(HOME, "key-1", SIGNAL)).rejects.toEqual(
+    new AgentError("check_timeout"),
+  );
+  mocks.readCodexResetCredit.mockReturnValue("reset");
+  exchange.mockResolvedValueOnce(result({ stdout: "answer" }));
+  await expect(cli.redeemResetCredit(HOME, "key-2", SIGNAL)).resolves.toBe(
+    "reset",
+  );
+  expect(mocks.readCodexResetCredit).toHaveBeenCalledWith("answer");
+  const sent = exchange.mock.calls[1][1];
+  expect(sent.arguments[0]).toBe("app-server");
+  expect(sent.requests).toHaveLength(3);
+  expect(JSON.parse(sent.requests[2])).toEqual({
+    id: 3,
+    method: "account/rateLimitResetCredit/consume",
+    params: { idempotencyKey: "key-2" },
+  });
+  expect(sent.isAnswer(JSON.stringify({ id: 3, result: {} }))).toBe(true);
 });
 
 it("logs out and maps the exit state", async () => {

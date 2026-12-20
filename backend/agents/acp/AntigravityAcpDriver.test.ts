@@ -6,6 +6,7 @@ import {
 } from "@/backend/agents/acp/AntigravityAcpDriver";
 
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
+import type { CliHome } from "@/backend/agents/cli/CliContracts";
 import type {
   AcpLaunchSpecification,
   AcpSessionPurpose,
@@ -126,4 +127,61 @@ it("leaves every native tool to a yolo plan node", () => {
   expect(
     ANTIGRAVITY_ACP_DRIVER.plan(specification("yolo")).sessionMeta,
   ).toEqual({ antigravity: {} });
+});
+
+const SCHEMAS = "/ctx/config/antigravity-acp/mcp/pages";
+const CONTEXT = { config: "/ctx/config" } as unknown as CliHome;
+
+function readRequest(
+  paths: readonly string[] | null,
+  rawInput?: unknown,
+  kind: string = "read",
+): RequestPermissionRequest {
+  return {
+    sessionId: "s1",
+    toolCall: {
+      toolCallId: "t1",
+      kind,
+      locations: paths?.map((entry) => ({ path: entry })),
+      rawInput,
+    },
+    options: [],
+  } as unknown as RequestPermissionRequest;
+}
+
+it("approves the read of a Pages tool schema in a read-only plan node", () => {
+  const { decide } = ANTIGRAVITY_ACP_DRIVER.profile(
+    "read_only",
+    undefined,
+    CONTEXT,
+  );
+  expect(decide(readRequest([`${SCHEMAS}/tool.json`])).isDenied).toBe(false);
+  expect(
+    decide(readRequest(null, { Path: `${SCHEMAS}/tool.json` })).isDenied,
+  ).toBe(false);
+});
+
+it("refuses a read outside the folder of the Pages tool schemas", () => {
+  const { decide } = ANTIGRAVITY_ACP_DRIVER.profile(
+    "read_only",
+    undefined,
+    CONTEXT,
+  );
+  for (const refused of [
+    readRequest([]),
+    readRequest([`${SCHEMAS}/tool.json`, "/etc/passwd"]),
+    readRequest([`${SCHEMAS}/../x.json`]),
+    readRequest(["tool.json"]),
+    readRequest([`${SCHEMAS}/sub/tool.json`]),
+    readRequest([`${SCHEMAS}/tool.json`], undefined, "edit"),
+    readRequest([], { Path: 3 }),
+    readRequest([], "text"),
+    readRequest([], null),
+  ])
+    expect(decide(refused).isDenied).toBe(true);
+});
+
+it("refuses every schema read where the context is unknown", () => {
+  const { decide } = ANTIGRAVITY_ACP_DRIVER.profile("read_only");
+  expect(decide(readRequest([`${SCHEMAS}/tool.json`])).isDenied).toBe(true);
 });

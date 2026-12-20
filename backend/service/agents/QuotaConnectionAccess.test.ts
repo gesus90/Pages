@@ -128,4 +128,21 @@ describe("QuotaConnectionAccess", () => {
     expect(await inactive.usableFor("u", CLAUDE)).toEqual([]);
     expect(await unknown.viewFor("u", CLAUDE)).toBeNull();
   });
+
+  it("tells whether a person is an active administrator", async () => {
+    const access = accessWith({
+      connections,
+      scopes,
+      accounts: [
+        { ...account("admin", true), isAdmin: true, mode: "admin" },
+        account("user", true),
+        { ...account("gone", false), isAdmin: true, mode: "admin" },
+      ],
+    });
+
+    expect(await access.isAdministrator("admin")).toBe(true);
+    expect(await access.isAdministrator("user")).toBe(false);
+    expect(await access.isAdministrator("gone")).toBe(false);
+    expect(await access.isAdministrator("unknown")).toBe(false);
+  });
 });

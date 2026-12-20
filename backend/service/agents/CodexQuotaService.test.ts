@@ -10,9 +10,11 @@ import type { CodexQuotaAccount } from "@/definition/CodexQuota";
 import type { QuotaProbeOutcome } from "./ProviderQuotaProbe";
 
 const usableFor = vi.hoisted(() => vi.fn());
+const isAdministrator = vi.hoisted(() => vi.fn());
 vi.mock("./QuotaConnectionAccess", () => ({
   QuotaConnectionAccess: class {
     public usableFor = usableFor;
+    public isAdministrator = isAdministrator;
   },
 }));
 
@@ -58,6 +60,7 @@ function fixture(clock: (() => Date) | null = () => NOW): Fixture {
 
 beforeEach(() => {
   usableFor.mockReset();
+  isAdministrator.mockReset();
 });
 
 describe("CodexQuotaService", () => {
@@ -172,5 +175,93 @@ describe("CodexQuotaService (more)", () => {
     const { service } = fixture();
     const snapshot = await service.listStoredForUser("u");
     expect(accountAt(snapshot, 0).windows).toEqual([]);
+  });
+});
+
+describe("CodexQuotaService reset credits", () => {
+  it("names the stored reset credits and whether an administrator may redeem", async () => {
+    usableFor.mockResolvedValue([conn("a", "Alpha")]);
+    isAdministrator.mockResolvedValue(true);
+    const { service, list } = fixture();
+    list.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          {
+            reportedAt: REPORTED,
+            plan: null,
+            isLimitReached: false,
+            windows: [],
+            resetCredits: { availableCount: 2, expiresAt: FUTURE },
+          },
+        ],
+      ]),
+    );
+    const card = accountAt(await service.listStoredForUser("admin"), 0);
+    expect(card.resetCredits).toEqual({
+      availableCount: 2,
+      expiresAt: FUTURE,
+      canRedeem: true,
+    });
+    expect(isAdministrator).toHaveBeenCalledWith("admin");
+    expect(card.plan).toBeNull();
+    isAdministrator.mockResolvedValue(false);
+    const other = accountAt(await service.listStoredForUser("user"), 0);
+    expect(other.resetCredits?.canRedeem).toBe(false);
+  });
+
+  it("hides expired reset credits and reads no right without a credit", async () => {
+    usableFor.mockResolvedValue([conn("a", "Alpha"), conn("b", "Beta")]);
+    const { service, list } = fixture();
+    list.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          {
+            reportedAt: REPORTED,
+            plan: "pro",
+            isLimitReached: false,
+            windows: [],
+            resetCredits: { availableCount: 0, expiresAt: null },
+          },
+        ],
+        [
+          "b",
+          {
+            reportedAt: REPORTED,
+            plan: "pro",
+            isLimitReached: false,
+            windows: [],
+          },
+        ],
+      ]),
+    );
+    const snapshot = await service.listStoredForUser("admin");
+    expect(accountAt(snapshot, 0).resetCredits).toBeUndefined();
+    expect(accountAt(snapshot, 1).resetCredits).toBeUndefined();
+    expect(isAdministrator).not.toHaveBeenCalled();
+  });
+
+  it("shows no reset credits on a signed-out card", async () => {
+    usableFor.mockResolvedValue([conn("a", "Alpha")]);
+    isAdministrator.mockResolvedValue(true);
+    const { service, list, refresh } = fixture();
+    refresh.mockResolvedValue({ status: "signed_out" });
+    list.mockResolvedValue(
+      new Map([
+        [
+          "a",
+          {
+            reportedAt: REPORTED,
+            plan: "pro",
+            isLimitReached: false,
+            windows: [],
+            resetCredits: { availableCount: 1, expiresAt: null },
+          },
+        ],
+      ]),
+    );
+    const card = accountAt(await service.listForUser("admin"), 0);
+    expect(card.resetCredits).toBeUndefined();
   });
 });

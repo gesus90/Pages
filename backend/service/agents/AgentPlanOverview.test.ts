@@ -143,18 +143,21 @@ function serviceOf(
   service: AgentPlanOverviewService;
   snapshot: ReturnType<typeof vi.fn>;
   control: ReturnType<typeof vi.fn>;
+  readableRun: ReturnType<typeof vi.fn>;
 } {
   const snapshot = vi.fn().mockResolvedValue("snapshot");
   const control = vi.fn();
+  const readableRun = vi.fn();
   return {
     snapshot,
     control,
+    readableRun,
     service: new AgentPlanOverviewService(
       stubOf({
         access: { summaries: vi.fn().mockResolvedValue(summaries) },
         runs: { latestOwn: vi.fn().mockResolvedValue(latest), snapshot },
       }),
-      stubOf({ control }),
+      stubOf({ control, readableRun }),
       () => now,
     ),
   };
@@ -307,5 +310,69 @@ describe("AgentPlanOverviewService readPlan", () => {
       run: { described: true, revision: 4 },
     });
     expect(control).toHaveBeenCalledWith("u", "run-id");
+  });
+});
+
+describe("AgentPlanOverviewService readPlan of a given run", () => {
+  const readable = (run: object, hiddenSources: string[] = []): object => ({
+    run,
+    hiddenSources,
+  });
+
+  it("reports a plan the person may not read", async () => {
+    const { service, readableRun } = serviceOf([]);
+    expect(await service.readPlan("u", "unknown", "r9")).toEqual({
+      kind: "gone",
+    });
+    expect(readableRun).not.toHaveBeenCalled();
+  });
+
+  it("hides a run whose history the person may not read", async () => {
+    vi.mocked(isPlanHistoryReadFailure).mockReturnValue(true);
+    const { service, readableRun } = serviceOf([]);
+    readableRun.mockRejectedValue(new Error("denied"));
+    expect(await service.readPlan("u", "p1", "r9")).toEqual({ kind: "gone" });
+  });
+
+  it("rethrows an unexpected failure of the run read", async () => {
+    vi.mocked(isPlanHistoryReadFailure).mockReturnValue(false);
+    const { service, readableRun } = serviceOf([]);
+    readableRun.mockRejectedValue(new Error("boom"));
+    await expect(service.readPlan("u", "p1", "r9")).rejects.toThrow("boom");
+  });
+
+  it("keeps a run of another plan or with hidden sources closed", async () => {
+    const { service, readableRun } = serviceOf([]);
+    readableRun.mockResolvedValueOnce(
+      readable({ id: "r9", planId: "other", userId: "u" }),
+    );
+    expect(await service.readPlan("u", "p1", "r9")).toEqual({ kind: "gone" });
+    readableRun.mockResolvedValueOnce(
+      readable({ id: "r9", planId: "p1", userId: "u" }, ["source"]),
+    );
+    expect(await service.readPlan("u", "p1", "r9")).toEqual({ kind: "gone" });
+  });
+
+  it("describes an own run with its control and a foreign run without", async () => {
+    const controls: unknown[] = [];
+    vi.mocked(describePlanRun).mockImplementation(async (...[, , control]) => {
+      controls.push(control);
+      await control?.("run-id");
+      return stubOf({ described: true });
+    });
+    const { service, readableRun, control } = serviceOf([]);
+    readableRun.mockResolvedValueOnce(
+      readable({ id: "r9", planId: "p1", userId: "u" }),
+    );
+    expect(await service.readPlan("u", "p1", "r9")).toEqual({
+      kind: "ok",
+      run: { described: true },
+    });
+    expect(control).toHaveBeenCalledWith("u", "run-id");
+    readableRun.mockResolvedValueOnce(
+      readable({ id: "r8", planId: "p1", userId: "someone" }),
+    );
+    await service.readPlan("u", "p1", "r8");
+    expect(controls[1]).toBeNull();
   });
 });

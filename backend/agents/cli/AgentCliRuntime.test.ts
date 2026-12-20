@@ -70,6 +70,7 @@ const adapter = {
   listModels: vi.fn(),
   logout: vi.fn(),
   readUsage: vi.fn(),
+  redeemResetCredit: vi.fn(),
 };
 const store = {
   paths: vi.fn(),
@@ -357,6 +358,39 @@ it("refuses usage queries for the wrong provider or before login", async () => {
       SIGNAL,
     ),
   ).rejects.toMatchObject({ code: "cli_not_logged_in" });
+});
+
+it("redeems a Codex reset credit once in the connection home", async () => {
+  const outcome = { status: "redeemed" };
+  adapter.redeemResetCredit.mockResolvedValue(outcome);
+
+  expect(
+    await runtimeOf().redeemCodexResetCredit(connection(), "key-1", SIGNAL),
+  ).toBe(outcome);
+  expect(adapter.redeemResetCredit).toHaveBeenCalledExactlyOnceWith(
+    HOME,
+    "key-1",
+    SIGNAL,
+  );
+  expect(store.secure).toHaveBeenCalledTimes(1);
+});
+
+it("refuses to redeem for the wrong provider or before login", async () => {
+  await expect(
+    runtimeOf().redeemCodexResetCredit(
+      connection({ provider: "claude_code" }),
+      "key-1",
+      SIGNAL,
+    ),
+  ).rejects.toMatchObject({ code: "provider_invalid" });
+  await expect(
+    runtimeOf().redeemCodexResetCredit(
+      connection({ cliLoggedInAt: null }),
+      "key-1",
+      SIGNAL,
+    ),
+  ).rejects.toMatchObject({ code: "cli_not_logged_in" });
+  expect(adapter.redeemResetCredit).not.toHaveBeenCalled();
 });
 
 it("reads Antigravity usage and secures the home afterwards", async () => {

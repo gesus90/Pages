@@ -54,6 +54,15 @@ describe("CodexQuotaProbe", () => {
     expect(probe.latestFailure("c1")).toBeNull();
   });
 
+  it("queries anew after a reset credit changed the quota", async () => {
+    const { probe, readCodexUsage } = fixture();
+    await probe.refresh(connection);
+    await expect(probe.refreshAnew(connection)).resolves.toEqual({
+      status: "read",
+    });
+    expect(readCodexUsage).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a failed query using the system clock", async () => {
     const { probe, readCodexUsage } = fixture();
     await probe.refresh(connection);
