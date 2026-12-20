@@ -228,6 +228,12 @@ const FORWARDS: ReadonlyArray<
     "countWorkItemsByProject",
     [ACTOR, ["p"]],
   ],
+  [
+    "countWorkItemsByProjectAndStatus",
+    "reader",
+    "countWorkItemsByProjectAndStatus",
+    [ACTOR, ["p"]],
+  ],
   ["findLabelsForWorkItems", "labels", "findLabelsForWorkItems", [["w"]]],
   ["createLabel", "labels", "createLabel", [ACTOR, {}]],
   ["updateLabel", "labels", "updateLabel", [ACTOR, "l", {}]],

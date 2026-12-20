@@ -94,3 +94,38 @@ it("sums done and total counts per project", async () => {
     ]),
   );
 });
+
+it("returns no status counts without querying for no projects", async () => {
+  const { repository, query } = repositoryOf();
+
+  await expect(repository.countByProjectAndStatus([])).resolves.toEqual(
+    new Map(),
+  );
+  expect(query).not.toHaveBeenCalled();
+});
+
+it("groups the status counts by project and binds the scope", async () => {
+  const { repository, query } = repositoryOf([
+    ["p1", "s1", 2],
+    ["p1", "s2", 3n],
+    ["p2", "s1", 1],
+  ]);
+
+  await expect(
+    repository.countByProjectAndStatus(["p1", "p2"], {
+      departmentIds: ["d1"],
+    }),
+  ).resolves.toEqual(
+    new Map([
+      [
+        "p1",
+        new Map([
+          ["s1", 2],
+          ["s2", 3],
+        ]),
+      ],
+      ["p2", new Map([["s1", 1]])],
+    ]),
+  );
+  expect(query).toHaveBeenCalledTimes(1);
+});

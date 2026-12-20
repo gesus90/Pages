@@ -167,6 +167,12 @@ const FORWARDS: readonly (readonly [
   ["findAll", "queries", "findAll", ["a"]],
   ["countWorkItemsOverview", "counts", "countOverview", ["a", "b", "c"]],
   ["countWorkItemsByProject", "counts", "countByProject", ["a", "b"]],
+  [
+    "countWorkItemsByProjectAndStatus",
+    "counts",
+    "countByProjectAndStatus",
+    ["a", "b"],
+  ],
   ["findById", "queries", "findById", ["a", "b"]],
   ["findByKey", "queries", "findByKey", ["a", "b"]],
   ["findParentReference", "queries", "findParentReference", ["a"]],

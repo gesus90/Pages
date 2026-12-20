@@ -160,6 +160,34 @@ it("writes the images of a reading into the working folder", async () => {
   expect(parsed.bildHinweis).toContain("Bilddatei");
 });
 
+it("shows the model at most four images inline", async () => {
+  const { run } = setup({
+    reading: {
+      result: {},
+      images: Array.from({ length: 5 }, (_, index) => ({
+        mimeType: "image/png",
+        data: Buffer.from(`i${index}`),
+        label: `L${index}`,
+      })),
+    },
+  });
+
+  const result = await run(
+    "lesen",
+    "/work",
+    { kennung: "sprachnachricht:x1" },
+    signal,
+  );
+
+  expect(result.error).toBeNull();
+  expect(result.views).toEqual(
+    ["i0", "i1", "i2", "i3"].map((name) => ({
+      mimeType: "image/png",
+      data: Buffer.from(name).toString("base64"),
+    })),
+  );
+});
+
 it("explains a refused access when the agent is no member", async () => {
   const { run } = setup({ error: new ConversationError("not_found") });
 

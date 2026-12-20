@@ -42,6 +42,7 @@ function setup(facts: Facts = {}): {
 } {
   const repository: Record<string, Mock> = {
     countWorkItemsByProject: vi.fn(async () => new Map()),
+    countWorkItemsByProjectAndStatus: vi.fn(async () => new Map()),
     countWorkItemsOverview: vi.fn(async () => ({ total: 1 })),
     findAll: vi.fn(async () => [{ id: "w" }]),
     findAllStatuses: vi.fn(async () => [
@@ -237,6 +238,18 @@ it("finds the subtasks of a parent", async () => {
   await expect(setup().service.findSubtasks(actor, "w")).resolves.toEqual([
     { id: "c" },
   ]);
+});
+
+it("counts the tickets per status for the actor scope", async () => {
+  const { repository, service } = setup();
+
+  await expect(
+    service.countWorkItemsByProjectAndStatus(actor, ["p1"]),
+  ).resolves.toEqual(new Map());
+  expect(repository.countWorkItemsByProjectAndStatus).toHaveBeenCalledWith(
+    ["p1"],
+    expect.anything(),
+  );
 });
 
 it("counts overview and project counters for the actor scope", async () => {
