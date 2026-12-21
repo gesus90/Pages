@@ -4,7 +4,10 @@ import { openCodeAgentModel } from "./OpenCodeAgentModel";
 import { CLI_DEFAULT_RUNTIME_MS } from "./CliPausableDeadline";
 
 import type { AgentPlanSessionInput } from "@/backend/agents/AgentPlanExecution";
-import type { AcpDriver } from "@/backend/agents/acp/AcpDriver";
+import type {
+  AcpDriver,
+  AcpSessionPurpose,
+} from "@/backend/agents/acp/AcpDriver";
 import type { McpServer } from "@agentclientprotocol/sdk";
 import type { AcpLaunch } from "@/backend/agents/acp/AcpLaunch";
 import type { AcpSessionRequest } from "@/backend/agents/acp/AcpSession";
@@ -110,6 +113,7 @@ export function acpWorkerRequest(parts: AcpWorkerParts): CliSessionRequest {
     credentialDirectory: parts.github?.directory,
     environment: workerEnvironment(parts),
     pausesRuntime,
+    isChat: input.chat !== undefined,
     timeoutMs:
       input.options.timeoutMinutes * 60_000 ||
       (pausesRuntime ? CLI_DEFAULT_RUNTIME_MS : 0),
@@ -138,6 +142,14 @@ export function picaNativeRunner(
   return null;
 }
 
+/** Keeps the driver's launch variables and the client's confirmed mode in sync. */
+export function acpSessionPurpose(
+  input: AgentPlanSessionInput,
+): AcpSessionPurpose {
+  if (input.chat?.isManagedPicaCodex) return "pica_codex";
+  return input.chat ? "chat" : (input.purpose ?? "plan");
+}
+
 /** Plans the launch of a session with the driver of its runner. */
 export function planAcpLaunch(
   driver: AcpDriver,
@@ -150,7 +162,7 @@ export function planAcpLaunch(
     runnerFile: file,
     profile,
     mcp: input.mcp ?? null,
-    purpose: input.chat ? "chat" : (input.purpose ?? "plan"),
+    purpose: acpSessionPurpose(input),
     model: {
       model: openCodeAgentModel(input),
       reasoningEffort: input.agent.reasoningEffort,
@@ -183,17 +195,20 @@ export function acpSessionRequest(
 /**
  * How the run record describes the isolation of a session, as it really is.
  * @remarks
- * YOLO is always a native host process. "Lesend" runs inside the read-only
- * namespace where it works, otherwise only the read-only profile of the
- * runner holds it to reading.
+ * YOLO runs natively. Managed Pica Codex isolates individual commands
+ * with its own profile. Other reading sessions use the namespace where
+ * available or the read-only profile of their runner.
  */
 export function isolationLabel(
   isIsolated: boolean,
   mode: AcpPermissionMode,
   driver: AcpDriver,
+  purpose?: AcpSessionPurpose,
 ): string {
   if (mode === "yolo")
     return "none: native host process with the rights of the account";
+  if (purpose === "pica_codex")
+    return "Codex permission profile, workspace only";
   if (isIsolated) return "bubblewrap, host read-only";
   return driver.provider === "codex_cli"
     ? "none, the read-only Codex sandbox only"

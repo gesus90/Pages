@@ -26,15 +26,28 @@ export type PicaMobilePlanEditParseResult =
 const PLAN_EDIT_REQUEST_TYPES: ReadonlySet<string> =
   new Set<PicaMobilePlanEditRequestType>([
     "plan_edit_get",
+    "plan_models_get",
+    "plan_node_save",
     "plan_ticket_search",
     "plan_stack_save",
     "plan_start",
   ]);
 
+/** Whether the request uses the optional model editing extension. */
+export function requestsPlanModels(
+  request: PicaMobilePlanEditRequest,
+): boolean {
+  return (
+    request.type === "plan_models_get" ||
+    request.type === "plan_node_save" ||
+    ("models" in request.payload && request.payload.models === true)
+  );
+}
+
 /**
  * Tells whether a checked message is a request of `plans.edit.v1`.
  * @param message - A message that passed every check of its payload.
- * @returns `true` for the four requests of the plan editing.
+ * @returns `true` for requests of the plan editor and its extensions.
  */
 export function isPicaMobilePlanEditMessage(message: {
   readonly type: string;

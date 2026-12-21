@@ -1089,7 +1089,7 @@
         "antigravity_acp_unsupported": "Antigravity requires the Antigravity CLI 1.5.9 or later with its official ACP entry point (agy acp). No model was called.",
         "antigravity_acp_session_failed": "The Antigravity ACP session failed. Check the adapter, login and quota at the execution host.",
         "antigravity_configuration_unmanaged": "Additional Antigravity configuration could widen session permissions. Use the isolated Pages context.",
-        "antigravity_runner_update_required": "Antigravity requires Runner 1.14.0 or later at the selected execution host. Update this runner explicitly; no local fallback is used.",
+        "antigravity_runner_update_required": "Antigravity requires Runner 1.25.5 or later at the selected execution host. Update this runner explicitly; no local fallback is used.",
         "plan_workspace_waiting": "This run is queued for a concrete writing resource. Its owner and remaining cleanup are shown by the upper controls.",
         "plan_acceptance_unavailable": "Business acceptance could not be verified. Check current ticket access and continue the incomplete step.",
         "plan_acceptance_contract_unavailable": "The retained attempt has no valid pinned business contract. Review its result and continue with the current plan.",
@@ -3817,7 +3817,8 @@
       "fileNameTooLong": "The file name is too long.",
       "fileTypeNotAllowed": "This file type is not allowed or the content does not match the file name. Executable files are blocked.",
       "invalidSetting": "Please check the input.",
-      "stepLimit": "Pica reached the execution limit (up to 256 tool calls per request). Changes already made are retained. Please send further work as a new request.",
+      "sessionLost": "The session ended or the connection to the agent was lost. Changes already made are retained.",
+      "stepLimit": "Pica reached the previous execution limit. Changes already made are retained.",
       "adminRevoked": "Pica stopped because your administrator rights were withdrawn. Changes already made are retained.",
       "roleMissing": "Pica has no unambiguous valid model selection. An administrator chooses it under Settings › Agents.",
       "profileSelectionRequired": "The previous Pica assignment is ambiguous. An administrator must choose exactly one model here.",
@@ -3845,7 +3846,7 @@
       "instructionsUnavailable": "Pica cannot answer right now: the protected instructions of Pica are missing on the server or cannot be read. Your message was not sent. Please contact an administrator.",
       "acpProviderUnsupported": "Pica supports Codex CLI, Claude Code, OpenCode, OpenRouter and Antigravity over ACP. An administrator must assign one of these agents to chat under Settings › Agents.",
       "acpPermissionModeUnsupported": "Pica requires the “Lesend” (read only) mode for Claude Code, OpenCode, OpenRouter and Antigravity. Only the authorized Pages tools are available, with no shell, files or web tools. An administrator must update the chat agent’s mode. Your message was not sent.",
-      "pica_codex_adapter_unavailable": "Pica needs the verified codex-acp 2.2.2 package. Ask an administrator to make it available for Pica's native runner.",
+      "pica_codex_adapter_unavailable": "Pica's codex-acp 2.2.2 package is missing or could not be verified. Ask an administrator to run “pnpm install --frozen-lockfile” in a clean Pages checkout without node_modules and redeploy Pages.",
       "pica_native_artifact_unavailable": "Pica's verified native runner is missing or its files differ from the manifest. Please contact an administrator.",
       "accessModeRequired": "This agent still has the earlier access level “Workspace”. An administrator must choose “Lesend” (read only) or “YOLO”. Your message was not sent.",
       "bridgeUnavailable": "The chat agent could not connect Pica's Pages tools. Nothing was changed. Please try again or contact an admin.",
@@ -3890,6 +3891,8 @@
         "failed": "The answer failed.",
         "interrupted": "The server interrupted the answer."
       },
+      "disconnected": "Disconnected – will resume",
+      "resume": "Resume",
       "partial": "Partial answer up to the end (not saved):",
       "stop": "Stop"
     },
@@ -4025,6 +4028,7 @@
     "live": {
       "label": "Pica is working on your request",
       "elapsed": "Elapsed processing time",
+      "inactive": "No activity for {{count}} minutes",
       "phrase1": "Taking a look …",
       "phrase2": "Finding the details …",
       "phrase3": "One moment …",
@@ -4269,6 +4273,7 @@
       "agent_cost_limit": "{{name}} does not answer: the agent's cost limit is reached.",
       "agent_unavailable": "{{name}} does not answer: no model can run the agent right now.",
       "agent_failed": "{{name}} could not answer; the answer failed.",
+      "agent_interrupted": "A server restart interrupted the reply from {{name}}.",
       "agent_stopped": "The answer of {{name}} was stopped.",
       "round_limit": "Discussion ended, limit reached",
       "session_event": "System line"

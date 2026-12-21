@@ -82,7 +82,7 @@ export function errorCodeOf(error: unknown): string | null {
   return null;
 }
 
-/** Maps cancellation, deadlines and tool exhaustion to the status persisted in the job journal. */
+/** Maps cancellation and runner failures to the status persisted in the job journal. */
 export function picaAcpOutcome(
   error: unknown,
   cancellation: {
@@ -94,10 +94,8 @@ export function picaAcpOutcome(
 ): PicaAcpOutcome {
   const { signal, isStopRequested, stage } = cancellation;
   if (signal.aborted) {
-    if (signal.reason === "stepLimit")
-      return { state: "failed", errorCode: "stepLimit" };
-    if (signal.reason === "timeout")
-      return { state: "failed", errorCode: "timeout" };
+    if (signal.reason === "sessionLost")
+      return { state: "failed", errorCode: "sessionLost", detail: { stage } };
     // The scope watch aborts with this reason when the administrator right was withdrawn.
     if (signal.reason === "adminRevoked")
       return { state: "failed", errorCode: "adminRevoked" };
@@ -164,6 +162,8 @@ export function logPicaRunnerResult(
       connectionId: connection.id,
       provider: connection.provider,
       adapter: adapter ?? null,
+      sessionMode: result.effective.sessionMode ?? null,
+      permissionDenials: result.permissionDenials,
       model: model ?? null,
       modelOption: modelOption ?? null,
       reasoningEffort: reasoningEffort ?? null,

@@ -51,8 +51,7 @@ export function registerPicaPlanTools(
         if (isWrite && failedWrites.has(attempt))
           return { ok: false, result: null, error: "RETRY_REFUSED" };
         const outcome = await dispatch.execute(operation, parameters, context);
-        if (isWrite && !outcome.ok && outcome.error !== "STEP_LIMIT")
-          failedWrites.add(attempt);
+        if (isWrite && !outcome.ok) failedWrites.add(attempt);
         return outcome;
       },
     });

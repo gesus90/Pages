@@ -18,8 +18,6 @@ import type { AgentMemoryRecorder } from "./AgentMemoryRecorder";
 
 /** How often an answer looks at its job. */
 const POLL_MILLISECONDS = 1_500;
-/** How long an answer waits for its job before it counts as failed. */
-const ANSWER_TIMEOUT_MILLISECONDS = 30 * 60_000;
 
 /** How the memory and the resource view name the conversation of an answer. */
 function conversationLabel(request: ConversationAgentRequest): string {
@@ -42,16 +40,7 @@ export interface AgentConversationAnswerDependencies {
   readonly simulation: SimulatedConversationAgent | null;
   /** Keeps `MEMORY.md` current after each answer; absent records nothing. */
   readonly recorder?: Pick<AgentMemoryRecorder, "record">;
-  readonly now?: () => Date;
   readonly wait?: (milliseconds: number) => Promise<void>;
-  /**
-   * Whether the agent waits for the answer to its question in the
-   * conversation; the answer then keeps waiting for its job.
-   */
-  readonly isWaitingForPerson?: (
-    agentId: string,
-    conversationId: string,
-  ) => boolean;
 }
 
 /**
@@ -131,14 +120,7 @@ export class AgentConversationAnswers implements ConversationAgentRunner {
           sessions: this.dependencies.sessions,
           messages: this.dependencies.messages,
           pollMilliseconds: POLL_MILLISECONDS,
-          timeoutMilliseconds: ANSWER_TIMEOUT_MILLISECONDS,
-          now: () => this.dependencies.now?.() ?? new Date(),
           wait: this.dependencies.wait,
-          isWaitingForPerson: () =>
-            this.dependencies.isWaitingForPerson?.(
-              agent.id,
-              request.conversation.id,
-            ) === true,
         },
       );
       this.record(agent, request, { answer, sessionId: started.sessionId });

@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+
 import { PICA_CODEX_ADAPTER_VERSION } from "@/backend/agents/acp/PicaCodexAdapterPatch";
 import { AgentError } from "@/backend/error/AgentErrors";
 import { logCaughtError } from "@/backend/logging/Logger";
@@ -17,6 +19,27 @@ import type { PicaCodexBundle } from "./PicaCodexBundle";
 import type { PicaNativeArtifact } from "./PicaNativeArtifact";
 
 export { acpPicaSupport } from "@/backend/agents/acp/AcpPicaSupport";
+
+/**
+ * Resolves the Pages dependency without executing it or searching the worker's PATH.
+ * The patch checks the package identity and SHA-256 of the bytes it actually uses.
+ */
+export function bundledPicaCodexAdapter(): AgentToolLocation {
+  try {
+    const file = createRequire(import.meta.url).resolve(
+      "@agentclientprotocol/codex-acp/dist/index.js",
+    );
+    return {
+      file,
+      source: "bundled",
+      release: null,
+      version: PICA_CODEX_ADAPTER_VERSION,
+    };
+  } catch (error: unknown) {
+    logCaughtError("CliPicaSessionSetup", error);
+    throw new AgentError("pica_codex_adapter_unavailable");
+  }
+}
 
 /** Prepares the Codex bundle a Pica chat over Codex runs; `null` for every other session. */
 export async function picaCodexBundle(
@@ -45,14 +68,8 @@ export async function picaCodexBundle(
 }
 
 /**
- * Selects the native build that gives a Pica chat its Pages-only tools.
- * @remarks
- * Codex and OpenCode offer no tool surface without MCP that Pages can use
- * through the stock runner. Pica therefore starts only the verified native
- * build, which refuses every built-in tool; without one the chat is refused.
- * An agent employee with full access needs those tools, so its chat runs
- * the stock runner inside the isolation and reaches the Pages tools over
- * Pica's bridge.
+ * Selects the verified Pages-only build for OpenCode, legacy Codex and
+ * read-only employees. Managed Pica Codex bypasses this module altogether.
  */
 export function selectPicaNativeArtifact(options: {
   readonly driver: AcpDriver;

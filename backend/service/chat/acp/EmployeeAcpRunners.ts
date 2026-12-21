@@ -63,7 +63,7 @@ export function employeeAcpRunner(
   access: AgentEmployeeAccess,
   hostMcpServers: readonly McpServer[] = [],
 ): PicaAcpRunner {
-  const base = picaAcpRunner(agent);
+  const base = picaAcpRunner(agent, "employee");
   const mode = employeeRunMode(access);
   const options = acpRunOptions(mode, 0);
   return {

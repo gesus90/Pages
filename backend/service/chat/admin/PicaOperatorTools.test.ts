@@ -99,18 +99,12 @@ it("refuses an unchanged retry of a failed write", async () => {
   expect(run).toHaveBeenCalledTimes(2);
 });
 
-it("does not remember a step limit", async () => {
-  const limit: PicaToolOutcome = {
-    ok: false,
-    result: null,
-    error: "STEP_LIMIT",
-  };
-  const { registered, run } = setup(limit);
-
+it("keeps a failed write blocked across repeated attempts", async () => {
+  const { registered, run } = setup(failure);
   await registered[0].execute({}, context);
   await registered[0].execute({}, context);
-
-  expect(run).toHaveBeenCalledTimes(2);
+  await registered[0].execute({}, context);
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 it("does not remember a failed read", async () => {

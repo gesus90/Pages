@@ -1,16 +1,16 @@
-import { createRuntimeExecutionContext } from "@/backend/agents/runtime/RuntimeExecutionContext";
 import { SerialQueue } from "@/backend/concurrency/SerialQueue";
 import { PicaAcpJobError } from "@/backend/error/PicaAcpJobError";
 import { withDatabaseLogMetrics } from "@/backend/logging/DatabaseLogMetrics";
 import { logCaughtError, withLogContext } from "@/backend/logging/Logger";
 
-import { continuedPicaBrief, picaSteerText } from "./PicaAcpContent";
+import { picaSteerText } from "./PicaAcpContent";
 import {
   type PicaAcpInputSources,
   followUpPromptInput,
-  sessionPromptInput,
+  openPicaJobTurn,
 } from "./PicaAcpJobInputs";
 import { PicaAcpJournal } from "./PicaAcpJournal";
+import { createPicaJobContext } from "./PicaAcpJobSetup";
 import { PicaAcpCredential } from "./PicaAcpCredential";
 import { PicaAcpUsage } from "./PicaAcpUsage";
 import {
@@ -34,12 +34,10 @@ import {
 } from "./PicaAcpTurnResult";
 import { PicaAcpPrompt } from "./PicaAcpPrompt";
 import { createPicaAcpUpdates } from "./PicaAcpJobUpdates";
-import { openPicaSession } from "./PicaAcpPoolOpening";
 
 import type { DatabaseLogMetrics } from "@/backend/logging/DatabaseLogMetrics";
 import type { AcpSteerOutcome } from "@/backend/agents/acp/AcpChat";
 import type {
-  AgentPlanSessionInput,
   PlanSession,
   PlanSessionObserver,
   PlanSessionTurn,
@@ -50,11 +48,10 @@ import type {
   ChatJobFailureStage,
   ChatSteerStatus,
 } from "@/definition/ChatJob";
-import type { PicaMessageContent, PicaTurnBrief } from "./PicaAcpContent";
+import type { PicaMessageContent } from "./PicaAcpContent";
 import type { PicaAcpMessage } from "./PicaAcpSteering";
 import type { PicaAcpOutcome } from "./PicaAcpTurnResult";
 import type { PicaAcpJobDependencies } from "./PicaAcpJobDependencies";
-import type { PicaAcpPooledInput } from "./PicaAcpPoolOpening";
 import type { PicaAcpJobSpecification } from "./PicaAcpJobSpecification";
 import type { PicaAcpUpdates } from "./PicaAcpUpdates";
 
@@ -72,17 +69,15 @@ const TOOL_CANCELLED_NOTE =
  * One Pica answer over ACP that runs on the server with the assigned
  * runner: Codex, Claude Code, OpenCode or Antigravity.
  * @remarks
- * The job pins the agent that was assigned when the message was sent. It
- * holds one ACP lease of the shared scheduler while it runs: the turn of its
- * message, every message steered into that turn and every follow-up turn.
- * Afterwards it closes the process; the next job continues the same agent
- * session. Everything the browser shows is in the journal, so the browser
- * may leave and come back; only an explicit stop ends the job early.
+ * The job pins the agent assigned when the message was sent. Managed Codex
+ * gets a new worker and scheduler lease for each turn. Other runners can
+ * keep the same session for follow-ups. The journal lets the browser leave
+ * and come back without interrupting the job.
  */
 export class PicaAcpJob {
   public readonly id: string;
   public readonly userId: string;
-  private isSessionClosed = false;
+  private isSessionClosed = true;
   private readonly dependencies: PicaAcpJobDependencies;
   private readonly specification: PicaAcpJobSpecification;
   private readonly journal: PicaAcpJournal;
@@ -193,6 +188,11 @@ export class PicaAcpJob {
     });
   }
 
+  /** Last activity of this job, independent of status reads or heartbeat checks. */
+  public get lastActivityAt(): string {
+    return this.journal.lastActivityAt;
+  }
+
   /** Whether the job still takes messages; checked inside the queue of the conversation. */
   public isAccepting(): boolean {
     return this.steering.isAccepting();
@@ -235,13 +235,12 @@ export class PicaAcpJob {
 
   /**
    * Runs the job until its last turn ended, it failed or it was stopped.
-   * @param signal - The stop, the deadline and the server shutdown of the job.
+   * @param signal - The stop and the server shutdown of the job.
    */
   public async run(signal: AbortSignal): Promise<void> {
+    const combined = AbortSignal.any([signal, this.updates.heartbeat.signal]);
     return withLogContext({ jobId: this.id, runId: this.id }, () =>
-      withDatabaseLogMetrics((metrics) =>
-        this.runJob(AbortSignal.any([signal, this.toolTurns.signal]), metrics),
-      ),
+      withDatabaseLogMetrics((metrics) => this.runJob(combined, metrics)),
     );
   }
 
@@ -270,27 +269,18 @@ export class PicaAcpJob {
   }
 
   private async prepare(signal: AbortSignal): Promise<void> {
-    const { actor, sessionId, agent } = this.specification;
-    const base = await createRuntimeExecutionContext(
-      { actor, sessionId, runId: this.id, signal },
-      this.dependencies.sessions,
+    this.context = await createPicaJobContext(
+      this.specification,
+      this.dependencies,
+      signal,
     );
-    this.context = Object.freeze({
-      ...base,
-      authorize: async () => {
-        await base.authorize();
-        await this.dependencies.requireCurrent?.(actor.id, agent);
-        await this.dependencies.access.requireUser(
-          actor.id,
-          agent.connection.id,
-        );
-        signal.throwIfAborted();
-      },
-    });
-    this.context =
-      this.dependencies.adminTools?.bind(this.context) ?? this.context;
     // The browser lease stays with the browser service: its end never aborts this job.
     await this.dependencies.agentBrowsers?.bind(this.context);
+    await this.openBridge();
+    await this.journal.record({ kind: "phase", phase: "starting" });
+  }
+
+  private async openBridge(): Promise<void> {
     const lease = this.dependencies.bridge.open({
       jobId: this.id,
       userId: this.userId,
@@ -301,7 +291,6 @@ export class PicaAcpJob {
       onTool: (event) => this.journal.note({ kind: "tool", ...event }),
     });
     this.credential.open(lease);
-    await this.journal.record({ kind: "phase", phase: "starting" });
   }
 
   private async execute(signal: AbortSignal): Promise<void> {
@@ -330,41 +319,33 @@ export class PicaAcpJob {
     await this.continueTurns(signal);
   }
 
-  /** Opens the agent session for the job's message; the turn of that message runs at once. */
   private async openTurn(
     resumeSessionId: string | null,
     signal: AbortSignal,
+    message = this.specification.message,
   ): Promise<PlanSessionTurn> {
-    const { brief, prepareTurn } = this.specification;
-    let message = this.specification.message;
-    // A continued agent session knows the conversation; a new one gets the
-    // transcript, and a brief that keeps its context gets it on every turn.
-    const turnBrief =
-      resumeSessionId === null ? brief : continuedPicaBrief(brief);
+    const { brief, sessionId } = this.specification;
     this.stage = "start";
-    const session = await openPicaSession({
-      pool: this.specification.pool,
-      prepare: prepareTurn
-        ? async (afterSequence) => {
-            const prepared =
-              resumeSessionId === null
-                ? await prepareTurn(afterSequence)
-                : await prepareTurn(afterSequence, true);
-            message = { ...message, ...prepared };
-            return prepared.throughSequence;
-          }
-        : undefined,
-      plans: this.dependencies.plans,
-      signal,
-      observer: this.observer(),
-      listener: this.updates,
-      credential: this.credential,
-      hasBridgeMcp: this.specification.run.runner.hasBridgeMcp === true,
-      input: (start) =>
-        this.sessionInput(message, turnBrief, resumeSessionId, start),
-      turn: () => followUpPromptInput(message, this.inputSources()),
-    });
+    const history =
+      this.turn === 1
+        ? brief.prompt.history
+        : (await this.dependencies.messages.messages(sessionId)).filter(
+            (entry) => !this.steering.isPending(entry.id),
+          );
+    const session = await openPicaJobTurn(
+      this.inputSources(),
+      this.dependencies,
+      {
+        message,
+        brief: { ...brief, prompt: { ...brief.prompt, history } },
+        resumeSessionId,
+        observer: this.observer(),
+        signal,
+      },
+    );
+    this.isSessionClosed = false;
     this.session = session;
+    this.updates.heartbeat.watch(session);
     await this.journal.record({ kind: "phase", phase: "running" });
     return this.awaitTurn(session.turn);
   }
@@ -409,19 +390,40 @@ export class PicaAcpJob {
     message: PicaAcpMessage,
     signal: AbortSignal,
   ): Promise<string> {
+    const result = this.specification.run.runner.isManagedPicaCodex
+      ? await this.freshCodexTurn(message, signal)
+      : await this.nextTurn(message, signal);
+    signal.throwIfAborted();
+    requireCompleted(result);
+    return this.storeAnswer(result.output);
+  }
+
+  private async freshCodexTurn(
+    message: PicaAcpMessage,
+    signal: AbortSignal,
+  ): Promise<PlanSessionTurn> {
+    await this.closeSession();
+    if (!this.isSessionClosed) throw new PicaAcpJobError("sessionLost");
+    this.credential.close();
+    await this.openBridge();
+    await this.beginTurn("followUp", message);
+    return this.openTurn(null, signal, message);
+  }
+
+  private async nextTurn(
+    message: PicaAcpMessage,
+    signal: AbortSignal,
+  ): Promise<PlanSessionTurn> {
     const session = this.session;
     if (!session?.next) throw new PicaAcpJobError("providerFailed");
     await this.beginTurn("followUp", message);
-    const result = await this.awaitTurn(
+    return this.awaitTurn(
       session.next(
         followUpPromptInput(message, this.inputSources()),
         signal,
         this.observer(),
       ),
     );
-    signal.throwIfAborted();
-    requireCompleted(result);
-    return this.storeAnswer(result.output);
   }
 
   private async beginTurn(
@@ -447,7 +449,10 @@ export class PicaAcpJob {
   ): Promise<PlanSessionTurn> {
     this.isTurnRunning = true;
     try {
-      const result = await pending;
+      const result = await this.updates.heartbeat.waitForTurn(
+        pending,
+        this.requireContext().signal,
+      );
       logPicaRunnerResult(this.specification.agent.connection, result);
       if (result.failure === null && result.errorCode === null)
         this.dependencies.liveAnswer?.confirmModel?.(result.effective);
@@ -457,19 +462,6 @@ export class PicaAcpJob {
       await this.steering.settle();
       if (!this.hasAdapterTurn) this.credential.revoke();
     }
-  }
-
-  /** The input of a new native session; a pooled one gets the listener and credential of the pool. */
-  private sessionInput(
-    message: PicaAcpMessage,
-    brief: PicaTurnBrief,
-    resumeSessionId: string | null,
-    pooled?: PicaAcpPooledInput,
-  ): AgentPlanSessionInput {
-    return sessionPromptInput(
-      { message, brief, resumeSessionId, pooled },
-      this.inputSources(),
-    );
   }
 
   private inputSources(): PicaAcpInputSources {
@@ -533,7 +525,7 @@ export class PicaAcpJob {
         this.credential.revoke();
         return null;
       }
-      return await steer([
+      const pending = steer([
         {
           type: "text",
           text: [picaSteerText(message.text), this.credential.usage()].join(
@@ -542,6 +534,10 @@ export class PicaAcpJob {
         },
         ...content.blocks,
       ]);
+      return await this.updates.heartbeat.waitForResponse(
+        pending,
+        this.requireContext().signal,
+      );
     } catch (error: unknown) {
       this.credential.revoke();
       throw error;
@@ -681,10 +677,9 @@ export class PicaAcpJob {
   private async closeSession(): Promise<void> {
     const session = this.session;
     this.session = null;
-    if (session === null) {
-      this.isSessionClosed = true;
-      return;
-    }
+    this.updates.heartbeat.release();
+    // A second close during finalization must preserve an unconfirmed shutdown.
+    if (session === null) return;
     await attemptPicaCloseoutStep(async () => {
       const closed = await session.close();
       this.isSessionClosed = closed.isConfirmed;

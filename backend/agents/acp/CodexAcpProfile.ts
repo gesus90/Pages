@@ -1,4 +1,9 @@
-import { approvePermission, refusePermission } from "./AcpPermissions";
+import { PAGES_MCP_SERVER } from "./AcpLaunch";
+import {
+  approvePermission,
+  refusePermission,
+  selectPermissionOption,
+} from "./AcpPermissions";
 
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import type { AcpPermissionMode } from "@/definition/AgentConfiguration";
@@ -11,7 +16,8 @@ import type {
 } from "./AcpDriver";
 
 /** The session mode of the Codex ACP adapter that carries a Pages mode. */
-export type CodexAcpSessionMode = "read-only" | "agent-full-access";
+export type CodexAcpSessionMode =
+  "read-only" | "agent-full-access" | "permission-profile:pica";
 
 /**
  * How one Pages mode runs in the Codex ACP adapter.
@@ -159,10 +165,7 @@ const YOLO_PROFILE: CodexAcpProfile = {
   decide: (request) => decideCodexPermission("yolo", request),
 };
 
-/**
- * Pica's conversation: no command, file, image, code or app tool and no web
- * search, only the tools of the Pica bridge, which Pages checks on every call.
- */
+/** The verified Pages-only build for read-only employees and explicit rollback. */
 const CHAT_PROFILE: CodexAcpProfile = {
   mode: "read_only",
   sessionMode: "read-only",
@@ -197,6 +200,76 @@ const CHAT_PROFILE: CodexAcpProfile = {
   isContinuable: true,
   steps: (request) => codexSteps("read-only", request),
   decide: refusePermission,
+};
+
+// A correlated approval can contain only the call ID. The private configuration
+// has no other MCP server, and a standalone request can also name its server.
+function isBridgeApproval(request: RequestPermissionRequest): boolean {
+  if (request._meta?.is_mcp_tool_approval !== true) return false;
+  const input = request.toolCall.rawInput;
+  if (typeof input !== "object" || input === null) return true;
+  return (
+    (!("serverName" in input) || input.serverName === PAGES_MCP_SERVER) &&
+    (!("server" in input) || input.server === PAGES_MCP_SERVER)
+  );
+}
+
+function decidePicaPermission(
+  request: RequestPermissionRequest,
+): AcpPermissionDecision {
+  if (isBridgeApproval(request)) {
+    const outcome = selectPermissionOption(request, ["allow_once"]);
+    if (outcome.outcome === "selected") return { outcome, isDenied: false };
+  }
+  return {
+    outcome: selectPermissionOption(request, ["reject_once"]),
+    isDenied: true,
+  };
+}
+
+const PICA_SANDBOX_PROFILE: CodexAcpProfile = {
+  ...READ_ONLY_PROFILE,
+  sessionMode: "permission-profile:pica",
+  configuration: {
+    ...ACCOUNT_CONFIGURATION,
+    web_search: "live",
+    features: {
+      shell_tool: true,
+      unified_exec: true,
+      apps: false,
+      plugins: false,
+      hooks: false,
+      multi_agent: false,
+      js_repl: false,
+    },
+  },
+  unattended:
+    "Codex permission profile pica with on-request approval for the Pages bridge only",
+  permissions: {
+    permissionMode: "permission-profile:pica",
+    approvalPolicy: "on-request",
+    sandbox: "Codex filesystem allowlist, no shell network",
+    files: "write in this turn's workspace only",
+    shell: "sandboxed",
+    web: "search",
+    pagesTools: "Pica bridge with the person's current rights",
+    mcpServers: "Pages only",
+  },
+  isContinuable: false,
+  keepsSession: false,
+  steps: (request) => codexSteps("permission-profile:pica", request),
+  decide: decidePicaPermission,
+};
+
+const PICA_ADMIN_PROFILE: CodexAcpProfile = {
+  ...YOLO_PROFILE,
+  permissions: {
+    ...YOLO_PROFILE.permissions,
+    pagesTools: "Pica bridge with the person's current rights",
+    mcpServers: "Pica bridge",
+  },
+  isContinuable: false,
+  keepsSession: false,
 };
 
 /**
@@ -241,16 +314,16 @@ const CHAT_FULL_ACCESS_PROFILE: CodexAcpProfile = {
 /**
  * The adapter configuration of one Pages mode.
  * @param mode - "Lesend" or "YOLO", as the agent stores it.
- * @param purpose - A Pica conversation takes the chat profile; the caller
- * decides beforehand which stored mode it accepts for it. Only an agent
- * employee in YOLO reaches the chat purpose in YOLO. The group
- * observer always runs without tools, whatever the mode.
+ * @param purpose - Managed Pica uses its turn's server-selected mode. The
+ * group observer always runs without tools, whatever the mode.
  * @returns Session mode, configuration and the recorded permissions.
  */
 export function codexAcpProfile(
   mode: AcpPermissionMode,
   purpose: AcpSessionPurpose = "plan",
 ): CodexAcpProfile {
+  if (purpose === "pica_codex")
+    return mode === "yolo" ? PICA_ADMIN_PROFILE : PICA_SANDBOX_PROFILE;
   if (purpose === "chat")
     return mode === "yolo" ? CHAT_FULL_ACCESS_PROFILE : CHAT_PROFILE;
   if (purpose === "observer") return OBSERVER_PROFILE;

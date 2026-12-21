@@ -178,7 +178,14 @@ export function toPicaMobileChatView(
     job:
       job === null
         ? null
-        : { id: job.id, state: job.state, errorCode: job.errorCode },
+        : {
+            id: job.id,
+            state: job.state,
+            errorCode: job.errorCode,
+            ...(job.state === "interrupted" && job.messageId
+              ? { canResume: true }
+              : {}),
+          },
     steers: (view.activity?.steers ?? []).map((steer) => ({
       messageId: steer.messageId,
       status: steer.status,
@@ -272,12 +279,14 @@ function toJobEvent(event: ChatJobEvent): PicaMobileChatJobEvent | null {
 /**
  * Builds a `chat_job` answer from a read of the journal.
  * @param update - The job with the journal after the cursor, or `null`.
+ * @param after - The cursor sent by the client for this page.
  * @returns Only the five entry kinds of `chat.v1`; `cursor` counts every
  * entry read, also the ones left out. When the entries exceed 200000
  * characters the page ends before and `hasMore` is `true`.
  */
 export function toPicaMobileChatJob(
   update: ChatJobUpdate | null,
+  after?: number,
 ): PicaMobileChatJobPayload {
   if (update === null) {
     return { jobId: null };
@@ -307,7 +316,11 @@ export function toPicaMobileChatJob(
 
   return {
     jobId: update.job.id,
+    ...(after === undefined ? {} : { after }),
     state: update.job.state,
+    ...(update.job.lastActivityAt === undefined
+      ? {}
+      : { lastActivityAt: update.job.lastActivityAt }),
     errorCode: update.job.errorCode,
     cursor: isCut ? cursor : update.cursor,
     hasMore: isCut || update.hasMore,

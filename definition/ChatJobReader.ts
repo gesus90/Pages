@@ -234,6 +234,9 @@ export function readChatJob(value: unknown): ChatJob {
     state: oneOf(job.state, CHAT_JOB_STATES),
     errorCode: nullableText(job.errorCode),
     createdAt: text(job.createdAt),
+    ...(job.lastActivityAt === undefined
+      ? {}
+      : { lastActivityAt: text(job.lastActivityAt) }),
     endedAt: nullableText(job.endedAt),
     usage: readChatJobUsage(job.usage),
   };

@@ -21,7 +21,6 @@ export type ChatErrorCode =
   | "fileNameTooLong"
   | "fileTypeNotAllowed"
   | "invalidSetting"
-  | "stepLimit"
   | "contextChanged"
   | "compactionFailed"
   | "instructionsUnavailable"

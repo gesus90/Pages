@@ -32,10 +32,8 @@ function describeOperator(entry: PicaOperatorEntry): string {
 
 /**
  * Registers the administrator catalog on the registry every person's tools share.
- *
  * @param registry - The registry of the turn.
  * @param dispatch - Runs one operation with fresh rights.
- *
  * @remarks
  * The tools carry the `administrator` access class, so the registry lists
  * and runs them only for a current administrator. A write that failed is not
@@ -59,8 +57,7 @@ export function registerPicaOperatorTools(
         if (entry.isWrite && failedWrites.has(attempt))
           return { ok: false, result: null, error: "RETRY_REFUSED" };
         const outcome = await dispatch.run(entry, parameters, context);
-        if (entry.isWrite && !outcome.ok && outcome.error !== "STEP_LIMIT")
-          failedWrites.add(attempt);
+        if (entry.isWrite && !outcome.ok) failedWrites.add(attempt);
         return outcome;
       },
     });

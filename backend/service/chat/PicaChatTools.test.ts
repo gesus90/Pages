@@ -33,7 +33,7 @@ interface RegisteredTool {
   ) => Promise<unknown>;
 }
 
-function setup(isBudgetLeft = true): {
+function setup(): {
   call: (id: string, input: unknown) => Promise<unknown>;
   chat: {
     list: Mock<() => Promise<unknown>>;
@@ -59,7 +59,6 @@ function setup(isBudgetLeft = true): {
     chat,
     searchTargets,
     authorize,
-    spend: () => isBudgetLeft,
   } as unknown as PicaChatToolParts);
   const signal = new AbortController().signal;
   const context: RuntimeExecutionContext = {
@@ -134,14 +133,11 @@ it("sends with the defaults of waiting", async () => {
   );
 });
 
-it("stops at the step limit", async () => {
-  const { call, chat } = setup(false);
+it("stops when authorization fails", async () => {
+  const { call, chat, authorize } = setup();
+  authorize.mockRejectedValue(new Error("denied"));
 
-  await expect(call("chats_list", {})).resolves.toEqual({
-    ok: false,
-    result: null,
-    error: "STEP_LIMIT",
-  });
+  await expect(call("chats_list", {})).rejects.toThrow("denied");
   expect(chat.list).not.toHaveBeenCalled();
 });
 

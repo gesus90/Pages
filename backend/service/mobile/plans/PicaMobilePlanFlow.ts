@@ -3,6 +3,7 @@ import { inPlanSequence } from "@/definition/AgentPlanSequence";
 import { PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS } from "@/definition/PicaMobileProtocol";
 
 import { toPicaMobileFlowStatus } from "../PicaMobileRunMapping";
+import { planFlowDetail } from "./PicaMobilePlanFlowDetail";
 import { truncatePlanText } from "./PicaMobilePlanRows";
 
 import type { AgentPlanActiveRun } from "@/backend/service/agents/AgentPlanActiveRuns";
@@ -17,6 +18,11 @@ import type {
   AgentPlanLoopRun,
 } from "@/definition/AgentPlanLoopRun";
 import type {
+  PicaMobilePlanAgentFields,
+  PicaMobilePlanEditNode,
+  PicaMobilePlanEditStage,
+} from "@/definition/PicaMobilePlanEdit";
+import type {
   PicaMobileFlowIteration,
   PicaMobileFlowLoop,
   PicaMobileFlowNode,
@@ -24,6 +30,7 @@ import type {
   PicaMobileFlowStage,
   PicaMobileRunFlow,
 } from "@/definition/PicaMobileProtocol";
+import type { PicaMobilePlanReadOptions } from "./PicaMobilePlansProvider";
 
 const FLOW_KIND: Readonly<
   Record<AgentPlanStructureKind, PicaMobileFlowNodeKind>
@@ -60,9 +67,24 @@ function displayName(
   return node.name ?? result?.name;
 }
 
+function detailFields(
+  entry: AgentPlanActiveRun | undefined,
+  kind: AgentPlanStructureKind | undefined,
+  result: AgentPlanStepResult | undefined,
+): Pick<PicaMobileFlowNode, "detail"> {
+  if (!entry || !result || (kind !== "agent" && kind !== "script")) return {};
+  const detail = planFlowDetail(result, entry.run, {
+    kind,
+    provider: entry.loopProviders?.get(result.id),
+  });
+  return detail ? { detail } : {};
+}
+
 function toIteration(
   iteration: AgentPlanLoopIteration,
   order: readonly string[],
+  kinds: ReadonlyMap<string, AgentPlanStructureKind>,
+  details: AgentPlanActiveRun | undefined,
 ): PicaMobileFlowIteration {
   return {
     id: iteration.id,
@@ -71,6 +93,7 @@ function toIteration(
     nodes: inPlanSequence(iteration.nodes, order).map((node) => ({
       id: node.id,
       status: toPicaMobileFlowStatus(node),
+      ...detailFields(details, kinds.get(node.id), node),
     })),
   };
 }
@@ -96,11 +119,13 @@ function innerNode(
 function toLoop(
   node: AgentPlanStructureNode,
   record: AgentPlanLoopRun | undefined,
+  details: AgentPlanActiveRun | undefined,
 ): PicaMobileFlowLoop {
   const iterations = record?.iterations ?? [];
   const newest = iterations.at(-1);
   const stages = node.iteration ?? [];
-  const order = stages.flat().map((entry) => entry.id);
+  const kinds = new Map(stages.flat().map((entry) => [entry.id, entry.kind]));
+  const order = [...kinds.keys()];
   const count = record?.count ?? null;
 
   return {
@@ -121,7 +146,7 @@ function toLoop(
     iterationCount: iterations.length,
     iterations: iterations
       .slice(-PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS)
-      .map((iteration) => toIteration(iteration, order)),
+      .map((iteration) => toIteration(iteration, order, kinds, details)),
   };
 }
 
@@ -147,6 +172,7 @@ function outerNode(
   node: AgentPlanStructureNode,
   results: ReadonlyMap<string, AgentPlanStepResult>,
   loops: ReadonlyMap<string, AgentPlanLoopRun>,
+  details: AgentPlanActiveRun | undefined,
 ): PicaMobileFlowNode {
   const result = results.get(node.id);
   const name = displayName(node, result);
@@ -157,30 +183,38 @@ function outerNode(
     ...(node.number === null ? {} : { number: node.number }),
     ...(name === undefined ? {} : { name }),
     ...resultFields(result),
+    ...detailFields(details, node.kind, result),
     // Counted exactly like the progress: a step of its own the run did not skip.
     counted: node.isStep && result !== undefined && result.status !== "skipped",
-    ...(node.kind === "loop" ? { loop: toLoop(node, loops.get(node.id)) } : {}),
+    ...(node.kind === "loop"
+      ? { loop: toLoop(node, loops.get(node.id), details) }
+      : {}),
   };
 }
 
 /**
  * Maps a run onto the flow of `plans.flow.v1`.
- *
  * @param entry - The authorized run with the structure of its executed revision.
+ * @param options - Whether to include the recorded attempts of agents and scripts.
  * @returns Every node of the flow from Start to End with its state, loops with
  * the iterations that actually started, progress, failure and revision.
- *
  * @remarks
- * Only identifiers, kinds, numbers, names, states and machine codes enter the
- * mapping; results, outputs, sessions, prompts, parameters and paths never
- * do. Nothing is estimated: a loop lists no iteration that did not start, and
+ * A loop lists no iteration that did not start, and
  * a node the run recorded nothing for has no state. `progress` comes from
  * the same summary as the plan row, so a loop counts once and Start, End,
  * decisions, stacks, loop members and skipped nodes never.
  */
-export function toPlanFlow(entry: AgentPlanActiveRun): PicaMobileRunFlow {
+export function toPlanFlow(
+  entry: AgentPlanActiveRun,
+  options: Pick<PicaMobilePlanReadOptions, "withDetails"> = {},
+): PicaMobileRunFlow {
   const { run } = entry;
-  const summary = summarizePlanRun(run, entry.stages);
+  const details = options.withDetails ? entry : undefined;
+  const summary = summarizePlanRun(
+    run,
+    entry.stages,
+    details ? planFlowDetail : undefined,
+  );
   const results = new Map(run.steps.map((step) => [step.id, step]));
   const loops = new Map((run.loops ?? []).map((loop) => [loop.id, loop]));
   const { failure } = summary;
@@ -203,13 +237,18 @@ export function toPlanFlow(entry: AgentPlanActiveRun): PicaMobileRunFlow {
           },
         }),
     stages: entry.structure.flatMap((nodes) =>
-      toStage(nodes.map((node) => outerNode(node, results, loops))),
+      toStage(nodes.map((node) => outerNode(node, results, loops, details))),
     ),
   };
 }
 
-/** A node of a saved plan: its identity, and for a loop the stages of one iteration. */
-function savedNode(node: AgentPlanStructureNode): PicaMobileFlowNode {
+type AgentFields = (nodeId: string) => PicaMobilePlanAgentFields;
+
+/** A saved agent inside a loop has the same choices as one in an outer stage. */
+function savedNode(
+  node: AgentPlanStructureNode,
+  agentFields: AgentFields | undefined,
+): PicaMobilePlanEditNode {
   const name = displayName(node, undefined);
 
   return {
@@ -218,12 +257,11 @@ function savedNode(node: AgentPlanStructureNode): PicaMobileFlowNode {
     ...(node.number === null ? {} : { number: node.number }),
     ...(name === undefined ? {} : { name }),
     counted: node.isStep,
+    ...(node.kind === "agent" && agentFields ? agentFields(node.id) : {}),
     ...(node.kind === "loop"
       ? {
           loop: {
-            stages: (node.iteration ?? []).flatMap((entries) =>
-              toStage(entries.map((entry) => innerNode(entry, undefined))),
-            ),
+            stages: toSavedPlanFlow(node.iteration ?? [], agentFields),
             iterationCount: 0,
             iterations: [],
           },
@@ -235,15 +273,18 @@ function savedNode(node: AgentPlanStructureNode): PicaMobileFlowNode {
 /**
  * Maps the structure of a saved plan onto the stages of `plans.edit.v1`.
  * @param structure - The structure a run of the plan would show.
+ * @param agentFields - Supplies model choices only for clients asking for them.
  * @returns The stages in the form of `plans.flow.v1`, without any state: no
  * node has a `status`, `pass` or `branch`, and a loop lists the stages of
  * one iteration and no iteration.
  * @remarks
- * `counted` names the nodes the progress of a run would count; only
- * identifiers, kinds, numbers and names enter the mapping.
+ * `counted` names the nodes the progress of a run would count.
  */
 export function toSavedPlanFlow(
   structure: AgentPlanRunStructure,
-): PicaMobileFlowStage[] {
-  return structure.flatMap((nodes) => toStage(nodes.map(savedNode)));
+  agentFields?: AgentFields,
+): PicaMobilePlanEditStage[] {
+  return structure.flatMap((nodes) =>
+    toStage(nodes.map((node) => savedNode(node, agentFields))),
+  );
 }

@@ -30,7 +30,6 @@ function doubleOf<Type>(value: unknown): Type {
 interface ToolInput {
   readonly hasPagesAdministratorAccess: boolean;
   readonly authorize: () => Promise<void>;
-  readonly onLimit: () => void;
 }
 
 function toolInputOf(): ToolInput {
@@ -210,15 +209,12 @@ it("omits absent optional dependencies and the confirmation text", () => {
   expect(Object.keys(input)).not.toContain("toolkit");
 });
 
-it("aborts the job when a turn reaches its budget", () => {
+it("binds tools without a call limit", () => {
   const turns = turnsOf();
   const { bridge } = bridgeOf();
   turns.bind(1, contextOf(), bridge, MESSAGE);
 
-  toolInputOf().onLimit();
-
-  expect(turns.signal.aborted).toBe(true);
-  expect(turns.signal.reason).toBe("stepLimit");
+  expect(toolInputOf()).not.toHaveProperty("onLimit");
 });
 
 it("refuses to activate without a bound turn or with an old turn", () => {

@@ -24,7 +24,6 @@ import {
   registerAgentBrowserTools,
   registerPicaBrowserTools,
 } from "./browser/PicaBrowserTools";
-import { CHAT_MAXIMUM_ACTIONS } from "./ChatExecutionLimits";
 import { ChatAnswerFileError } from "./ChatAnswerFileService";
 import { isChatOperation, isChatWriteOperation } from "./ChatToolCatalog";
 import { PicaArchiveConfirmation } from "./PicaArchiveConfirmation";
@@ -97,8 +96,6 @@ export interface PicaToolsInput {
   /** Present only for an employee whose stored access allows a browser. */
   readonly agentBrowsers?: AgentBrowserService | undefined;
   readonly agentDeletions?: AgentDeletionService | undefined;
-  /** Ends or marks the run when a call would exceed the actual execution budget. */
-  readonly onLimit?: () => void;
   /** Stores the files Pica writes for its answer; without it the file tool is not offered. */
   readonly answerFiles?: Pick<ChatAnswerFileService, "stage"> | undefined;
   /**
@@ -205,43 +202,25 @@ function canonical(value: unknown): unknown {
   );
 }
 
-/** The tool calls of one turn so far; reads, writes and files share the budget. */
-interface ToolBudget {
-  calls: number;
-}
-
-/** The shared limits and retry history of one human turn. */
+/** The result budget, confirmations and retry history of one human turn. */
 export interface PicaToolState {
-  readonly budget: ToolBudget;
   readonly failedWrites: Set<string>;
   readonly results: ChatResultBudget;
   readonly archiveConfirmations: PicaArchiveConfirmation;
 }
 
-/** Creates fresh limits for a new turn. */
+/** Creates the state of a new turn. */
 export function createPicaToolState(): PicaToolState {
   return {
-    budget: { calls: 0 },
     failedWrites: new Set<string>(),
     results: new ChatResultBudget(),
     archiveConfirmations: new PicaArchiveConfirmation(),
   };
 }
 
-/** Counts one call, or marks the limit when the budget is spent. */
-function spend(input: PicaToolsInput, budget: ToolBudget): boolean {
-  if (budget.calls >= CHAT_MAXIMUM_ACTIONS) {
-    input.onLimit?.();
-    return false;
-  }
-  budget.calls += 1;
-  return true;
-}
-
 /** Stores a file Pica wrote for the answer of the run of this call. */
 async function createAnswerFile(
   input: PicaToolsInput,
-  budget: ToolBudget,
   call: {
     readonly parameters: PicaFileParameters;
     readonly context: RuntimeExecutionContext;
@@ -250,7 +229,6 @@ async function createAnswerFile(
   const { parameters, context } = call;
   await input.authorize();
   context.signal.throwIfAborted();
-  if (!spend(input, budget)) return refused("STEP_LIMIT");
   if (!input.answerFiles) return refused("FAILED");
   try {
     const file = await input.answerFiles.stage(
@@ -331,7 +309,6 @@ type PicaExecute = (
 interface AdministratorToolParts {
   readonly input: PicaToolsInput;
   readonly service: PicaAdminService;
-  readonly budget: ToolBudget;
   readonly execute: PicaExecute;
 }
 
@@ -347,12 +324,11 @@ function registerAdministratorTools(
   registry: RuntimeToolRegistry,
   parts: AdministratorToolParts,
 ): void {
-  const { input, service, budget, execute } = parts;
+  const { input, service, execute } = parts;
   if (input.toolkit?.job.policy.pages === "off") return;
   if (!input.toolkit) {
-    registerPicaAdminTools(registry, service, () => spend(input, budget));
-    if (!input.agentBrowsers)
-      registerPicaBrowserTools(registry, service, () => spend(input, budget));
+    registerPicaAdminTools(registry, service);
+    if (!input.agentBrowsers) registerPicaBrowserTools(registry, service);
   }
   registerPicaOperatorTools(registry, {
     native: PICA_NATIVE_OPERATIONS,
@@ -371,7 +347,6 @@ function registerAdministratorTools(
   if (!input.toolkit && service.hasStorage())
     registerPicaStorageTools(registry, {
       service,
-      spend: () => spend(input, budget),
       turn: async (context) => ({
         message: input.message ?? "",
         id: input.planTurnId,
@@ -406,9 +381,8 @@ function registerOperationTools(
 function registerAgentEmployeeTools(
   registry: RuntimeToolRegistry,
   input: PicaToolsInput,
-  budget: ToolBudget,
 ): void {
-  registerPicaEmployeeTools(registry, input, () => spend(input, budget));
+  registerPicaEmployeeTools(registry, input);
   const { attachHostFile } = input;
   if (attachHostFile)
     registerPicaHostFileTools(registry, {
@@ -416,7 +390,6 @@ function registerAgentEmployeeTools(
       admit: async (context) => {
         await input.authorize();
         context.signal.throwIfAborted();
-        return spend(input, budget);
       },
     });
   const agentChat = input.agentChat;
@@ -430,12 +403,9 @@ function registerAgentEmployeeTools(
           null,
         ),
       authorize: input.authorize,
-      spend: () => spend(input, budget),
     });
   if (input.agentDeletions)
-    registerPicaAgentDeletionTools(registry, input.agentDeletions, () =>
-      spend(input, budget),
-    );
+    registerPicaAgentDeletionTools(registry, input.agentDeletions);
 }
 
 /** The human message of the turn, which alone can approve a consequential step. */
@@ -482,14 +452,12 @@ async function guardPicaPagesOperation(
 function registerOwnBrowserTools(
   registry: RuntimeToolRegistry,
   input: PicaToolsInput,
-  budget: ToolBudget,
 ): void {
   const { agentBrowsers, toolkit } = input;
   if (!agentBrowsers) return;
   registerAgentBrowserTools(
     registry,
     agentBrowsers,
-    () => spend(input, budget),
     toolkit
       ? (tool, parameters, context) =>
           guardBrowserCall(toolkit, {
@@ -509,7 +477,6 @@ function registerOwnBrowserTools(
 function registerToolkit(
   registry: RuntimeToolRegistry,
   input: PicaToolsInput,
-  budget: ToolBudget,
   archiveConfirmations: PicaArchiveConfirmation | undefined,
 ): void {
   const { toolkit } = input;
@@ -521,7 +488,6 @@ function registerToolkit(
     admit: async (context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      return spend(input, budget);
     },
   });
   applyAgentToolPolicy(
@@ -554,7 +520,7 @@ function createPicaOperationExecutor(
   state: PicaToolState,
   archiveConfirmations: PicaArchiveConfirmation | undefined,
 ): PicaExecute {
-  const { budget, results } = state;
+  const { results } = state;
   return async (binding, parameters, context) => {
     await input.authorize();
     context.signal.throwIfAborted();
@@ -564,7 +530,6 @@ function createPicaOperationExecutor(
       archiveConfirmations,
     });
     if (held) return held;
-    if (!spend(input, budget)) return refused("STEP_LIMIT");
     const dispatched = await dispatchAction(
       input,
       binding,
@@ -612,7 +577,7 @@ export function createPicaTools(
   state: PicaToolState = createPicaToolState(),
 ): RuntimeToolRegistry {
   const registry = new RuntimeToolRegistry(input.adminTools?.gate());
-  const { budget, failedWrites } = state;
+  const { failedWrites } = state;
   const job = input.toolkit?.job;
   const archiveConfirmations =
     job?.interactions && job.policy.chat !== "off"
@@ -631,11 +596,9 @@ export function createPicaTools(
     const attempt = JSON.stringify([tool, canonical(parameters)]);
     if (failedWrites.has(attempt)) return refused("RETRY_REFUSED");
     const outcome = await execute(WRITE_TOOLS[tool], parameters, context);
-    // A write the step limit or a pending approval held back never reached a
-    // service; once approved in the same turn it may run.
+    // A write held for approval may still run in the same turn.
     if (
       !outcome.ok &&
-      outcome.error !== "STEP_LIMIT" &&
       outcome.error !== "CONFIRMATION_REQUIRED" &&
       outcome.error !== "CONFIRMATION_ALREADY_ASKED"
     )
@@ -655,7 +618,6 @@ export function createPicaTools(
   if (repositoryReads)
     registerPicaRepositoryTools(registry, {
       service: repositoryReads,
-      spend: () => spend(input, budget),
     });
   registerOperationTools(registry, execute);
   if (input.answerFiles)
@@ -665,25 +627,22 @@ export function createPicaTools(
       inputSchema: PICA_FILE_SCHEMA,
       outputSchema: PICA_TOOL_OUTCOME,
       execute: (parameters, context) =>
-        createAnswerFile(input, budget, { parameters, context }),
+        createAnswerFile(input, { parameters, context }),
     });
-  registerAgentEmployeeTools(registry, input, budget);
+  registerAgentEmployeeTools(registry, input);
   if (input.recipes) {
-    registerPicaRecipeTool(
-      registry,
-      { authorize: input.authorize, recipes: input.recipes },
-      () => spend(input, budget),
-    );
+    registerPicaRecipeTool(registry, {
+      authorize: input.authorize,
+      recipes: input.recipes,
+    });
     observePicaToolUse(registry, input.recipes);
   }
-  registerOwnBrowserTools(registry, input, budget);
-  if (input.toolkit)
-    registerToolkit(registry, input, budget, archiveConfirmations);
+  registerOwnBrowserTools(registry, input);
+  if (input.toolkit) registerToolkit(registry, input, archiveConfirmations);
   if (input.adminTools)
     registerAdministratorTools(registry, {
       input,
       service: input.adminTools,
-      budget,
       execute,
     });
   return registry;

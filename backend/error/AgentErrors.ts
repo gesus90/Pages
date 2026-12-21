@@ -60,7 +60,7 @@ export const AGENT_ERROR_MESSAGES = {
   plan_acceptance_interrupted:
     "Pages was interrupted before business acceptance. The retained technical result does not release successors.",
   antigravity_runner_update_required:
-    "Antigravity requires Runner 1.14.0 or later at the selected execution host. Update this runner explicitly; no local fallback was used.",
+    "Antigravity requires Runner 1.25.5 or later at the selected execution host. Update this runner explicitly; no local fallback was used.",
   antigravity_acp_unsupported:
     "Pages requires the Antigravity CLI 1.5.9 or later with its official ACP entry point (agy acp). No model was called.",
   antigravity_acp_session_failed:
@@ -247,7 +247,7 @@ export const AGENT_ERROR_MESSAGES = {
   pica_native_artifact_unavailable:
     "Pica needs the verified native Pages build of this runner, and none is installed or it no longer matches its recorded hashes. Nothing was started.",
   pica_codex_adapter_unavailable:
-    "The native Pica Codex runner needs its verified codex-acp 2.2.2 package. The active and retained releases do not provide the required bundle.",
+    "Pica's codex-acp 2.2.2 package is missing or could not be verified. Run pnpm install --frozen-lockfile in a clean Pages checkout without node_modules and redeploy Pages.",
   plan_claude_acp_adapter_unsupported:
     "The installed Claude ACP adapter is not a version Pages verified or does not offer what this run needs. Install a supported version of claude-agent-acp (0.90.x); the run record names the installed one.",
   plan_model_unavailable:

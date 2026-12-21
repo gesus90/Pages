@@ -1,6 +1,6 @@
 # Pica chat and models
 
-[Documentation index](README.md). Detailed chat behavior, execution budgets,
+[Documentation index](README.md). Detailed chat behavior, cancellation,
 CLI differences and protected instructions. For installation, see
 [Agent runtime](AgentRuntime.md); for administration, see
 [Pica administrator operator](PicaAdminOperator.md).
@@ -8,7 +8,7 @@ The tool table below lists the original core; later catalogs also
 include the [Storage interface](StorageApi.md) and administrator tools.
 
 - [Pica native tools](#pica-native-tools)
-- [Pica execution budgets](#pica-execution-budgets)
+- [Chat execution and cancellation](#chat-execution-and-cancellation)
 - [Pica over Codex ACP](#pica-over-codex-acp)
 - [Pica over Claude Code ACP](#pica-over-claude-code-acp)
 - [Pica over native OpenCode ACP](#pica-over-native-opencode-acp)
@@ -87,45 +87,59 @@ API key answers in Pica.
 A saved Pica selection of a connection of a retired provider is treated the
 same way: it is kept, never answers, and Pica asks for a new selection.
 
-## Pica execution budgets
+<a id="pica-execution-budgets"></a>
 
-ACP and legacy actions permit up to **256 actual Pages tool executions
-per turn**. Validated calls reserve their place before dispatch, including
-failed service calls; rejected schemas, unknown tools and refused repeated
-failed writes do not execute a service. Call 257 is refused as `STEP_LIMIT`.
-ACP stops the job with the translated limit status and retains its journal.
+## Chat execution and cancellation
 
-Injected steering shares the current budget. A separate follow-up gets a fresh
-budget at the native prompt boundary, including adapter-started turns whose
-first calls arrive before Pages dequeues them. A new message in a resumed
-session also starts fresh; the one-time failed-resume fallback keeps the same
-turn budget. Rights, abort signals, client-message idempotency and failed-write
-retry protection remain in force.
+Chat jobs, group replies and scheduled agent turns have no overall deadline
+or tool count limit. Steering and follow-ups keep the same cancellation
+signal. Pages still checks rights on every call and refuses an unchanged
+retry of a failed write in the same turn. The registry admits up to 16
+personal requests, one per person. Provider context, attachment and result
+size limits and resource admission still apply.
 
-Legacy mode separately bounds model iterations to 258, so malformed actions
-cannot create an unbounded loop. Provider retries stay off.
-
-The chat request registry allows **90 minutes per request/job**, with the
-existing capacity of 16 and one request per person. This budgets 20 seconds
-per model/tool cycle plus 280 seconds for startup and completion. Follow-ups
-share the job deadline; steering does not extend it. Explicit shorter Claude
-Code/OpenCode agent timeouts still apply; Codex keeps the chat deadline as
-before. Provider context limits, bounded history, attachment/result size
-limits and resource admission still apply, so 256 calls is a ceiling rather
-than a guarantee for arbitrary workloads.
+Every 15 minutes (`CHAT_HEARTBEAT_MS` in `definition/ChatJob.ts`), Pages checks
+the adapter process, its input and output pipes and the ACP connection.
+The same check applies to Codex, Claude Code, OpenCode, OpenRouter through
+OpenCode and Antigravity. A closed local stream cannot reconnect to a
+running prompt. Loss of the session ends the job with the code `sessionLost`.
+A quiet session keeps running until it finishes or the user stops it.
+Closing the browser or mobile app leaves the job running.
 
 ## Pica over Codex ACP
 
-When the chat agent under _Settings › Agents_ uses a Codex CLI connection, Pica
-answers through `codex-acp` with the same native tools. There is no model choice
-in the chat and no fallback to an API model; the assignment is resolved anew
-for every new answer, so a change applies from the next message on.
+Pica uses the same published Codex CLI and codex-acp pair as plans and
+full-access agent chats. Pica requires Codex 0.177.0 or later and codex-acp
+2.14.0 or later. Each turn reserves both releases together and confirms
+adapter, mode, model and reasoning effort before the prompt. The model
+chooser uses the shared Codex catalog and plan eligibility rules.
 
-The native Pica Codex runner uses the verified `codex-acp` 2.2.2 package.
-Pages can load that package from the retained managed release when another
-adapter version is active. The chat reports a startup error if neither release
-provides the required package and bundle digest.
-
+- **Access.** Pages checks the active human account and persisted admin mode
+  on the server for each turn. A human administrator in admin mode runs
+  `agent-full-access` with the system account's files, shell and network.
+  Pages rechecks this permission before launching the native worker.
+  Everyone else uses `permission-profile:pica`. Codex enforces a minimal
+  filesystem with read access to the two reserved releases and write access
+  only to the new turn directory below `pica-sessions`. Shell networking
+  stays off. Built-in web search is live in both modes.
+- **Login and configuration.** Each turn has its own `CODEX_HOME` in the
+  private job directory. It contains the generated `config.toml` and a link
+  to the selected connection's file-backed login. Neither is in a sandbox
+  grant. Pages removes the job directory after confirmed worker shutdown.
+  The connection check still refuses unmanaged settings before admission.
+- **Pages tools.** The server passes a turn-bound HTTP credential for
+  `POST /api/v1/pica-bridge` through ACP. The workspace holds no token.
+  The sandbox uses `on-request`. Pages selects `allow_once` only for MCP
+  approvals of the sole Pages bridge and rejects every other request,
+  including escalation. If the adapter offers no safe one-time response,
+  Pages cancels the request.
+  The bridge checks the account's rights again for every call.
+- **Rollback.** Set `PAGES_PICA_LEGACY_CODEX=1` in the server environment
+  to select the previous Pages-only runner. This requires the verified
+  0.160.0 native build and the optional pinned codex-acp 2.2.2 package.
+  Read-only Codex employees still need these artifacts. Missing or
+  incompatible managed tools fail the start without an automatic downgrade.
+  Keep the rollback available for the first week of stable operation.
 - **Server-side jobs.** Sending stores the message and starts a job on the
   server. Closing the browser, switching tabs or a lost connection does not end
   it; only _Stop_ does. The panel reads the job's journal after its last cursor,
@@ -138,65 +152,19 @@ provides the required package and bundle digest.
   conversation stores each ID once (migration 052): a repeat returns the job
   or steer of the first sending; an older message without a replayable ACP
   outcome is refused as already sent. A second Enter or click before the panel updated sends nothing.
-- **Steering.** While Pica answers, sending stays possible. The message goes
-  into the running turn through `_session/steering` (status _accepted_); a
-  message that arrives between turns, or that the adapter no longer takes, is
-  answered in a turn of its own (_follow-up_). Statuses: pending, delivered,
-  accepted, follow-up, failed.
-- **Selected data.** The attachments selected for a message (and for a steer)
-  reach Codex as content blocks: text as an embedded resource (cut after
-  30,000 characters), raster images up to 10 MiB. Every other type, a cut text
-  or a too large image is listed under the message; the snapshot of each
-  message is stored once and never changed. Sending waits until every chosen
-  file finished uploading. A steer gets its snapshot once Codex took it; a
-  steer Codex refused shows as failed, without one.
-- **Tools.** Codex reaches Pica's tools only through the MCP endpoint
-  `POST /api/v1/pica-bridge`, with a random per-job token held in memory. Each
-  call is bound to person, conversation and running turn and is authorized
-  again; up to 256 actual tool executions are allowed per agent turn. The shared
-  native tools act on the person's current rights without an additional
-  confirmation line, as described above. The session stays in read-only
-  mode and Pages approves only requests for calls of the tool bridge. The
-  session has no shell, file, image, app or web tool, runs read-only inside
-  bubblewrap (required) and gets no other MCP server. Models whose Codex
-  catalog demands code mode, such as `gpt-6-luna`, call the same tools from
-  Codex's `exec` tool; their names then carry the prefix `mcp__pages__`.
-  The adapter refuses the whole tool catalog, and with it the session start,
-  when a single tool description exceeds 10,000 characters; the descriptions
-  of `create_plan` and `update_plan` stay below that limit including the
-  sentence Pica appends to every plan tool. The refusal is logged as an error
-  of `PicaCodexRequests` with the position of the entry that broke the limit.
-- **Managed connection.** Pica reads only, so a Codex session refuses to start
-  while the connection's Codex folder holds a `config.toml` that Pages did not
-  write, or the working folder holds `.codex/config.toml`: such a file could add
-  MCP servers, hooks or providers. Pages names this reason early, before a
-  message is stored: sending, the Pica settings card and saving the choice under
-  _Settings › Agents_ report `picaCodexConfigurationUnmanaged`. The file of the
-  Codex folder is the exception when it holds nothing but the folder trust
-  Codex records itself: `[projects."<folder>"]` tables with a `trust_level` of
-  `trusted` or `untrusted`. Codex writes them whenever a run, such as a YOLO
-  plan node, works in a folder it has not seen, so every connection that
-  served such a run holds them; they name no MCP server, hook, provider or
-  setting. Any other content, an unreadable or invalid file and a file above
-  256 KiB still refuse the start, and so does every `.codex/config.toml` of the
-  working folder. The check only reads the file; it never changes or removes
-  it, so the existing profile configuration stays as the operator left it. A
-  session that already runs is not ended when such a file appears. The
-  smallest way back to a working Pica is a clean, separate Codex connection
-  (its own sign-in and folder, without a `config.toml`) that the administration
-  assigns to Pica under _Settings › Agents_; connections that other agents use
-  are not touched. Claude Code, OpenCode and Antigravity connections are not
-  affected by this check.
-- **Sessions.** Each conversation keeps one Codex session, continued with
-  `session/resume` while connection, model, effort and profile stay the same
-  and no message arrived on another path. The process holds one lease of the
-  shared ACP scheduler only while a job runs. Working directories are empty
-  folders in `pica-sessions` next to the agent folders.
+- **Follow-ups.** A message sent during a managed Codex answer waits for
+  its own turn. Pages closes the previous worker, renews the bridge and
+  supplies conversation history to a fresh session. Disabling admin mode
+  takes effect on the next turn, including queued messages. Interrupted
+  jobs can still be continued from the Pages journal.
+- **Selected data.** Text attachments reach the model as embedded resources
+  when supported. Raster images use image blocks for compatible models.
+  Pages records a selection snapshot for each message.
 - **Consumption.** Context occupancy follows the adapter's latest valid
   report in the composer doughnut. Token and cost reports remain in the job
   journal; they are not displayed in the live activity row.
 
-The capability matrix of the installed adapter is in
+The adapter notes and historical capability matrix are in
 [backend/agents/acp/CodexAcpCapabilities.md](../backend/agents/acp/CodexAcpCapabilities.md).
 
 ## Pica over Claude Code ACP
@@ -213,8 +181,7 @@ above. This section names what differs.
   to Codex, an API model or another process. The mode must be _Read only_,
   because Pica gets nothing but the bridge tools there; an agent stored with
   YOLO or the earlier write mode is refused with a translated explanation
-  before the message is stored. The agent's timeout limits the adapter process
-  on top of the chat's own deadline. A missing assignment, model, effort,
+  before the message is stored. A missing assignment, model, effort,
   adapter or sign-in fails with its own message.
   Read-only chat sessions pass the saved model ID and effort when creating
   the Claude query and confirm the effort with the ACP selector before sending
@@ -246,7 +213,7 @@ above. This section names what differs.
   events; the doughnut reads "not available" until valid occupancy is reported
   again.
 
-The capability matrix of the installed adapter is in
+The adapter notes and historical capability matrix are in
 [backend/agents/acp/ClaudeAcpCapabilities.md](../backend/agents/acp/ClaudeAcpCapabilities.md).
 
 ## Pica over native OpenCode ACP

@@ -29,7 +29,7 @@ const UNIT_SLICE = "pages-acp.slice";
 /** A failed probe is repeated after this long, like the namespace probe. */
 const RETRY_FAILED_PROBE_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 10_000;
-/** The hard runtime of a worker without a deadline of its own. */
+/** Default hard runtime for non-chat workers without a deadline of their own. */
 const UNBOUNDED_RUNTIME_SECONDS = CLI_DEFAULT_RUNTIME_MS / 1000;
 /** systemd ends a worker this long after the deadline Pages itself enforces. */
 const RUNTIME_GRACE_SECONDS = 120;
@@ -43,7 +43,7 @@ const execFileAsync = promisify(execFile);
  * share the budget of `ACP_SLICE_LIMITS`. `OOMPolicy=kill` ends the whole worker
  * if the kernel kills one of its processes, and `oomScoreAdjust` makes the
  * kernel choose a worker before the platform when the host runs out of memory.
- * Tasks, CPU and runtime stay bounded; see `docs/AgentWorkerMemory.md`.
+ * Tasks and CPU stay bounded. See `docs/AgentWorkerMemory.md`.
  */
 export const ACP_WORKER_LIMITS = {
   memoryMax: "infinity",
@@ -125,6 +125,7 @@ function readResult(text: string): CliWorkerUnitResult {
 }
 
 function workerRuntime(request: CliSessionRequest): number | "infinity" {
+  if (request.isChat) return "infinity";
   // systemd counts wall time even while frozen. The independent plan owner
   // retains its active-time deadline; memory, CPU and task limits stay here.
   if (request.provider === "codex_cli" && request.pausesRuntime)

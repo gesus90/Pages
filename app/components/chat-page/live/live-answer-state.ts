@@ -153,7 +153,7 @@ function applyPart(
       const { messageId, state, endedAt = payload.data.at } = payload.data;
       return {
         ...base,
-        end: { messageId, state, endedAt },
+        end: { messageId, state, endedAt, errorCode: payload.data.errorCode },
       };
     }
     case "answer_steer":
@@ -377,6 +377,9 @@ export function shownLiveAnswers(
   return views.filter((view) => {
     if (view.hasAppearedInHistory) return false;
     if (view.end === null) return true;
+    // A group stores its own notice. A direct chat keeps the failure until the next answer.
+    if (view.chatKind === "agent" && view.end.errorCode === "sessionLost")
+      return view === views.at(-1);
     const { messageId } = view.end;
     return messageId !== null && !storedIds.has(messageId);
   });

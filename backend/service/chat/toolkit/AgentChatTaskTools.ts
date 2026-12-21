@@ -107,7 +107,7 @@ export interface AgentChatTaskToolParts {
   readonly tasks: AgentChatTasks;
   /** The mode of the Pages group of the agent; `read` only lists. */
   readonly mode: AgentToolGroupMode;
-  readonly admit: (context: RuntimeExecutionContext) => Promise<boolean>;
+  readonly admit: (context: RuntimeExecutionContext) => Promise<void>;
   /** Asks for the person's approval of a deletion; `null` lets it run. */
   readonly requireApproval: (call: {
     readonly tool: string;
@@ -156,13 +156,13 @@ function refusalOf(error: unknown): PicaToolOutcome {
   );
 }
 
-/** Runs one call after the step budget admitted it; refusals become answers. */
+/** Rechecks authorization before the call and returns refusals as answers. */
 async function guarded(
   parts: AgentChatTaskToolParts,
   context: RuntimeExecutionContext,
   run: () => Promise<PicaToolOutcome>,
 ): Promise<PicaToolOutcome> {
-  if (!(await parts.admit(context))) return toolkitRefusal("STEP_LIMIT");
+  await parts.admit(context);
   context.signal.throwIfAborted();
   try {
     return await run();

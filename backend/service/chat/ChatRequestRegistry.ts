@@ -20,9 +20,8 @@ interface PendingRequest {
   readonly completed: Promise<unknown>;
 }
 
-/** Deadline of one request and how many requests may run at once. */
+/** How many personal requests may run at once. */
 export interface ChatRequestLimits {
-  readonly timeoutMs: number;
   readonly capacity: number;
 }
 
@@ -33,13 +32,11 @@ export class ChatRequestRegistry {
   private isStopped = false;
   private isCancelling = false;
 
-  public constructor(
-    limits: ChatRequestLimits = { timeoutMs: 120_000, capacity: 8 },
-  ) {
+  public constructor(limits: ChatRequestLimits = { capacity: 8 }) {
     this.limits = limits;
   }
 
-  /** Registers synchronously before asynchronous preflight, with a bounded overall deadline. */
+  /** Registers synchronously before asynchronous preflight so a stop reaches every stage. */
   public async run<Result>(
     userId: string,
     id: string,
@@ -48,10 +45,6 @@ export class ChatRequestRegistry {
   ): Promise<Result> {
     this.requireAdmission(userId, id, admission);
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort("timeout"),
-      this.limits.timeoutMs,
-    );
     const operation = Promise.resolve().then(() => work(controller.signal));
     this.requests.set(id, {
       userId,
@@ -66,13 +59,9 @@ export class ChatRequestRegistry {
     } catch (error: unknown) {
       logCaughtError("ChatRequestRegistry", error);
 
-      if (controller.signal.aborted)
-        throw new AgentExecutionError(
-          controller.signal.reason === "timeout" ? "timeout" : "cancelled",
-        );
+      if (controller.signal.aborted) throw new AgentExecutionError("cancelled");
       throw error;
     } finally {
-      clearTimeout(timer);
       this.requests.delete(id);
     }
   }

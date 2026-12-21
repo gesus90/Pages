@@ -16,7 +16,7 @@ interface RegisteredTool {
   ) => Promise<unknown>;
 }
 
-function setup(isBudgetLeft = true): {
+function setup(): {
   call: (id: string) => Promise<unknown>;
   run: Mock<() => Promise<object>>;
   tools: Map<string, RegisteredTool>;
@@ -28,7 +28,6 @@ function setup(isBudgetLeft = true): {
   const run = vi.fn(async (): Promise<object> => ({ commits: [] }));
   registerPicaRepositoryTools(registry, {
     service: { run },
-    spend: () => isBudgetLeft,
   });
   const context = {
     userId: "u1",
@@ -62,12 +61,11 @@ it("returns the serialized result of the service", async () => {
   expect(run).toHaveBeenCalledWith("u1", "repository_log", { a: 1 });
 });
 
-it("refuses when the budget is spent", async () => {
-  await expect(setup(false).call("repository_log")).resolves.toEqual({
-    ok: false,
-    error: "STEP_LIMIT",
-    result: null,
-  });
+it("allows repeated reads in the same turn", async () => {
+  const { call, run } = setup();
+  await call("repository_log");
+  await call("repository_log");
+  expect(run).toHaveBeenCalledTimes(2);
 });
 
 it("refuses an oversized result", async () => {

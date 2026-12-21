@@ -111,7 +111,7 @@ export class ChatSteerRepository {
     }));
   }
 
-  /** Writes the selection snapshot of a message; there is no way to change it later. */
+  /** Keeps the original selection snapshot when a message is resumed. */
   public async select(
     sessionId: string,
     selection: ChatSelection,
@@ -127,7 +127,8 @@ export class ChatSteerRepository {
           $message_id,
           $session_id,
           $items
-      );
+      )
+      ON CONFLICT (message_id) DO NOTHING;
     `,
       {
         message_id: selection.messageId,

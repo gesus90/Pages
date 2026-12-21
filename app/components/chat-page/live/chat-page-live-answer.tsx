@@ -200,22 +200,19 @@ function LiveTools({
 }
 
 /**
- * Where the text of a live answer stands: while the run goes on a line with
- * three pulsing dots and a sentence that changes every 20 s, never a growing
- * text with a caret; once it ended the whole answer at once.
+ * Shows the current activity or idle time until the answer or failure arrives.
  */
 function LiveText({
-  text,
-  isRunning,
+  view,
   now,
 }: {
-  readonly text: string;
-  readonly isRunning: boolean;
+  readonly view: LiveAnswerView;
   readonly now: number;
 }): React.ReactElement | null {
   const { t } = useTranslation();
   const [shownAt] = useState(() => Date.now());
-  if (isRunning)
+  const { end, lastAt, text } = view;
+  if (end === null)
     return (
       <div className="flex w-full max-w-[62%] min-w-0" data-live-waiting="">
         <ChatLivePhraseLine
@@ -223,8 +220,15 @@ function LiveText({
             t(`chatPage.liveAnswer.${key}`),
           )}
           elapsedSeconds={Math.floor((now - shownAt) / 1000)}
+          inactiveMs={now - Date.parse(lastAt)}
         />
       </div>
+    );
+  if (end.errorCode === "sessionLost")
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t("chat.error.sessionLost")}
+      </p>
     );
   if (text === "") return null;
   return (
@@ -319,7 +323,7 @@ export function ChatPageLiveAnswer({
           now={Date.parse(end)}
           onCancel={isRunning ? onCancelTool : undefined}
         />
-        <LiveText text={view.text} isRunning={isRunning} now={now} />
+        <LiveText view={view} now={now} />
         {isRunning ? <GeneratingImages tools={view.tools} /> : null}
       </div>
     </article>

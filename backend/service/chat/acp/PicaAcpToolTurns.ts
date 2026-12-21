@@ -17,7 +17,7 @@ interface HumanMessage {
   readonly confirmationText?: string | undefined;
 }
 
-/** Owns ACP tool budgets and the human message bound to each turn. */
+/** Owns ACP tool state and the human message bound to each turn. */
 export class PicaAcpToolTurns {
   private readonly dependencies: Pick<
     PicaToolsInput,
@@ -39,7 +39,6 @@ export class PicaAcpToolTurns {
     | "readAttachments"
     | "toolkit"
   >;
-  private readonly controller = new AbortController();
   private turn = 0;
   private state: PicaToolState | null = null;
   private hasPagesAdministratorAccess = false;
@@ -70,11 +69,6 @@ export class PicaAcpToolTurns {
   ) {
     this.dependencies = dependencies;
     this.answerRunId = answerRunId;
-  }
-
-  /** Aborts the job when an additional call would exceed its turn's budget. */
-  public get signal(): AbortSignal {
-    return this.controller.signal;
   }
 
   /**
@@ -113,7 +107,7 @@ export class PicaAcpToolTurns {
     }).describe({ includeAdministrator: this.hasPagesAdministratorAccess });
   }
 
-  /** Binds a new turn with a fresh budget and credential. */
+  /** Binds a new turn with a fresh tool state and credential. */
   public bind(
     turn: number,
     context: RuntimeExecutionContext,
@@ -126,7 +120,7 @@ export class PicaAcpToolTurns {
     return this.rebind(context, bridge, message);
   }
 
-  /** Rotates a credential while retaining the running turn's budget. */
+  /** Rotates a credential while retaining the running turn's state. */
   public rebind(
     context: RuntimeExecutionContext,
     bridge: PicaBridgeLease,
@@ -150,7 +144,7 @@ export class PicaAcpToolTurns {
     );
   }
 
-  /** Selects a retained or fresh budget before activating the reserved credential. */
+  /** Selects a retained or fresh state before activating the reserved credential. */
   public activate(
     context: RuntimeExecutionContext,
     bridge: PicaBridgeLease,
@@ -206,7 +200,6 @@ export class PicaAcpToolTurns {
         adminTools: this.dependencies.adminTools,
         hasPagesAdministratorAccess: this.hasPagesAdministratorAccess,
         agentDeletions: this.dependencies.agentDeletions,
-        onLimit: () => this.controller.abort("stepLimit"),
         ...(this.dependencies.answerFiles
           ? { answerFiles: this.dependencies.answerFiles }
           : {}),

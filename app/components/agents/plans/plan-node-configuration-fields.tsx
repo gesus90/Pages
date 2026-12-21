@@ -17,6 +17,7 @@ import {
   copyPlanConfiguration,
   planConfigurationModelKey,
   planSavedModel,
+  planStepWithModel,
 } from "@/definition/AgentPlanConfiguration";
 import { effectivePlanTarget } from "@/definition/AgentPlanTarget";
 
@@ -31,35 +32,9 @@ import type { AgentPlanExecutionTarget } from "@/definition/AgentPlanExecution";
 import type { AgentPlanSources, AgentPlanStep } from "@/definition/AgentPlan";
 import type { AgentPlanConfiguration } from "@/definition/AgentPlanConfiguration";
 import type { AgentPlanCompletion } from "@/definition/AgentPlanSession";
-import type { PageAgentInput, PageAgentModel } from "@/definition/PageAgent";
+import type { PageAgentInput } from "@/definition/PageAgent";
 
-/**
- * The node with another released model and reasoning level.
- * @remarks
- * Only the node's own configuration copy changes, never its template. A
- * changed provider must support the node's retained run options.
- */
-export function planStepWithModel(
-  step: AgentPlanStep,
-  configuration: AgentPlanConfiguration,
-  model: PageAgentModel,
-  reasoningEffort: string | null,
-): AgentPlanStep {
-  return {
-    ...step,
-    selectionRequired: undefined,
-    configuration: {
-      ...configuration,
-      modelProfileId: model.id,
-      connectionId: model.connectionId,
-      runnerRoute: model.runnerRoute,
-      model: model.model,
-      provider: model.provider,
-      reasoningEffort:
-        model.reasoningEfforts.length > 0 ? reasoningEffort : null,
-    },
-  };
-}
+export { planStepWithModel };
 
 /** Chooses what decides that the node finished; it belongs to the node, not to its configuration copy. */
 function PlanCompletionField(props: {

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/app/lib/cn";
+import { CHAT_HEARTBEAT_MS } from "@/definition/ChatJob";
 
 import { PicaMascot } from "./pica-mascot";
 import { formatChatElapsed, useChatElapsed } from "./use-chat-elapsed";
@@ -22,6 +23,7 @@ export const LIVE_PHRASE_INTERVAL_SECONDS = 20;
 
 interface ChatLiveStatusProps {
   readonly startedAt: number;
+  readonly lastActivityAt?: number;
   readonly isOpen: boolean;
 }
 
@@ -55,10 +57,19 @@ export function livePhraseAt(
 export function ChatLivePhraseLine({
   phrases,
   elapsedSeconds,
+  inactiveMs = 0,
 }: {
+  readonly inactiveMs?: number;
   readonly phrases: readonly string[];
   readonly elapsedSeconds: number;
 }): React.ReactElement {
+  const { t } = useTranslation();
+  if (inactiveMs >= CHAT_HEARTBEAT_MS)
+    return (
+      <p className="text-sm text-muted-foreground tabular-nums" role="status">
+        {t("chat.live.inactive", { count: Math.floor(inactiveMs / 60_000) })}
+      </p>
+    );
   return (
     <p
       aria-live="off"
@@ -86,6 +97,7 @@ export function ChatLivePhraseLine({
 /** One quiet activity row for both API requests and server jobs, without intermediate output. */
 export function ChatLiveStatus({
   startedAt,
+  lastActivityAt = startedAt,
   isOpen,
 }: ChatLiveStatusProps): React.ReactElement {
   const { t } = useTranslation();
@@ -101,6 +113,7 @@ export function ChatLiveStatus({
       <ChatLivePhraseLine
         phrases={PICA_PHRASES.map((phrase) => t(`chat.live.${phrase}`))}
         elapsedSeconds={elapsed}
+        inactiveMs={startedAt + elapsed * 1000 - lastActivityAt}
       />
       <p
         role="timer"

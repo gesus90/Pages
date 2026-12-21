@@ -72,6 +72,11 @@ export class PicaAcpSteering {
     return !this.isClosed;
   }
 
+  /** Excludes unanswered messages from the history supplied to a fresh session. */
+  public isPending(messageId: string): boolean {
+    return this.open.has(messageId);
+  }
+
   /**
    * Takes a stored message; call it inside the queue of the conversation.
    * @param message - The stored message.

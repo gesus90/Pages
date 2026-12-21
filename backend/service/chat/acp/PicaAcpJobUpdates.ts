@@ -32,8 +32,12 @@ export function createPicaAcpUpdates(
   target: PicaAcpJobUpdateTarget,
 ): PicaAcpUpdates {
   const { specification, dependencies, credential } = target;
+  const hasNativeTools =
+    specification.run.runner.isManagedPicaCodex === true ||
+    specification.run.options.access === "yolo";
   return new PicaAcpUpdates(
     {
+      activity: () => target.journal.noteActivity(),
       picaCodex: {
         catalog: () => credential.catalog(target.context().signal),
         capture: () => credential.capture(target.context()),
@@ -41,7 +45,10 @@ export function createPicaAcpUpdates(
       ...(specification.agent.connection.provider === "claude_code"
         ? { picaHelper: () => credential.helperPath() }
         : {}),
-      steering: (canSteer, capabilities) => {
+      steering: (supported, capabilities) => {
+        // Codex can start another turn itself on a late steer. Only Pages may choose its access.
+        const canSteer =
+          supported && !specification.run.runner.isManagedPicaCodex;
         target.prompt.negotiated(capabilities);
         target.onSteering(canSteer);
         target.journal.note({ kind: "capabilities", canSteer });
@@ -59,8 +66,8 @@ export function createPicaAcpUpdates(
       threadStatus: (isActive) => target.thread.observe(isActive),
       content: (turn, block) => target.answerOutput.take(turn, block),
       closed: () => target.thread.close(),
-      // Host tools of an agent employee show in the chat with input and result.
-      ...(specification.run.options.access === "yolo"
+      // Record built-in tools for both Codex access levels and for employees with host tools.
+      ...(hasNativeTools
         ? {
             nativeTool: (event) => {
               target.journal.note({ kind: "tool", ...event });

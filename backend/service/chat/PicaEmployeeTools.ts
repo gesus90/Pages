@@ -134,7 +134,6 @@ function answered(result: unknown): PicaToolOutcome {
 function registerMemoryTool(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const search = input.searchMemory;
   if (!search) return;
@@ -146,7 +145,6 @@ function registerMemoryTool(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return answered(await search(parameters.query));
     },
   });
@@ -156,7 +154,6 @@ function registerMemoryTool(
 function registerConversationContextTool(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const read = input.readConversationContext;
   if (!read) return;
@@ -168,7 +165,6 @@ function registerConversationContextTool(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       try {
         return answered(await read(parameters));
       } catch (error: unknown) {
@@ -184,7 +180,6 @@ function registerConversationContextTool(
 function registerOwnChatTool(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const read = input.readOwnChat;
   if (!read) return;
@@ -196,17 +191,15 @@ function registerOwnChatTool(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return answered(await read(parameters));
     },
   });
 }
 
-/** Registers the three tools of the Lagebuch; each call counts against the budget of the turn. */
+/** Registers the three tools of the Lagebuch. */
 function registerLogbookTools(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const { logbook } = input;
   if (!logbook) return;
@@ -218,7 +211,6 @@ function registerLogbookTools(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return answered(await logbook.remember(parameters));
     },
   });
@@ -230,7 +222,6 @@ function registerLogbookTools(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return answered(await logbook.search(parameters));
     },
   });
@@ -242,7 +233,6 @@ function registerLogbookTools(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return answered(await logbook.read(parameters));
     },
   });
@@ -252,7 +242,6 @@ function registerLogbookTools(
 function registerImageTool(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const generate = input.generateImages;
   if (!generate) return;
@@ -264,7 +253,6 @@ function registerImageTool(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return generate(parameters, context.signal);
     },
   });
@@ -274,7 +262,6 @@ function registerImageTool(
 function registerAttachmentTools(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const readAttachments = input.readAttachments;
   if (!readAttachments) return;
@@ -286,7 +273,6 @@ function registerAttachmentTools(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return readAttachments("suchen", parameters, context.signal);
     },
   });
@@ -298,7 +284,6 @@ function registerAttachmentTools(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return refused("STEP_LIMIT");
       return readAttachments("lesen", parameters, context.signal);
     },
   });
@@ -308,7 +293,6 @@ function registerAttachmentTools(
 function registerMediaTools(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
   const generate = input.generateMedia;
   if (!generate) return;
@@ -341,7 +325,6 @@ function registerMediaTools(
       execute: async (parameters, context) => {
         await input.authorize();
         context.signal.throwIfAborted();
-        if (!spend()) return refused("STEP_LIMIT");
         return generate(tool.kind, parameters, context.signal);
       },
     });
@@ -353,23 +336,19 @@ function registerMediaTools(
  * its groups, the reading of its own chat, the
  * Lagebuch across its chats and the generation of images,
  * videos and sounds with its own model in a
- * conversation. Each is
- * offered only when the job provides it, and each call counts against the
- * budget of the turn.
+ * conversation. Each is offered only when the job provides it.
  * @param registry - The tool registry of the turn.
  * @param input - The authorization of the turn and the readers of the job.
- * @param spend - Takes one call from the budget; `false` once it is used up.
  */
 export function registerPicaEmployeeTools(
   registry: RuntimeToolRegistry,
   input: EmployeeToolsInput,
-  spend: () => boolean,
 ): void {
-  registerMemoryTool(registry, input, spend);
-  registerConversationContextTool(registry, input, spend);
-  registerOwnChatTool(registry, input, spend);
-  registerLogbookTools(registry, input, spend);
-  registerImageTool(registry, input, spend);
-  registerMediaTools(registry, input, spend);
-  registerAttachmentTools(registry, input, spend);
+  registerMemoryTool(registry, input);
+  registerConversationContextTool(registry, input);
+  registerOwnChatTool(registry, input);
+  registerLogbookTools(registry, input);
+  registerImageTool(registry, input);
+  registerMediaTools(registry, input);
+  registerAttachmentTools(registry, input);
 }

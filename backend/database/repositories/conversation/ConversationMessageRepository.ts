@@ -81,6 +81,7 @@ const NOTICES: readonly ConversationNotice[] = [
   "agent_cost_limit",
   "agent_unavailable",
   "agent_failed",
+  "agent_interrupted",
   "agent_stopped",
   "round_limit",
   "session_event",
@@ -259,6 +260,23 @@ async function recordActivity(
   );
 }
 
+/** Commits the message and its event with the surrounding operation, including restart recovery. */
+export async function storeConversationMessage(
+  transaction: DatabaseTransaction,
+  message: NewConversationMessage,
+  event: PagesEventRecord,
+): Promise<StoredMessageOutcome> {
+  const stored = await insertMessage(transaction, message);
+  if (!stored) {
+    const known = await findByClientId(transaction, message);
+    if (!known) throw new Error("The repeated message is missing.");
+    return { message: known, isNew: false };
+  }
+  await recordActivity(transaction, stored);
+  await new PagesEventOutboxRepository(transaction).append(event);
+  return { message: stored, isNew: true };
+}
+
 /**
  * The messages of the conversations.
  *
@@ -285,17 +303,9 @@ export class ConversationMessageRepository {
     message: NewConversationMessage,
     event: PagesEventRecord,
   ): Promise<StoredMessageOutcome> {
-    return this.database.transaction(async (transaction) => {
-      const stored = await insertMessage(transaction, message);
-      if (!stored) {
-        const known = await findByClientId(transaction, message);
-        if (!known) throw new Error("The repeated message is missing.");
-        return { message: known, isNew: false };
-      }
-      await recordActivity(transaction, stored);
-      await new PagesEventOutboxRepository(transaction).append(event);
-      return { message: stored, isNew: true };
-    });
+    return this.database.transaction((transaction) =>
+      storeConversationMessage(transaction, message, event),
+    );
   }
 
   /** Returns a message of a conversation, or `null`. */
@@ -549,7 +559,7 @@ export class ConversationMessageRepository {
           DELETE FROM conversation_messages
           WHERE id = $id
               AND sender_id = $sender_id
-              AND notice = 'agent_failed'
+              AND notice IN ('agent_failed', 'agent_interrupted')
           RETURNING id;
         `,
         { id: message.id, sender_id: message.senderId },

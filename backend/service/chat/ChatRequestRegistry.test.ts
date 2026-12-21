@@ -54,7 +54,7 @@ it("refuses a second request of the same person and the same id", async () => {
 });
 
 it("refuses person requests beyond the capacity", async () => {
-  const registry = new ChatRequestRegistry({ timeoutMs: 1000, capacity: 1 });
+  const registry = new ChatRequestRegistry({ capacity: 1 });
   const first = registry.run("u1", "r1", (signal) => waitForAbort(signal));
 
   expect(() => registry.requireAdmission("u2", "r2")).toThrow("requestBusy");
@@ -64,7 +64,7 @@ it("refuses person requests beyond the capacity", async () => {
 });
 
 it("lets sessions of one account run side by side", async () => {
-  const registry = new ChatRequestRegistry({ timeoutMs: 1000, capacity: 1 });
+  const registry = new ChatRequestRegistry({ capacity: 1 });
   const first = registry.run("a", "s1", async () => 1, "session");
   const second = registry.run("a", "s2", async () => 2, "session");
 
@@ -93,13 +93,14 @@ it("reports a cancelled request even when the work succeeds", async () => {
   await expect(running).rejects.toThrow("cancelled");
 });
 
-it("aborts a request after its deadline", async () => {
+it("allows stopping a long-running request", async () => {
   vi.useFakeTimers();
-  const registry = new ChatRequestRegistry({ timeoutMs: 50, capacity: 1 });
+  const registry = new ChatRequestRegistry({ capacity: 1 });
   const running = registry.run("u1", "r1", (signal) => waitForAbort(signal));
-  const outcome = expect(running).rejects.toThrow("timeout");
+  const outcome = expect(running).rejects.toThrow("cancelled");
 
-  await vi.advanceTimersByTimeAsync(60);
+  await vi.advanceTimersByTimeAsync(100 * 60_000);
+  registry.cancel("u1", "r1");
   await outcome;
 });
 

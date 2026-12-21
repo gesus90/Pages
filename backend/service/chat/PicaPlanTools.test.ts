@@ -96,13 +96,10 @@ it("refuses to repeat a failed write", async () => {
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
-it("lets a write fail for the step limit and repeat", async () => {
-  const limit = { ok: false, result: null, error: "STEP_LIMIT" };
-  const { run, execute } = setup(limit);
-
-  await run(writeName, {});
-  await run(writeName, {});
-
+it("allows a changed request after a failed write", async () => {
+  const { run, execute } = setup({ ok: false, result: null, error: "FAILED" });
+  await run(writeName, { name: "first" });
+  await run(writeName, { name: "second" });
   expect(execute).toHaveBeenCalledTimes(2);
 });
 

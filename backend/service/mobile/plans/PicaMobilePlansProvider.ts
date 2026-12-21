@@ -26,12 +26,16 @@ export type PicaMobilePlansOutcome =
 export interface PicaMobilePlansReadOptions {
   /** Whether every row of a run carries its `state` key (`plans.flow.v1`). */
   readonly withState: boolean;
+  /** Whether the state key also covers the requested attempt details. */
+  readonly withDetails?: boolean;
 }
 
 /** How one plan is read. */
 export interface PicaMobilePlanReadOptions {
   /** Whether the run carries its `flow` (`plans.flow.v1`). */
   readonly withFlow: boolean;
+  /** Includes per-attempt details only in a requested flow. */
+  readonly withDetails?: boolean;
   /**
    * The run to read, whoever started it (`plans.team.v1`); absent, the latest
    * own run of the plan.
@@ -118,6 +122,8 @@ export type PicaMobilePlanEditOutcome =
 
 /** Reads plans, chooses the tickets of their stacks and starts them for Pica Mobile (`plans.edit.v1`). */
 export interface PicaMobilePlanEditor {
+  /** Offers the saved agent fields, model list and explicit node save together. */
+  readonly supportsModels?: boolean;
   /** Answers one request for the account behind the session. */
   answer(
     session: PicaMobileSessionIdentity,
@@ -132,6 +138,8 @@ export interface PicaMobilePlanEditor {
  * `plans_sync` and `plan_get` as unknown.
  */
 export interface PicaMobilePlansProvider {
+  /** Offers step details and their state changes under `plans.flow.details.v1`. */
+  readonly supportsFlowDetails?: boolean;
   /**
    * Controls own runs; without it the connection does not announce
    * `plans.control.v1` and answers `plan_run_control` as unknown.

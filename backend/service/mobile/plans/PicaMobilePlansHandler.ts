@@ -5,10 +5,14 @@ import {
 } from "@/definition/PicaMobileProtocol";
 
 import {
+  encodePicaMobileError,
   encodePicaMobilePlanRunControlled,
   encodePicaMobilePlans,
 } from "../PicaMobileMessages";
-import { encodePicaMobilePlanEdit } from "./PicaMobilePlanEditMessages";
+import {
+  encodePicaMobilePlanEdit,
+  requestsPlanModels,
+} from "./PicaMobilePlanEditMessages";
 import { encodePlanWithinLimit } from "./PicaMobilePlanFrame";
 import { diffPlanRows, selectPlanRows } from "./PicaMobilePlanRows";
 
@@ -28,6 +32,7 @@ import type {
   PicaMobilePlanEditor,
   PicaMobilePlansProvider,
   PicaMobilePlansReader,
+  PicaMobilePlansReadOptions,
 } from "./PicaMobilePlansProvider";
 
 /** What the handler needs from the connection it works for. */
@@ -82,28 +87,24 @@ function toEditRejection(
   refusal: PlanEditRefusal,
 ): PicaMobileRejection {
   const { details } = refusal;
-  const plan =
-    details?.plan !== undefined &&
-    JSON.stringify(details.plan).length < PICA_MOBILE_MAXIMUM_PLANS_FRAME_LENGTH
-      ? { plan: details.plan }
-      : {};
-
-  return {
+  const rejection: PicaMobileRejection = {
     code: refusal.code,
     message: refusal.message,
     requestId,
     ...(refusal.currentRevision === undefined
       ? {}
       : { currentRevision: refusal.currentRevision }),
-    ...(details === undefined
-      ? {}
-      : {
-          planEdit: {
-            ...(details.reason === undefined ? {} : { reason: details.reason }),
-            ...plan,
-          },
-        }),
+    ...(details === undefined ? {} : { planEdit: details }),
   };
+  if (!details) return rejection;
+  const { plan, ...hints } = details;
+  if (
+    plan === undefined ||
+    encodePicaMobileError(rejection).length <=
+      PICA_MOBILE_MAXIMUM_PLANS_FRAME_LENGTH
+  )
+    return rejection;
+  return { ...rejection, planEdit: hints };
 }
 
 /** The rows to leave out so a frame that is `excess` code units too long can fit. */
@@ -146,7 +147,7 @@ export class PicaMobilePlansHandler {
   private readonly reader: PicaMobilePlansReader | null;
   private seq = 0;
   private sent = new Map<string, PicaMobilePlanRow>();
-  private withState = false;
+  private syncOptions: PicaMobilePlansReadOptions = { withState: false };
   private stopWatching: (() => void) | null = null;
   private pushTimer: NodeJS.Timeout | null = null;
   private isPushWaiting = false;
@@ -224,7 +225,10 @@ export class PicaMobilePlansHandler {
       return;
     }
 
-    if (editor === undefined) {
+    if (
+      editor === undefined ||
+      (requestsPlanModels(message) && !editor.supportsModels)
+    ) {
       host.reject({
         code: PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
         message: "The message type is not known.",
@@ -287,14 +291,27 @@ export class PicaMobilePlansHandler {
     }
   }
 
+  private detailOptions(
+    payload: SyncMessage["payload"] | PlanMessage["payload"],
+  ): Pick<PicaMobilePlansReadOptions, "withDetails"> {
+    return payload.flow === true &&
+      payload.details === true &&
+      this.provider?.supportsFlowDetails === true
+      ? { withDetails: true }
+      : {};
+  }
+
   private async answerSync(
     provider: PicaMobilePlansProvider,
     reader: PicaMobilePlansReader,
     session: PicaMobileSessionIdentity,
     message: SyncMessage,
   ): Promise<void> {
-    const withState = message.payload.flow === true;
-    const outcome = await reader.readPlans(session, { withState });
+    const options = {
+      withState: message.payload.flow === true,
+      ...this.detailOptions(message.payload),
+    };
+    const outcome = await reader.readPlans(session, options);
 
     if (!this.host.isOpen()) {
       return;
@@ -309,7 +326,7 @@ export class PicaMobilePlansHandler {
     const isFull =
       message.payload.since === null || message.payload.since !== this.seq;
 
-    this.withState = withState;
+    this.syncOptions = options;
 
     const composed = this.compose(outcome.rows, {
       requestId: message.requestId,
@@ -351,6 +368,7 @@ export class PicaMobilePlansHandler {
 
     const outcome = await reader.readPlan(session, planId, {
       withFlow: flow === true,
+      ...this.detailOptions(message.payload),
       ...(runId === undefined ? {} : { runId }),
     });
 
@@ -523,9 +541,7 @@ export class PicaMobilePlansHandler {
     let outcome: Awaited<ReturnType<PicaMobilePlansReader["readPlans"]>>;
 
     try {
-      outcome = await this.reader.readPlans(session, {
-        withState: this.withState,
-      });
+      outcome = await this.reader.readPlans(session, this.syncOptions);
     } catch (error: unknown) {
       // The next plans_sync of the app catches up; nothing is sent now.
       logEvent({

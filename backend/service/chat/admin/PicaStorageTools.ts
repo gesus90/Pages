@@ -20,8 +20,6 @@ export interface PicaStorageToolParts {
   readonly service: Pick<PicaAdminService, "runStorage">;
   /** The raw human message and server-owned legacy confirmation context. */
   readonly turn: (context: RuntimeExecutionContext) => Promise<PicaPlanTurn>;
-  /** Spends one call of the turn budget; `false` when it is used up. */
-  readonly spend: () => boolean;
 }
 
 const STORAGE_NOTE =
@@ -44,7 +42,7 @@ function explained(outcome: PicaToolOutcome): PicaToolOutcome {
 /**
  * Registers the native Storage tools.
  * @param registry - The registry of the turn.
- * @param parts - The privileged dispatch, the human turn and the budget.
+ * @param parts - The privileged dispatch and the human turn.
  * @remarks
  * All tools use the acting account and check folder grants in the service. A change that failed is not sent
  * again unchanged in the same turn; a requested confirmation is no failure,
@@ -68,8 +66,6 @@ export function registerPicaStorageTools(
         const attempt = JSON.stringify([tool, parameters]);
         if (isWrite && failedWrites.has(attempt))
           return { ok: false, result: null, error: "RETRY_REFUSED" };
-        if (!parts.spend())
-          return { ok: false, result: null, error: "STEP_LIMIT" };
         const outcome = explained(
           await parts.service.runStorage({
             tool,

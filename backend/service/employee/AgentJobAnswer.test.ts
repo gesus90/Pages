@@ -80,27 +80,28 @@ it("defaults a missing failure detail to null", async () => {
   expect(error).toMatchObject({ state: "stopped", detail: null });
 });
 
-it("times out while the job keeps running", async () => {
+it("honors an explicit background task deadline", async () => {
   const error = await awaitAgentJobAnswer(
     job,
-    waiting([], [], { isWaitingForPerson: () => false }),
+    waiting(
+      Array.from({ length: 4 }, () => ({ state: "running" })),
+      [],
+    ),
   ).catch((caught: unknown) => caught);
 
   expect(error).toMatchObject({ state: "failed", failureCode: "timeout" });
 });
 
-it("does not count the time a person is asked", async () => {
-  let asked = 0;
-  const states = [{ state: "running" }, { state: "running" }];
+it("keeps waiting for a chat job without a deadline", async () => {
+  const states = Array.from({ length: 4 }, () => ({ state: "running" }));
   const result = await awaitAgentJobAnswer(
     job,
     waiting([...states, { state: "completed" }], [], {
-      isWaitingForPerson: () => ++asked <= 2,
+      timeoutMilliseconds: undefined,
     }),
   );
 
   expect(result).toBe("");
-  expect(asked).toBe(2);
 });
 
 it("waits with the real timer by default", async () => {

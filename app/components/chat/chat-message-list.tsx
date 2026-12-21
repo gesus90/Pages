@@ -112,6 +112,31 @@ function listContent(chat: ChatController): {
   };
 }
 
+/** Loading, command and error notices below the last row of the list. */
+function ChatListNotices({
+  chat,
+}: {
+  readonly chat: ChatController;
+}): React.ReactElement {
+  const { t } = useTranslation();
+  const { notice } = chat.commands;
+  return (
+    <>
+      {chat.isLoading ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t("chat.loading")}
+        </p>
+      ) : null}
+      {notice && notice !== "compacting" ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t(`chat.notice.${notice}`)}
+        </p>
+      ) : null}
+      {chat.error ? <ChatErrorNotice code={chat.error} /> : null}
+    </>
+  );
+}
+
 /** The conversation of the open session, newest at the bottom. */
 export function ChatMessageList({
   chat,
@@ -150,6 +175,8 @@ export function ChatMessageList({
           live={live}
           isOpen={isOpen}
           showLiveStatus={showLiveStatus}
+          isResumeDisabled={chat.jobs.isResuming || sending !== null}
+          onResume={chat.jobs.resume}
         />
       ) : null}
       {quotaHold ? <ChatQuotaDemoAnswer hold={quotaHold} /> : null}
@@ -165,17 +192,7 @@ export function ChatMessageList({
       {sending && !chat.jobs.isRunning && showLiveStatus ? (
         <ChatLiveStatus startedAt={sending.startedAt} isOpen={isOpen} />
       ) : null}
-      {chat.isLoading ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t("chat.loading")}
-        </p>
-      ) : null}
-      {chat.commands.notice && chat.commands.notice !== "compacting" ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {t(`chat.notice.${chat.commands.notice}`)}
-        </p>
-      ) : null}
-      {chat.error ? <ChatErrorNotice code={chat.error} /> : null}
+      <ChatListNotices chat={chat} />
       <div ref={end} />
     </ScrollViewport>
   );

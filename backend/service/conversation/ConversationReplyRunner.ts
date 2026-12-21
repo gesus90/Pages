@@ -435,6 +435,7 @@ export class ConversationReplyRunner {
         // A cancellation or a passing start failure starts the answer once more, unseen.
         if (
           error instanceof AgentJobAnswerError &&
+          error.state !== "interrupted" &&
           (error.isCancelled || error.isTransient) &&
           !context.signal.aborted &&
           !hasRetried

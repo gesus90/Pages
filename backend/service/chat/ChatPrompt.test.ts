@@ -29,7 +29,6 @@ function instructionInput(
     personName: "Ada",
     confirmationWord: "DELETE",
     canSearchWeb: false,
-    maximumActions: 7,
     ...overrides,
   };
 }
@@ -45,7 +44,6 @@ function promptInput(
     message: "Hallo",
     attachments: [],
     steps: [],
-    isLastStep: false,
     ...overrides,
   };
 }
@@ -60,7 +58,7 @@ it("builds the text-protocol instruction with a supplement and web search", () =
   ).toBe(true);
   expect(text).toContain("Be brief");
   expect(text).toContain("Du sprichst mit Ada");
-  expect(text).toContain("höchstens 7 Aktionen");
+  expect(text).not.toMatch(/höchstens \d+ Aktionen/u);
   expect(text).toContain("„DELETE“");
   expect(text).toContain("Suchfunktion deines Modells");
   expect(text.endsWith("CATALOG")).toBe(true);
@@ -174,7 +172,5 @@ it("ends the prompt according to the step kind", () => {
   expect(createChatPrompt(promptInput({ nativeTools: true }))).toMatch(
     /nativen Tools\.$/u,
   );
-  expect(createChatPrompt(promptInput({ isLastStep: true }))).toMatch(
-    /was nicht\.$/u,
-  );
+  expect(createChatPrompt(promptInput())).toMatch(/genau eine Aktion an\.$/u);
 });

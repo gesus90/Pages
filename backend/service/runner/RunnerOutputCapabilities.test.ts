@@ -118,11 +118,12 @@ describe("requireRunnerOutputExecutor", () => {
 
 describe("supportsRunnerAntigravity", () => {
   it.each([
-    ["1.14.0", true],
-    ["1.20.3", true],
+    ["1.25.5", true],
+    ["1.26.0", true],
     ["2.0.0", true],
-    ["1.13.9", false],
-    ["1.14", false],
+    ["1.25.4", false],
+    ["1.14.0", false],
+    ["1.25", false],
     ["", false],
     [undefined, false],
   ])("evaluates %s", (version, expected) => {

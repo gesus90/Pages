@@ -182,11 +182,13 @@ function AnswerNotice({
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           {t(`chatPage.notice.${message.notice}`, { name: author.name })}
         </p>
-        {message.notice === "agent_failed" &&
+        {(message.notice === "agent_failed" ||
+          message.notice === "agent_interrupted") &&
         message.createdAt !== undefined ? (
           <ChatPageAnswerFailure
             messageId={message.id}
             reason={message.content}
+            isInterrupted={message.notice === "agent_interrupted"}
           />
         ) : null}
       </Bubble>

@@ -41,10 +41,10 @@ Every worker unit sets `OOMScoreAdjust=500`. If the whole host runs out of memor
 the kernel kills agents first. `pages.service` is outside this mechanism; a low
 `OOMScoreAdjust` for it is set in its own system unit.
 
-## Unchanged
+## Worker limits
 
 The unit itself, the bubblewrap isolation, `TasksMax=512`, `CPUQuota=200%`,
-`OOMPolicy=kill`, `RuntimeMaxSec` (node deadline + 120 s, else 24 h), the stop
+`OOMPolicy=kill`, `RuntimeMaxSec` (normally node deadline + 120 s, else 24 h), the stop
 and cleanup ownership, and the concurrency scheduler. The log label of a started
 worker is derived from the same constants and reads
 `memory infinity, swap infinity, tasks 512, CPU 200%, OOM score 500`: the values of
@@ -56,7 +56,10 @@ when none was configured, as active execution time. `RuntimeMaxSec=infinity`
 prevents systemd from killing a frozen worker during a long pause. The owner's
 deadline retains its remaining budget across pause/resume and a restart of
 Pages HTTP. The cgroup's resource limits and containment remain in force.
-Claude workers and Codex chats retain their existing wall-clock backstop.
+
+Chat workers for Pica, group answers and scheduled agent turns also use
+`RuntimeMaxSec=infinity`. Pages monitors the process and ACP connection
+[throughout the job](Pica.md#chat-execution-and-cancellation).
 
 The capability probe (`probeWorkerUnits`) still starts a throw-away unit with
 `MemoryMax=32M`; it runs `/usr/bin/true`, never a worker.

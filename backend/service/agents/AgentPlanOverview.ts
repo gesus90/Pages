@@ -13,6 +13,7 @@ import type {
   AgentPlanActiveRun,
   AgentPlanActiveStep,
 } from "./AgentPlanActiveRuns";
+import type { PlanStepProjection } from "./AgentPlanRunFingerprint";
 import type { AgentPlanService, PlanDependencies } from "./AgentPlanService";
 import type { ReadableRun } from "./diagnosis/AgentPlanRunTeamReader";
 
@@ -91,8 +92,15 @@ export interface AgentPlanCheckedRun {
  * itself are never cached.
  */
 export class AgentPlanOverviewCache {
+  /** All state keys in this cache use the same set of visible fields. */
+  public readonly detail?: PlanStepProjection;
   private readonly runs = new Map<string, AgentPlanCheckedRun>();
   private userId: string | null = null;
+
+  /** Binds the cached summaries to the fields requested by the reader. */
+  public constructor(detail?: PlanStepProjection) {
+    this.detail = detail;
+  }
 
   /**
    * Binds the cache to a person; a cache of somebody else starts empty.
@@ -139,6 +147,7 @@ export class AgentPlanOverviewCache {
  * Summarizes a run for the overview.
  * @param run - The authorized view of the run.
  * @param stages - The steps of the revision it executes.
+ * @param detail - Optional additional fields tracked by the state key.
  * @returns Running, succeeded and all steps, failure, time and state key.
  * @remarks
  * Only the steps of the stages count: Start, End, decisions, stacks and
@@ -148,6 +157,7 @@ export class AgentPlanOverviewCache {
 export function summarizePlanRun(
   run: AgentPlanRun,
   stages: readonly (readonly AgentPlanActiveStep[])[],
+  detail?: PlanStepProjection,
 ): AgentPlanOverviewRun {
   const results = new Map(run.steps.map((step) => [step.id, step]));
   // Steps on a branch a decision did not take never ran and do not count.
@@ -183,7 +193,7 @@ export function summarizePlanRun(
     startedAt: run.startedAt,
     at: run.endedAt ?? run.startedAt,
     resumeKind: planResumeKind(run),
-    state: planRunStateKey(run),
+    state: planRunStateKey(run, detail),
   };
 }
 
@@ -243,7 +253,10 @@ export class AgentPlanOverviewService {
     cache.bind(userId);
 
     for (const entry of dueChecks(members, latestByPlan, cache, current)) {
-      cache.set(entry.planId, await this.check(userId, entry, current));
+      cache.set(
+        entry.planId,
+        await this.check(userId, entry, current, cache.detail),
+      );
     }
 
     cache.retain(new Set(members.map((summary) => summary.id)));
@@ -357,6 +370,7 @@ export class AgentPlanOverviewService {
     userId: string,
     entry: AgentPlanLatestRunEntry,
     checkedAt: number,
+    detail?: PlanStepProjection,
   ): Promise<AgentPlanCheckedRun> {
     const checked = { runId: entry.id, revision: entry.revision, checkedAt };
     const run = await this.readOwnRun(userId, entry.id);
@@ -369,7 +383,10 @@ export class AgentPlanOverviewService {
       await this.dependencies.runs.snapshot(entry.id),
     );
 
-    return { ...checked, run: summarizePlanRun(run, activeStages(plan)) };
+    return {
+      ...checked,
+      run: summarizePlanRun(run, activeStages(plan), detail),
+    };
   }
 }
 

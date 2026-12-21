@@ -1,0 +1,72 @@
+name: frontend-tests
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pages-frontend-tests:
+    name: Pages frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install
+        id: install
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend tests and coverage
+        if: ${{ steps.install.outcome == 'success' }}
+        run: pnpm run test:frontend
+
+      - name: Record revision and coverage summary
+        if: ${{ always() }}
+        run: |
+          revision="$(git rev-parse HEAD)"
+          mkdir -p coverage/frontend
+          printf '%s\n' "$revision" > coverage/frontend/checked-out-commit.txt
+          {
+            echo "## Frontend tests and coverage"
+            echo ""
+            echo "Checked-out revision: \`$revision\`"
+            echo ""
+            if [ -f coverage/frontend/file-tests.tsv ]; then
+              echo "### Test counts by file"
+              echo ""
+              echo '```'
+              cat coverage/frontend/file-tests.tsv
+              echo '```'
+              echo ""
+            fi
+            if [ -f coverage/frontend/adopted-frontend.tsv ]; then
+              echo "### Required coverage by file"
+              echo ""
+              echo '```'
+              cat coverage/frontend/adopted-frontend.tsv
+              echo '```'
+            else
+              echo "The required coverage table is unavailable. Check the install and test steps."
+            fi
+            echo ""
+            echo "The artifact retains the full inventory and list of untested sources when available."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload frontend coverage reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage-${{ github.sha }}
+          path: coverage/frontend
+          if-no-files-found: warn

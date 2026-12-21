@@ -24,8 +24,6 @@ import type { AutomationTarget } from "./AgentAutomationTarget";
 
 /** How often a turn looks at its job. */
 const POLL_MILLISECONDS = 1_500;
-/** How long an automation turn may take before it counts as failed. */
-const TURN_TIMEOUT_MILLISECONDS = 60 * 60_000;
 
 /** What the turns of automations run on. */
 export interface AgentAutomationTurnDependencies {
@@ -37,7 +35,6 @@ export interface AgentAutomationTurnDependencies {
   readonly chatPoster?: Pick<AgentChatService, "postResult">;
   /** The simulated agent; set only while the simulation is on, never in production. */
   readonly simulation: SimulatedConversationAgent | null;
-  readonly now?: () => Date;
 }
 
 /** One run as the turn starts it. */
@@ -156,8 +153,6 @@ export class AgentAutomationTurns implements AutomationAgentRunner {
       sessions: this.dependencies.sessions,
       messages: this.dependencies.messages,
       pollMilliseconds: POLL_MILLISECONDS,
-      timeoutMilliseconds: TURN_TIMEOUT_MILLISECONDS,
-      now: () => this.dependencies.now?.() ?? new Date(),
     });
     const { target, request } = context;
     const text = Array.from(redactCredentials(answer.trim()))

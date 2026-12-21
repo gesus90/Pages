@@ -7,6 +7,9 @@ import type { ChatJobEvent, ChatJobTextEvent } from "@/definition/ChatJob";
 
 /** Answer text reaches the journal at most this often, so a stream does not write per token. */
 const TEXT_FLUSH_MS = 400;
+// Even if every character needs a six-character JSON escape, one entry
+// fits in the mobile journal page with room for its envelope.
+const TEXT_ENTRY_CHARACTERS = 32_000;
 
 /**
  * The append-only journal of one Pica job.
@@ -22,6 +25,7 @@ export class PicaAcpJournal {
   private readonly observer: ((event: ChatJobEvent) => void) | undefined;
   private readonly writes = new SerialQueue();
   private sequence = 0;
+  private lastActivity = Date.now();
   private pendingText: {
     turn: number;
     isReset: boolean;
@@ -45,6 +49,16 @@ export class PicaAcpJournal {
     this.repository = repository;
     this.jobId = jobId;
     this.observer = observer;
+  }
+
+  /** Most recent job event, including updates whose content stays private. */
+  public get lastActivityAt(): string {
+    return new Date(this.lastActivity).toISOString();
+  }
+
+  /** Updates that do not produce a journal entry still count as activity. */
+  public noteActivity(): void {
+    this.lastActivity = Date.now();
   }
 
   /** Stores an entry after complete words; turn, answer and end markers finalize retained text. */
@@ -95,19 +109,30 @@ export class PicaAcpJournal {
     this.pendingText = remainder
       ? { ...pending, isReset: false, delta: remainder }
       : null;
-    const event: ChatJobTextEvent = {
-      kind: "text",
-      ...pending,
-      delta: redactCredentials(pending.delta.slice(0, length)),
-    };
+    const text = redactCredentials(pending.delta.slice(0, length));
+    let start = 0;
+    do {
+      let end = Math.min(start + TEXT_ENTRY_CHARACTERS, text.length);
+      if (end < text.length && /[\uD800-\uDBFF]/u.test(text.charAt(end - 1)))
+        end -= 1;
+      this.writeText({
+        kind: "text",
+        turn: pending.turn,
+        isReset: start === 0 && pending.isReset,
+        delta: text.slice(start, end),
+      });
+      start = end;
+    } while (start < text.length);
+  }
+
+  private writeText(event: ChatJobTextEvent): void {
     void this.enqueue(event).catch((caughtError: unknown) => {
       logCaughtError("PicaAcpJournal", caughtError);
-
-      // The reason was logged by enqueue; the next entry keeps the numbering.
     });
   }
 
   private enqueue(event: ChatJobEvent): Promise<void> {
+    this.noteActivity();
     this.observe(event);
     return this.writes.run(async () => {
       const sequence = this.sequence + 1;

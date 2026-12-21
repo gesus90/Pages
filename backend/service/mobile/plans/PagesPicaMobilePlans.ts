@@ -4,6 +4,7 @@ import { AgentPlanOverviewCache } from "@/backend/service/agents/AgentPlanOvervi
 import { toDashboardRun } from "../PicaMobileRunMapping";
 import { readCurrentSessionUser } from "../PicaMobileSessionUser";
 import { toPlanFlow } from "./PicaMobilePlanFlow";
+import { planFlowDetail } from "./PicaMobilePlanFlowDetail";
 import { toPlanRow } from "./PicaMobilePlanRows";
 
 import type { AuthService } from "@/backend/auth/AuthService";
@@ -58,13 +59,14 @@ function toPlanRun(
 ): PicaMobilePlanRun {
   const run = toDashboardRun(entry);
 
-  return options.withFlow ? { ...run, flow: toPlanFlow(entry) } : run;
+  return options.withFlow ? { ...run, flow: toPlanFlow(entry, options) } : run;
 }
 
 /** Reads the plan rows of one connection with the checked runs it keeps. */
 class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
   private readonly options: PagesPicaMobilePlansOptions;
   private readonly cache = new AgentPlanOverviewCache();
+  private readonly detailCache = new AgentPlanOverviewCache(planFlowDetail);
   private readonly now: () => number;
 
   public constructor(options: PagesPicaMobilePlansOptions) {
@@ -87,7 +89,7 @@ class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
 
     const entries = await services.agentPlanOverviewService.read(
       user.id,
-      this.cache,
+      options.withDetails ? this.detailCache : this.cache,
     );
     const rows = entries.flatMap(
       (entry) => toPlanRow(entry, options, started) ?? [],
@@ -162,6 +164,8 @@ export class PagesPicaMobilePlans implements PicaMobilePlansProvider {
   public readonly edit: PicaMobilePlanEditor | undefined;
   /** Every read can name a run of a plan the account may read, which `plans.team.v1` announces. */
   public readonly readsTeamRuns = true;
+  /** Reads the recorded attempts of authorized runs. */
+  public readonly supportsFlowDetails = true;
   private readonly options: PagesPicaMobilePlansOptions;
 
   /**

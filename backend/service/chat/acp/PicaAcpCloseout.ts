@@ -38,7 +38,8 @@ export async function savePicaAcpSession(
   specification: PicaAcpJobSpecification,
   acpSessionId: string | null,
 ): Promise<void> {
-  if (acpSessionId === null) return;
+  if (acpSessionId === null || specification.run.runner.isManagedPicaCodex)
+    return;
   const { agent, sessionId, actor } = specification;
   const messages = await dependencies.messages.messages(sessionId);
   await dependencies.acpSessions.save({

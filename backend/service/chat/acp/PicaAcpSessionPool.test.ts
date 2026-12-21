@@ -127,7 +127,7 @@ function openingOf(overrides: Record<string, unknown> = {}): {
     },
     signal: new AbortController().signal,
     observer: { identified: vi.fn() },
-    listener: { update: vi.fn() },
+    listener: { update: vi.fn(), closed: vi.fn() },
     input: vi.fn(() => ({})),
     turn: vi.fn(() => ({})),
     ...overrides,

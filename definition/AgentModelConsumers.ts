@@ -181,6 +181,7 @@ function speechOutputRefusal(
 // A model whose catalog states nothing, or whose catalog failed to refresh, stays listed.
 function picaRefusal(model: ConsumerModel): ModelConsumerRefusal | null {
   if (!hasChatAdapter(model.provider)) return "noChatAdapter";
+  if (model.provider === "codex_cli") return planRefusal(model);
   const speechRefusal = speechOutputRefusal(model);
   if (speechRefusal !== null) return speechRefusal;
   if (model.isChatCapable === false) return "noChat";

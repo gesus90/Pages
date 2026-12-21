@@ -88,6 +88,8 @@ export interface LiveAnswerEnd {
   /** The stored message that replaces the live answer; `null` without one. */
   readonly messageId: string | null;
   readonly state: LiveAnswerEndState;
+  /** A direct answer can lose its session without leaving a stored notice. */
+  readonly errorCode?: "sessionLost";
   /** ISO time the server completed the answer. */
   readonly endedAt?: string;
 }

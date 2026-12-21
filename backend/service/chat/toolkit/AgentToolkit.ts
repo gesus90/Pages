@@ -258,14 +258,14 @@ async function runToolkitTool(
  * one turn.
  * @param registry - The registry of the turn.
  * @param parts - The toolkit of the job, the turn's human message, the
- * reauthorization and the budget of the turn.
+ * reauthorization and cancellation checks.
  */
 export function registerAgentToolkitTools(
   registry: RuntimeToolRegistry,
   parts: {
     readonly binding: AgentToolkitBinding;
     readonly turn: AgentToolkitTurn;
-    readonly admit: (context: RuntimeExecutionContext) => Promise<boolean>;
+    readonly admit: (context: RuntimeExecutionContext) => Promise<void>;
     readonly archiveConfirmations?: PicaArchiveConfirmation | undefined;
   },
 ): void {
@@ -299,7 +299,7 @@ export function registerAgentToolkitTools(
       inputSchema: tool.inputSchema,
       outputSchema: PICA_TOOL_OUTCOME,
       execute: async (parameters, context) => {
-        if (!(await admit(context))) return toolkitRefusal("STEP_LIMIT");
+        await admit(context);
         return await runToolkitTool(tool, {
           binding,
           parameters,

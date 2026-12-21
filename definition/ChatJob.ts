@@ -1,3 +1,6 @@
+/** How often a running chat checks its session and when the UI reports silence. */
+export const CHAT_HEARTBEAT_MS = 15 * 60_000;
+
 /**
  * How a server-side Pica job ended or whether it still runs.
  * @remarks
@@ -275,6 +278,8 @@ export interface ChatJob {
   /** Where and why a failed job stopped; absent or `null` without a known detail. */
   readonly errorDetail?: ChatJobFailureDetail | null;
   readonly createdAt: string;
+  /** Most recent event of a running job on the server, in UTC. */
+  readonly lastActivityAt?: string;
   readonly endedAt: string | null;
   readonly usage: ChatJobUsage;
 }

@@ -36,7 +36,9 @@ function setup(options: {
   } as unknown as RuntimeExecutionContext;
   registerPicaHostFileTools(registry, {
     attach,
-    admit: async () => options.isAdmitted ?? true,
+    admit: async () => {
+      if (options.isAdmitted === false) throw new Error("denied");
+    },
   });
   const run = (id: string, input: unknown): Promise<unknown> => {
     const tool = tools.get(id);
@@ -71,12 +73,12 @@ it("attaches a file to a ticket and a wiki page", async () => {
   expect(throwIfAborted).toHaveBeenCalledTimes(2);
 });
 
-it("stops when the budget of the turn is gone", async () => {
+it("stops when authorization fails", async () => {
   const { run, attach } = setup({ isAdmitted: false });
 
   await expect(
     run("tickets_attach_file", { ticketId: "T-1", path: "a" }),
-  ).resolves.toEqual({ ok: false, result: null, error: "STEP_LIMIT" });
+  ).rejects.toThrow("denied");
   expect(attach).not.toHaveBeenCalled();
 });
 

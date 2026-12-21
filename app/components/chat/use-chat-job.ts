@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ChatClientError, chatApi, chatErrorCode } from "@/app/lib/chat-client";
-import { readChatJobResult } from "@/app/lib/chat-job-client";
+import {
+  readChatJobResult,
+  readChatSendResult,
+} from "@/app/lib/chat-job-client";
+import { createRandomUuid } from "@/app/lib/random-uuid";
 
 import {
   applyChatJobUpdate,
@@ -10,6 +14,7 @@ import {
   startChatLiveJob,
 } from "./chat-job-state";
 
+import type { Dispatch, SetStateAction } from "react";
 import type { ChatJob, ChatJobUpdate } from "@/definition/ChatJob";
 import type { ChatLiveJob } from "./chat-job-state";
 import type { ChatView } from "./use-chat-uploads";
@@ -23,6 +28,9 @@ export interface ChatJobs {
   /** The newest job of the open conversation, while it runs or when it did not complete. */
   readonly live: ChatLiveJob | null;
   readonly isRunning: boolean;
+  readonly isResuming: boolean;
+  /** Continues only the interrupted job the person is looking at. */
+  resume(): void;
   /** Follows a job that was just started; its journal is read from the start. */
   attach(job: ChatJob): void;
   /** Asks the server to stop the running job; closing the panel never does. */
@@ -34,7 +42,7 @@ interface ChatJobOptions {
   readonly view: ChatView;
   /** Reads the conversation again; must keep its identity between renders. */
   readonly reload: (sessionId: string) => Promise<void>;
-  readonly setError: (code: string) => void;
+  readonly setError: (code: string | null) => void;
 }
 
 /**
@@ -45,20 +53,29 @@ function isPolling(live: ChatLiveJob | null): live is ChatLiveJob {
   return (
     live !== null &&
     live.ended === null &&
-    (live.job.state === "running" || !live.hasRead || live.hasMore)
+    (live.job.state === "running" ||
+      !live.hasRead ||
+      live.hasMore ||
+      live.readError !== null)
   );
 }
 
 /** Reads the journal of a job after the cursor the panel applied last. */
-async function readJournal(following: ChatLiveJob): Promise<ChatJobUpdate> {
+async function readJournal(
+  following: ChatLiveJob,
+  signal: AbortSignal,
+): Promise<ChatJobUpdate> {
   const { job, cursor } = following;
   const update = readChatJobResult(
-    await chatApi({
-      intent: "job",
-      sessionId: job.sessionId,
-      jobId: job.id,
-      after: cursor,
-    }),
+    await chatApi(
+      {
+        intent: "job",
+        sessionId: job.sessionId,
+        jobId: job.id,
+        after: cursor,
+      },
+      signal,
+    ),
   );
   if (update === null) throw new ChatClientError("jobMissing");
   return update;
@@ -79,35 +96,41 @@ function shownJob(visible: ChatLiveJob | null): ChatLiveJob | null {
  */
 function useJournalReads(
   following: ChatLiveJob | null,
-  setLive: (live: ChatLiveJob) => void,
+  setLive: Dispatch<SetStateAction<ChatLiveJob | null>>,
   reload: (sessionId: string) => Promise<void>,
 ): void {
   useEffect(() => {
     if (following === null) return undefined;
     const current: ChatLiveJob = following;
     let isCurrent = true;
+    const controller = new AbortController();
+    let isReading = false;
     async function read(): Promise<void> {
+      if (isReading) return;
+      isReading = true;
       try {
-        const update = await readJournal(current);
+        const update = await readJournal(current, controller.signal);
         if (!isCurrent) return;
         const applied = applyChatJobUpdate(current, update);
-        setLive(applied.live);
+        setLive((known) => (known === current ? applied.live : known));
         if (applied.needsReload) await reload(current.job.sessionId);
       } catch (failure: unknown) {
-        if (isCurrent)
-          setLive({
-            ...current,
-            hasMore: false,
-            hasRead: true,
-            readError: chatErrorCode(failure),
-          });
+        if (!isCurrent) return;
+        const readError = chatErrorCode(failure);
+        setLive((known) =>
+          known === current ? { ...current, hasMore: false, readError } : known,
+        );
       }
     }
     const interval =
       current.readError === null ? POLL_INTERVAL_MS : POLL_RETRY_INTERVAL_MS;
-    const timer = setTimeout(() => void read(), current.hasMore ? 0 : interval);
+    const retry = (): void => void read();
+    const timer = setTimeout(retry, current.hasMore ? 0 : interval);
+    window.addEventListener("online", retry);
     return () => {
       isCurrent = false;
+      controller.abort();
+      window.removeEventListener("online", retry);
       clearTimeout(timer);
     };
   }, [following, setLive, reload]);
@@ -118,7 +141,7 @@ function useJournalReads(
  * @remarks
  * The job runs on the server; the panel only reads its journal after the last
  * applied entry, so leaving and returning shows the current state without a
- * gap or a repetition. A read that does not continue the cursor starts over.
+ * gap or a repetition. A stale page leaves the last applied cursor intact.
  * A hidden panel stops reading and continues from its cursor when shown.
  */
 export function useChatJob({
@@ -129,6 +152,8 @@ export function useChatJob({
 }: ChatJobOptions): ChatJobs {
   const [live, setLive] = useState<ChatLiveJob | null>(null);
   const [namedId, setNamedId] = useState<string | null>(null);
+  const [isResuming, setResuming] = useState(false);
+  const resuming = useRef(false);
   const sessionId = view.session?.id ?? null;
   const latest = view.activity?.job ?? null;
 
@@ -152,6 +177,37 @@ export function useChatJob({
     setLive(startChatLiveJob(job));
   }
 
+  async function resume(): Promise<void> {
+    if (!visible || resuming.current) return;
+    const { job, ended } = visible;
+    if ((ended?.state ?? job.state) !== "interrupted") return;
+    resuming.current = true;
+    setResuming(true);
+    setError(null);
+    try {
+      const sent = readChatSendResult(
+        await chatApi({
+          intent: "send",
+          message: {
+            sessionId: job.sessionId,
+            resumeJobId: job.id,
+            requestId: createRandomUuid(),
+          },
+        }),
+      );
+      if (sent.kind === "job")
+        setLive((current) =>
+          current?.job.id === job.id ? startChatLiveJob(sent.job.job) : current,
+        );
+    } catch (failure: unknown) {
+      setError(chatErrorCode(failure));
+    } finally {
+      resuming.current = false;
+      setResuming(false);
+      await reload(job.sessionId);
+    }
+  }
+
   function stop(): void {
     if (visible === null) return;
     void chatApi({ intent: "stop", sessionId: visible.job.sessionId }).catch(
@@ -162,6 +218,8 @@ export function useChatJob({
   return {
     live: shownJob(visible),
     isRunning: isChatJobRunning(visible),
+    isResuming,
+    resume: () => void resume(),
     attach,
     stop,
   };

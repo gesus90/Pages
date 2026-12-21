@@ -40,6 +40,7 @@ export type PicaMobileChatSteerStatus =
 /** The newest job of a session, without its journal. */
 export interface PicaMobileChatJobSummary {
   readonly id: string;
+  readonly canResume?: boolean;
   readonly state: PicaMobileChatJobState;
   readonly errorCode: string | null;
 }
@@ -135,6 +136,9 @@ export type PicaMobileChatJobPayload =
   | {
       readonly jobId: string;
       readonly state: PicaMobileChatJobState;
+      readonly after?: number;
+      /** UTC timestamp including activity omitted from the mobile journal. */
+      readonly lastActivityAt?: string;
       readonly errorCode: string | null;
       readonly cursor: number;
       readonly hasMore: boolean;

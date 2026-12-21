@@ -1,7 +1,18 @@
 import { SUPPORTED_RUNNER_RELEASES } from "@/definition/RunnerMaintenance";
 import { AgentError } from "@/backend/error/AgentErrors";
+import { isStableVersionAtLeast } from "@/definition/AgentToolVersion";
 
 import type { RunnerExecution } from "@/definition/RunnerExecution";
+
+/**
+ * The oldest runner whose Antigravity worker leaves the Pages tools on demand.
+ * @remarks
+ * Earlier workers send `eagerMcpServers` in `session/new`. `agy acp` then
+ * declares every Pages tool and drops each one beyond its customization
+ * budget for the whole session, the largest first, among them
+ * `update_step_progress` and `report_step_result`.
+ */
+const ANTIGRAVITY_RUNNER_MINIMUM = "1.25.5";
 
 /** Requires the live runner capabilities that the requested execution uses. */
 export function requireRunnerOutputExecutor(input: {
@@ -35,13 +46,21 @@ export function requireRunnerOutputExecutor(input: {
     throw new AgentError("plan_runner_update_required");
 }
 
-/** Only Runner 1.14 and later can route the official Antigravity ACP worker. */
+/**
+ * Whether a runner may route the official Antigravity ACP worker.
+ * @param version - The release the runner reported.
+ * @returns `true` from {@link ANTIGRAVITY_RUNNER_MINIMUM} on.
+ * @remarks
+ * A runner keeps the worker script of its installed release. The worker of
+ * an earlier release asks `agy acp` for every Pages tool up front, so a step
+ * on it would run without its reporting tools; Pages refuses the step until
+ * the runner is updated.
+ */
 export function supportsRunnerAntigravity(
   version: string | undefined,
 ): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version ?? "");
   return (
-    match !== null &&
-    (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= 14))
+    version !== undefined &&
+    isStableVersionAtLeast(version, ANTIGRAVITY_RUNNER_MINIMUM)
   );
 }

@@ -35,7 +35,7 @@ export interface PicaAcpServiceDependencies extends PicaAcpJobDependencies {
     ChatAttachmentService,
     "pending" | "link" | "readText" | "readBytes"
   >;
-  /** The registry of running chat answers: one per person, its deadline and the shutdown. */
+  /** Coordinates admission, explicit stops and shutdown for chat jobs. */
   readonly requests: ChatRequestRegistry;
   readonly workspace: PicaAcpWorkspace;
   readonly requireCurrent?: (

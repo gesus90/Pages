@@ -66,6 +66,34 @@ export function planConfigurationForModel(
   };
 }
 
+/**
+ * The node with another released model and reasoning level.
+ * @remarks
+ * Only the node's own configuration copy changes, never its template. A
+ * changed provider must support the node's retained run options.
+ */
+export function planStepWithModel(
+  step: AgentPlanStep,
+  configuration: AgentPlanConfiguration,
+  model: PageAgentModel,
+  reasoningEffort: string | null,
+): AgentPlanStep {
+  return {
+    ...step,
+    selectionRequired: undefined,
+    configuration: {
+      ...configuration,
+      modelProfileId: model.id,
+      connectionId: model.connectionId,
+      runnerRoute: model.runnerRoute,
+      model: model.model,
+      provider: model.provider,
+      reasoningEffort:
+        model.reasoningEfforts.length > 0 ? reasoningEffort : null,
+    },
+  };
+}
+
 /** The catalog key of a saved direct selection, preserving legacy identifiers otherwise. */
 export function planConfigurationModelKey(
   configuration: AgentPlanConfiguration,

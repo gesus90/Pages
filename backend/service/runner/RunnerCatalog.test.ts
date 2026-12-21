@@ -187,8 +187,8 @@ describe("compatibleRunnerCatalog", () => {
   it("passes through a missing inventory and a capable runner", () => {
     const current = catalog({ tools });
 
-    expect(compatibleRunnerCatalog(undefined, "1.14.0")).toBeUndefined();
-    expect(compatibleRunnerCatalog(current, "1.14.0")).toBe(current);
+    expect(compatibleRunnerCatalog(undefined, "1.25.5")).toBeUndefined();
+    expect(compatibleRunnerCatalog(current, "1.25.5")).toBe(current);
   });
 
   it("marks Antigravity incompatible for an older runner only", () => {

@@ -13,8 +13,14 @@ import { changedEvent } from "./ConversationReplyNotices";
 import { agentSelectionText } from "./content/ConversationAgentFiles";
 import { EMPTY_MESSAGE_CONTENT } from "./content/ConversationMessageContent";
 
-import type { StoredConversationMessage } from "@/backend/database/repositories/conversation/ConversationMessageRepository";
-import type { ConversationTargetState } from "@/backend/database/repositories/conversation/ConversationRoundRepository";
+import type {
+  NewConversationMessage,
+  StoredConversationMessage,
+} from "@/backend/database/repositories/conversation/ConversationMessageRepository";
+import type {
+  ConversationTargetState,
+  InterruptedReply,
+} from "@/backend/database/repositories/conversation/ConversationRoundRepository";
 import type {
   ConversationMessage,
   ConversationNotice,
@@ -29,6 +35,28 @@ import type {
 } from "./ConversationReplyTypes";
 
 const COMPONENT = "ConversationAgentReplies";
+
+function replyKey(origin: string, trigger: string): string {
+  const suffix = trigger === origin ? "" : `:${trigger}`;
+  return `${CONVERSATION_AGENT_REPLY_PREFIX}${origin}${suffix}`;
+}
+
+/** Reuses the answer key so a reply committed just before a crash wins over the notice. */
+export function interruptedReply(
+  target: InterruptedReply,
+): NewConversationMessage {
+  return {
+    id: randomUUID(),
+    conversationId: target.conversationId,
+    senderId: target.agentId,
+    clientMessageId: replyKey(target.originMessageId, target.triggerMessageId),
+    createdAt: target.createdAt,
+    text: "Die Antwort wurde durch einen Neustart unterbrochen.",
+    notice: "agent_interrupted",
+    mentions: [],
+    voice: null,
+  };
+}
 
 /** What posting one agent answer or hint needs from the runner. */
 export interface ReplyPostHost {
@@ -72,7 +100,10 @@ export async function postConversationReply(
         senderId: job.agentId,
         // One key per asking message: an agent may answer a round again and again;
         // the answer to the round's own message keeps its earlier key.
-        clientMessageId: `${CONVERSATION_AGENT_REPLY_PREFIX}${job.round.originMessageId}${job.triggerMessageId === job.round.originMessageId ? "" : `:${job.triggerMessageId}`}`,
+        clientMessageId: replyKey(
+          job.round.originMessageId,
+          job.triggerMessageId,
+        ),
         text: staged.text,
         mentions: staged.mentions,
         createdAt: host.now(),

@@ -121,7 +121,11 @@ const typedSourceFiles = [
   "definition/**/*.ts",
   "language/**/*.ts",
   "vitest.backend.config.ts",
+  "vitest.frontend.config.ts",
   "scripts/backend-coverage-report.ts",
+  "scripts/coverage-report.ts",
+  "scripts/frontend-coverage-report.ts",
+  "scripts/frontend-testing/**/*.{ts,tsx}",
 ];
 
 /** ESLint flat configuration for Pages. */
@@ -185,7 +189,7 @@ export default tseslint.config(
   },
   {
     // Rules of hooks and effect dependencies (GUIDELINES.md chapter 12).
-    files: ["app/**/*.{ts,tsx}"],
+    files: ["app/**/*.{ts,tsx}", "scripts/frontend-testing/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks },
     rules: {
       "react-hooks/exhaustive-deps": "error",

@@ -35,8 +35,6 @@ export interface PicaChatToolParts {
     parameters: Readonly<Record<string, unknown>>,
   ) => Promise<ChatActionOutcome>;
   readonly authorize: () => Promise<void>;
-  /** Counts one call against the budget of the turn; `false` when it is spent. */
-  readonly spend: () => boolean;
 }
 
 const LIST_DESCRIPTION =
@@ -106,7 +104,6 @@ async function run(
 ): Promise<PicaToolOutcome> {
   await parts.authorize();
   context.signal.throwIfAborted();
-  if (!parts.spend()) return refused("STEP_LIMIT");
   try {
     return succeeded(await action());
   } catch (error: unknown) {
@@ -119,7 +116,7 @@ async function run(
 /**
  * Registers `chats_list`, `chat_read` and `chat_send` for an agent employee.
  * @param registry - The tools of the job.
- * @param parts - The chat service, the target search and the budget of the turn.
+ * @param parts - The chat service, the target search and authorization.
  * @remarks
  * The tools act as the agent of the job: `context.userId` is its account,
  * never an argument. A refusal comes back as an error code the agent can act

@@ -148,17 +148,10 @@ it("posts a group result with the run key and the date source", async () => {
     name: "Team",
     person: null,
   };
-  const now = vi.fn(() => new Date("2026-01-01T00:00:00.000Z"));
-  const { turns, run, postResult } = setup({ now });
+  const { turns, run, postResult } = setup();
   mocks.resolve.mockResolvedValue(group);
-  mocks.awaitAnswer.mockImplementation(
-    async (
-      job: unknown,
-      options: { readonly now: () => Date },
-    ): Promise<string> => {
-      options.now();
-      return "x".repeat(CONVERSATION_TEXT_MAXIMUM_LENGTH + 5);
-    },
+  mocks.awaitAnswer.mockResolvedValue(
+    "x".repeat(CONVERSATION_TEXT_MAXIMUM_LENGTH + 5),
   );
 
   const turn = await turns.start({ ...request, runKey: "run" });
@@ -171,7 +164,9 @@ it("posts a group result with the run key and the date source", async () => {
       conversationLabel: "Gruppe „Team“",
     }),
   );
-  expect(now).toHaveBeenCalled();
+  expect(mocks.awaitAnswer.mock.calls[0]?.[1]).not.toHaveProperty(
+    "timeoutMilliseconds",
+  );
   expect(postResult).toHaveBeenCalledWith("agent-1", {
     conversationId: "c1",
     key: "run",
@@ -188,15 +183,7 @@ it("falls back to the session key and skips empty group results", async () => {
   };
   const { turns, postResult } = setup();
   mocks.resolve.mockResolvedValue(group);
-  mocks.awaitAnswer.mockImplementation(
-    async (
-      job: unknown,
-      options: { readonly now: () => Date },
-    ): Promise<string> => {
-      expect(options.now()).toBeInstanceOf(Date);
-      return "ok";
-    },
-  );
+  mocks.awaitAnswer.mockResolvedValue("ok");
   const first = await turns.start(request);
   await first.answer;
   expect(postResult).toHaveBeenCalledWith(

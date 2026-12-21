@@ -10,7 +10,11 @@ import {
   readChatJobFailureDetail,
 } from "@/definition/ChatJobReader";
 
-import type { Database, DatabaseValue } from "@/backend/database/Database";
+import type {
+  Database,
+  DatabaseTransaction,
+  DatabaseValue,
+} from "@/backend/database/Database";
 import type {
   ChatContextUsage,
   ChatCost,
@@ -342,7 +346,7 @@ export class ChatJobRepository {
     return rows.length === 0 ? null : readJob(rows[0]);
   }
 
-  /** Returns the own job a stored message started, or `null` for a message that started none. */
+  /** Returns the latest attempt for an own message, including an explicit continuation. */
   public async findByMessage(
     userId: string,
     messageId: string,
@@ -352,7 +356,9 @@ export class ChatJobRepository {
       SELECT ${JOB_COLUMNS}
       FROM chat_jobs
       WHERE chat_jobs.message_id = $message_id
-          AND chat_jobs.user_id = $user_id;
+          AND chat_jobs.user_id = $user_id
+      ORDER BY chat_jobs.created_at DESC, chat_jobs.id DESC
+      LIMIT 1;
     `,
       { message_id: messageId, user_id: userId },
     );
@@ -426,13 +432,41 @@ export class ChatJobRepository {
     }));
   }
 
-  /**
-   * Ends the jobs a previous server process left running; they are never resumed.
-   *
-   * @returns The IDs of the ended jobs.
-   */
+  /** Recovers committed ends and interrupts unfinished jobs without replaying their work. */
   public async interruptRunning(): Promise<readonly string[]> {
     return this.database.transaction(async (transaction) => {
+      // The end is journaled before workspace cleanup. A crash during cleanup
+      // must not turn a finished answer into a second, conflicting end.
+      await transaction.execute(`
+        WITH last_entries AS (
+            SELECT
+                jobs.id,
+                last_entry.payload::json AS event,
+                last_entry.created_at
+            FROM chat_jobs AS jobs
+            CROSS JOIN LATERAL (
+                SELECT
+                    payload,
+                    created_at
+                FROM chat_job_events
+                WHERE job_id = jobs.id
+                ORDER BY sequence DESC
+                LIMIT 1
+            ) AS last_entry
+            WHERE jobs.state = 'running'
+        )
+        UPDATE chat_jobs
+        SET
+            state = last_entries.event ->> 'state',
+            error_code = last_entries.event ->> 'errorCode',
+            error_detail = last_entries.event ->> 'errorDetail',
+            ended_at = last_entries.created_at
+        FROM last_entries
+        WHERE chat_jobs.id = last_entries.id
+            AND chat_jobs.state = 'running'
+            AND last_entries.event ->> 'kind' = 'end';
+      `);
+      await this.settleStoredAnswers(transaction);
       const rows = await transaction.query(`
         UPDATE chat_jobs
         SET
@@ -484,5 +518,68 @@ export class ChatJobRepository {
       }
       return ids;
     });
+  }
+
+  private async settleStoredAnswers(
+    transaction: DatabaseTransaction,
+  ): Promise<void> {
+    // The assistant message can already be durable before its journal
+    // entry. Only settle it if no follow-up still needs an answer.
+    await transaction.execute(`
+      WITH answers AS (
+          SELECT
+              jobs.id,
+              latest.created_at,
+              latest.is_stopped
+          FROM chat_jobs AS jobs
+          INNER JOIN chat_messages AS question
+              ON question.id = jobs.message_id
+          CROSS JOIN LATERAL (
+              SELECT
+                  role,
+                  created_at,
+                  is_stopped
+              FROM chat_messages
+              WHERE session_id = jobs.session_id
+                  AND position > question.position
+              ORDER BY position DESC
+              LIMIT 1
+          ) AS latest
+          WHERE jobs.state = 'running'
+              AND latest.created_at >= jobs.created_at
+              AND latest.role = 'assistant'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM chat_steers
+                  WHERE job_id = jobs.id
+                      AND status IN ('pending', 'delivered', 'followUp')
+                      AND answer_message_id IS NULL
+              )
+      ), settled AS (
+          UPDATE chat_jobs
+          SET
+              state = CASE WHEN answers.is_stopped THEN 'stopped' ELSE 'completed' END,
+              ended_at = answers.created_at
+          FROM answers
+          WHERE chat_jobs.id = answers.id
+              AND chat_jobs.state = 'running'
+          RETURNING
+              chat_jobs.id,
+              chat_jobs.state
+      )
+      INSERT INTO chat_job_events (
+          job_id,
+          sequence,
+          payload
+      )
+      SELECT
+          settled.id,
+          COALESCE(MAX(events.sequence), 0) + 1,
+          json_build_object('kind', 'end', 'state', settled.state, 'errorCode', NULL)::text
+      FROM settled
+      LEFT JOIN chat_job_events AS events
+          ON events.job_id = settled.id
+      GROUP BY settled.id, settled.state;
+    `);
   }
 }

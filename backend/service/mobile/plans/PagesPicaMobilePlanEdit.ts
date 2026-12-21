@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { AgentError } from "@/backend/error/AgentErrors";
 import { AgentOperationError } from "@/backend/error/AgentOperationError";
 import { translatePlanError } from "@/backend/service/agents/AgentPlanOperationErrors";
-import { savedPlanStructure } from "@/backend/service/agents/AgentPlanPreparation";
 import { editablePlanInput } from "@/backend/service/agents/AgentPlanWriteOperations";
 import { isActivePlanRun } from "@/definition/AgentPlanRunState";
 import { planStacks } from "@/definition/AgentPlanStack";
@@ -13,20 +12,14 @@ import { PICA_MOBILE_ERROR_CODE } from "@/definition/PicaMobileProtocol";
 
 import { toPicaMobileRunStatus } from "../PicaMobileRunMapping";
 import { readCurrentSessionUser } from "../PicaMobileSessionUser";
-import { toSavedPlanFlow } from "./PicaMobilePlanFlow";
-import { truncatePlanText } from "./PicaMobilePlanRows";
+import { requestsPlanModels } from "./PicaMobilePlanEditMessages";
+import { toPlanEdit, toTicket } from "./PicaMobilePlanEditView";
+import { PicaMobilePlanModels } from "./PicaMobilePlanModels";
 
 import type { AuthService } from "@/backend/auth/AuthService";
 import type { AgentPlanCommandOperations } from "@/backend/service/agents/AgentPlanCommandOperations";
 import type { AgentPlanService } from "@/backend/service/agents/AgentPlanService";
-import type { AgentDefinitionChoice } from "@/definition/AgentAvailability";
-import type {
-  AgentPlanSources,
-  AgentPlanStep,
-  AgentPlanTask,
-  AgentPlanView,
-} from "@/definition/AgentPlan";
-import type { AgentPlanControl } from "@/definition/AgentPlanControl";
+import type { AgentPlanTask, AgentPlanView } from "@/definition/AgentPlan";
 import type {
   AgentPlanCommandResult,
   AgentPlanTemplateCommandResult,
@@ -40,12 +33,11 @@ import type {
   PicaMobilePlanEditErrorDetails,
   PicaMobilePlanEditPayload,
   PicaMobilePlanEditRequest,
-  PicaMobilePlanStackEntry,
   PicaMobilePlanStartedPayload,
-  PicaMobilePlanTicket,
 } from "@/definition/PicaMobilePlanEdit";
 import type { PicaMobileErrorCode } from "@/definition/PicaMobileProtocol";
 import type { PicaMobileSessionIdentity } from "../PicaMobileDashboardProvider";
+import type { PlanChoices } from "./PicaMobilePlanEditView";
 import type {
   PicaMobilePlanEditOutcome,
   PicaMobilePlanEditor,
@@ -79,10 +71,8 @@ type StackEntryRequest = RequestPayload<"plan_stack_save">["entries"][number];
 interface EditContext {
   readonly services: PicaMobilePlanEditServices;
   readonly userId: string;
+  readonly withModels: boolean;
 }
-
-/** What the plan page offers besides the plan: agents, tickets and phases. */
-type PlanChoices = Pick<AgentPlanSources, "agents" | "tasks" | "phases">;
 
 /**
  * Why the requested entries cannot become the stack; `reason` names it.
@@ -200,123 +190,6 @@ function translateEditError(error: unknown): Refusal | null {
       });
 }
 
-function toTicket(task: AgentPlanTask): PicaMobilePlanTicket {
-  return {
-    id: task.id,
-    key: task.key,
-    title: truncatePlanText(task.title),
-    statusKey: task.statusKey,
-    statusName: task.statusName,
-    isDone: task.isDone,
-  };
-}
-
-function toStackEntry(
-  entry: AgentPlanStackEntry,
-  tasks: ReadonlyMap<string, AgentPlanTask>,
-): PicaMobilePlanStackEntry {
-  if (entry.type === "task") {
-    const task = tasks.get(entry.taskId);
-
-    return {
-      id: entry.id,
-      type: "task",
-      taskId: entry.taskId,
-      ticket: task === undefined ? null : toTicket(task),
-    };
-  }
-
-  if (entry.type === "parameter") {
-    return {
-      id: entry.id,
-      type: "parameter",
-      name: truncatePlanText(entry.name),
-    };
-  }
-
-  return {
-    id: entry.id,
-    type: "asset",
-    name: truncatePlanText(entry.file.fileName),
-  };
-}
-
-/** The name an agent node shows on the plan page: its pinned name, else its agent's. */
-function agentName(
-  step: AgentPlanStep,
-  agents: readonly AgentDefinitionChoice[],
-): string | null {
-  return (
-    step.configuration?.name ??
-    agents.find((agent) => agent.id === step.agentId)?.name ??
-    null
-  );
-}
-
-/** State, newest run and the continuation of the plan page's control. */
-function controlFields(
-  control: AgentPlanControl,
-): Omit<
-  PicaMobilePlanEditPayload,
-  "planId" | "name" | "revision" | "canEdit" | "canRun" | "flow" | "stacks"
-> {
-  const { status, resumeBlock } = control;
-
-  return {
-    state: isActivePlanRun(status) ? status : "idle",
-    latestRun:
-      status === "idle"
-        ? null
-        : {
-            ...(control.runId === null ? {} : { runId: control.runId }),
-            status: toPicaMobileRunStatus(status),
-          },
-    canPlay: control.canPlay,
-    canRestart: control.canRestart === true,
-    canResume: control.canResume,
-    ...(control.resumeKind === undefined
-      ? {}
-      : { resumeKind: control.resumeKind }),
-    ...(resumeBlock === undefined
-      ? {}
-      : {
-          resumeBlock: {
-            code: resumeBlock.code,
-            action: resumeBlock.action,
-            ...(resumeBlock.holderRunId === undefined
-              ? {}
-              : { holderRunId: resumeBlock.holderRunId }),
-          },
-        }),
-  };
-}
-
-function toPlanEdit(
-  plan: AgentPlanView,
-  control: AgentPlanControl,
-  choices: PlanChoices,
-): PicaMobilePlanEditPayload {
-  const tasks = new Map(choices.tasks.map((task) => [task.id, task]));
-  const structure = savedPlanStructure(plan, (step) =>
-    agentName(step, choices.agents),
-  );
-
-  return {
-    planId: plan.id,
-    name: truncatePlanText(plan.name),
-    revision: plan.revision,
-    canEdit: plan.canEdit,
-    canRun: canRunPlan(plan),
-    ...controlFields(control),
-    flow: toSavedPlanFlow(structure),
-    stacks: planStacks(plan).map((stack) => ({
-      id: stack.id,
-      name: truncatePlanText(stack.name),
-      entries: stack.entries.map((entry) => toStackEntry(entry, tasks)),
-    })),
-  };
-}
-
 /** The choices of the plan page; none while the account may not use the plan's workspace. */
 async function readChoices(
   context: EditContext,
@@ -336,16 +209,41 @@ async function readChoices(
 
 async function readPlanEdit(
   context: EditContext,
-  planId: string,
+  source: string | AgentPlanView,
 ): Promise<PicaMobilePlanEditPayload> {
   const { services, userId } = context;
-  const plan = await services.agentPlanService.view(userId, planId);
+  const plan =
+    typeof source === "string"
+      ? await services.agentPlanService.view(userId, source)
+      : source;
   const [control, choices] = await Promise.all([
     services.agentPlanService.control(userId, plan.id),
     readChoices(context, plan),
   ]);
 
-  return toPlanEdit(plan, control, choices);
+  return toPlanEdit(plan, control, choices, context.withModels);
+}
+
+async function readModels(
+  context: EditContext,
+  planId: string,
+): Promise<PicaMobilePlanEditOutcome> {
+  const plan = await context.services.agentPlanService.view(
+    context.userId,
+    planId,
+  );
+  const choices = await readChoices(context, plan);
+  if (choices === NO_CHOICES) {
+    return refuse(
+      PICA_MOBILE_ERROR_CODE.FORBIDDEN,
+      "The account may not choose models in the workspace of this plan.",
+    );
+  }
+  const models = new PicaMobilePlanModels(plan, choices);
+  return answered({
+    type: "plan_models",
+    payload: { planId: plan.id, connections: models.connections() },
+  });
 }
 
 /** A refusal that carries the plan as it is now, so the app decides again. */
@@ -354,14 +252,41 @@ async function refuseWithPlan(
   planId: string,
   refusal: typeof CONFLICT | typeof LOCKED,
 ): Promise<Refusal> {
-  const plan = await readPlanEdit(context, planId);
-
-  return {
-    ...refuse(refusal.code, refusal.message, { plan }),
-    ...(refusal.code === PICA_MOBILE_ERROR_CODE.CONFLICT
-      ? { currentRevision: plan.revision }
-      : {}),
-  };
+  if (refusal.code === PICA_MOBILE_ERROR_CODE.PLAN_LOCKED) {
+    const message = context.withModels
+      ? "A run of the plan is running or paused; editing is locked."
+      : refusal.message;
+    return refuse(refusal.code, message, {
+      plan: await readPlanEdit(context, planId),
+    });
+  }
+  try {
+    const view = await context.services.agentPlanService.view(
+      context.userId,
+      planId,
+      { withLastChange: context.withModels },
+    );
+    const plan = await readPlanEdit(context, view);
+    const change = context.withModels
+      ? (view.lastChange ?? { changedBy: null, changedAt: null })
+      : {};
+    return {
+      ...refuse(refusal.code, refusal.message, { plan, ...change }),
+      currentRevision: plan.revision,
+    };
+  } catch (error: unknown) {
+    // Access can be revoked while a conflicting save is being resolved.
+    if (
+      context.withModels &&
+      error instanceof AgentError &&
+      error.code === "plan_access_denied"
+    )
+      return refuse(refusal.code, refusal.message, {
+        changedBy: null,
+        changedAt: null,
+      });
+    throw error;
+  }
 }
 
 /** The tickets that match the search, the last changed first, as the ticket choice orders them. */
@@ -501,49 +426,57 @@ function resolveStackEntries(
   return isComplete ? entries : "stack_entry_missing";
 }
 
-/**
- * Saves the plan with the stack's new entries, as the plan page saves an edit.
- * @returns `null` once saved, or the refusal of a save that lost to a change
- * or to a run that started in between.
- */
-async function writeStack(
+async function saveNode(
   context: EditContext,
   plan: AgentPlanView,
-  stack: AgentPlanStack,
-): Promise<Refusal | null> {
-  const proposed = editablePlanInput(plan);
-
-  try {
-    await context.services.agentPlanService.save(context.userId, plan.id, {
-      ...proposed,
-      nodes: proposed.nodes.map((node) =>
-        node.id === stack.id ? stack : node,
-      ),
-    });
-
-    return null;
-  } catch (error: unknown) {
-    if (!(error instanceof AgentError)) throw error;
-    if (error.code === "plan_conflict") {
-      return refuseWithPlan(context, plan.id, CONFLICT);
-    }
-    if (error.code === "plan_pause_required") {
-      return refuseWithPlan(context, plan.id, LOCKED);
-    }
-    throw error;
+  request: RequestPayload<"plan_node_save">,
+): Promise<PicaMobilePlanEditOutcome> {
+  const choices = await readChoices(context, plan);
+  if (choices === NO_CHOICES) {
+    return refuse(
+      PICA_MOBILE_ERROR_CODE.FORBIDDEN,
+      "The account may not choose models in the workspace of this plan.",
+    );
   }
+  const models = new PicaMobilePlanModels(plan, choices);
+  const result = await models.save(
+    request,
+    context.userId,
+    context.services.agentPlanService,
+  );
+  if (result !== "saved" && result !== "unchanged") {
+    return refuse(
+      PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
+      `The plan cannot use this selection (${result}).`,
+      { reason: result },
+    );
+  }
+  const current = await readPlanEdit(context, plan.id);
+  // An unchanged selection skipped the transaction and its revision and lock checks.
+  if (result === "unchanged") {
+    if (!current.canEdit) throw new AgentError("forbidden");
+    if (current.revision !== request.expectedRevision)
+      return refuseWithPlan(context, plan.id, CONFLICT);
+    if (current.state !== "idle")
+      return refuseWithPlan(context, plan.id, LOCKED);
+  }
+  return answered({
+    type: "plan_node_saved",
+    payload: { nodeId: request.nodeId, plan: current },
+  });
 }
 
-/**
- * Checks a stack save in the order right, revision, lock, stack and entries,
- * then saves it.
- */
-async function saveStack(
+/** Both explicit saves check the right, revision and lock before resolving a choice. */
+async function saveEdit(
   context: EditContext,
-  request: RequestPayload<"plan_stack_save">,
+  request: Extract<
+    PicaMobilePlanEditRequest,
+    { type: "plan_stack_save" | "plan_node_save" }
+  >,
 ): Promise<PicaMobilePlanEditOutcome> {
   const { services, userId } = context;
-  const plan = await services.agentPlanService.view(userId, request.planId);
+  const { planId, expectedRevision } = request.payload;
+  const plan = await services.agentPlanService.view(userId, planId);
 
   if (!plan.canEdit) {
     return refuse(
@@ -552,7 +485,7 @@ async function saveStack(
     );
   }
 
-  if (plan.revision !== request.expectedRevision) {
+  if (plan.revision !== expectedRevision) {
     return refuseWithPlan(context, plan.id, CONFLICT);
   }
 
@@ -562,6 +495,31 @@ async function saveStack(
     return refuseWithPlan(context, plan.id, LOCKED);
   }
 
+  try {
+    if (request.type === "plan_node_save")
+      return await saveNode(context, plan, request.payload);
+    return await saveStack(context, plan, request.payload);
+  } catch (error: unknown) {
+    if (!(error instanceof AgentError)) throw error;
+    if (
+      error.code === "plan_conflict" ||
+      (context.withModels && error.code === "plan_context_changed")
+    )
+      return refuseWithPlan(context, plan.id, CONFLICT);
+    if (
+      error.code === "plan_pause_required" ||
+      (context.withModels && error.code === "plan_running")
+    )
+      return refuseWithPlan(context, plan.id, LOCKED);
+    throw error;
+  }
+}
+
+async function saveStack(
+  context: EditContext,
+  plan: AgentPlanView,
+  request: RequestPayload<"plan_stack_save">,
+): Promise<PicaMobilePlanEditOutcome> {
   const stack = planStacks(plan).find((node) => node.id === request.stackId);
 
   if (stack === undefined) {
@@ -588,9 +546,13 @@ async function saveStack(
 
   // An unchanged stack is no new revision, as an unchanged edit on the plan page.
   if (JSON.stringify(entries) !== JSON.stringify(stack.entries)) {
-    const refusal = await writeStack(context, plan, { ...stack, entries });
-
-    if (refusal !== null) return refusal;
+    const proposed = editablePlanInput(plan);
+    await context.services.agentPlanService.save(context.userId, plan.id, {
+      ...proposed,
+      nodes: proposed.nodes.map((node) =>
+        node.id === stack.id ? { ...stack, entries } : node,
+      ),
+    });
   }
 
   return answered({
@@ -691,29 +653,32 @@ async function answerRequest(
         type: "plan_edit",
         payload: await readPlanEdit(context, request.payload.planId),
       });
+    case "plan_models_get":
+      return readModels(context, request.payload.planId);
     case "plan_ticket_search":
       return searchTickets(context, request.payload);
     case "plan_stack_save":
-      return saveStack(context, request.payload);
+    case "plan_node_save":
+      return saveEdit(context, request);
     case "plan_start":
       return startPlan(context, request.payload);
   }
 }
 
 /**
- * Reads plans, chooses the tickets of their stacks and starts them for Pica
- * Mobile (`plans.edit.v1`).
+ * Reads and starts plans and saves explicit stack and model changes for Pica Mobile.
  * @remarks
  * Every request starts from the account the session belongs to right now and
  * goes through the services of the plan page: the same visibility, the same
  * rights to change (`canEdit`) and to run (`canRun`) a plan, the same save
  * with its revision check and the same Play command. A plan the account may
- * not read is `not_found`. A stack is saved only while no run of the plan is
+ * not read is `not_found`. An edit is saved only while no run of the plan is
  * running, pausing, paused or stopping, stricter than the plan page, which
  * lets a paused plan change. Changing the structure of a plan and
  * controlling runs are no part of it.
  */
 export class PagesPicaMobilePlanEdit implements PicaMobilePlanEditor {
+  public readonly supportsModels = true;
   private readonly resolveServices: ServicesResolver;
 
   /**
@@ -743,7 +708,10 @@ export class PagesPicaMobilePlanEdit implements PicaMobilePlanEditor {
     }
 
     try {
-      return await answerRequest({ services, userId: user.id }, request);
+      return await answerRequest(
+        { services, userId: user.id, withModels: requestsPlanModels(request) },
+        request,
+      );
     } catch (error: unknown) {
       const refusal = translateEditError(error);
 

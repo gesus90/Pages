@@ -51,6 +51,8 @@ function RunDetailBody({
 }): React.ReactElement {
   const { context } = page;
   const { t } = context;
+  const deliveryFailure = (code: string): string =>
+    code === "sessionLost" ? t("chat.error.sessionLost") : code;
   const automation = page.pageData.automations.find(
     (entry) => entry.id === detail.automationId,
   );
@@ -96,7 +98,9 @@ function RunDetailBody({
                 <span className="font-medium">
                   {t(`automations.run.states.${delivery.state}`)}
                 </span>
-                {delivery.errorCode ? ` · ${delivery.errorCode}` : null}
+                {delivery.errorCode
+                  ? ` · ${deliveryFailure(delivery.errorCode)}`
+                  : null}
               </li>
             ))}
           </ul>

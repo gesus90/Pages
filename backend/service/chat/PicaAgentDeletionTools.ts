@@ -43,7 +43,6 @@ async function invoke(work: () => Promise<unknown>): Promise<PicaToolOutcome> {
 export function registerPicaAgentDeletionTools(
   registry: RuntimeToolRegistry,
   service: AgentDeletionService,
-  spend: () => boolean,
 ): void {
   registry.register<z.infer<typeof AGENT_SCHEMA>, PicaToolOutcome>({
     id: "agents_delete_preview",
@@ -53,7 +52,6 @@ export function registerPicaAgentDeletionTools(
     outputSchema: PICA_TOOL_OUTCOME,
     execute: async ({ agentId }, context) => {
       await context.authorize();
-      if (!spend()) return { ok: false, result: null, error: "STEP_LIMIT" };
       return invoke(() => service.preview(context.userId, agentId));
     },
   });
@@ -65,7 +63,6 @@ export function registerPicaAgentDeletionTools(
     outputSchema: PICA_TOOL_OUTCOME,
     execute: async ({ agentId, previewId, operationId }, context) => {
       await context.authorize();
-      if (!spend()) return { ok: false, result: null, error: "STEP_LIMIT" };
       return invoke(() =>
         service.delete(context.userId, agentId, previewId, operationId),
       );
@@ -79,7 +76,6 @@ export function registerPicaAgentDeletionTools(
     outputSchema: PICA_TOOL_OUTCOME,
     execute: async ({ agentId, operationId }, context) => {
       await context.authorize();
-      if (!spend()) return { ok: false, result: null, error: "STEP_LIMIT" };
       return invoke(() =>
         service.restore(context.userId, agentId, operationId),
       );
@@ -93,7 +89,6 @@ export function registerPicaAgentDeletionTools(
     outputSchema: PICA_TOOL_OUTCOME,
     execute: async ({ cursor, limit }, context) => {
       await context.authorize();
-      if (!spend()) return { ok: false, result: null, error: "STEP_LIMIT" };
       return invoke(() =>
         service.deleted(context.userId, cursor ?? null, limit ?? 50),
       );

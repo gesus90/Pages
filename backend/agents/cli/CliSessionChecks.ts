@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { AgentError } from "@/backend/error/AgentErrors";
 import { AgentPlanCancelledError } from "@/backend/error/AgentPlanCancelledError";
 import { AgentStepFailedError } from "@/backend/error/AgentStepFailedError";
@@ -8,11 +10,14 @@ import {
   openCodeModelProvider,
 } from "@/definition/AgentConnection";
 import { hasChatAdapter } from "@/definition/AgentModelConsumers";
+import { isStableVersionAtLeast } from "@/definition/AgentToolVersion";
 
 import { createCliEnvironment } from "./CliEnvironment";
 import { isOpenCodeApiAgent } from "./OpenCodeAgentModel";
 
 import type { AgentPlanSessionInput } from "@/backend/agents/AgentPlanExecution";
+import type { AgentToolLocation } from "@/backend/service/agents/tools/AgentToolContracts";
+import type { AgentToolId } from "@/definition/AgentTools";
 import type { AcpDriver } from "@/backend/agents/acp/AcpDriver";
 import type { AcpNamespaceOwner } from "@/definition/AcpResource";
 import type {
@@ -46,8 +51,41 @@ export interface VerifiedStart {
   /** The ACP entry point of this CLI connection. */
   readonly adapter: string | null;
   readonly adapterVersion?: string | null;
+  /** The exact generations the tool supervisor reserved for this Pica turn. */
+  readonly picaCodexReleases?: readonly [string, string];
   readonly credentials?: CliCredentialAccess;
   readonly browser?: Awaited<ReturnType<typeof agentPlaywrightServer>>;
+}
+
+function managedRelease(
+  location: AgentToolLocation | undefined,
+  minimum: string,
+): string {
+  if (
+    location?.source !== "managed" ||
+    !location.release ||
+    !location.version ||
+    !isStableVersionAtLeast(location.version, minimum) ||
+    !path.isAbsolute(location.release) ||
+    path.basename(path.dirname(location.release)) !== "releases" ||
+    !location.file.startsWith(`${location.release}${path.sep}`)
+  )
+    throw new AgentError("plan_acp_adapter_unsupported");
+  return location.release;
+}
+
+/** Refuses an unverified or outdated combination before Pica can start a worker. */
+export function requirePicaCodexPair(
+  input: AgentPlanSessionInput,
+  locations?: ReadonlyMap<AgentToolId, AgentToolLocation>,
+): VerifiedStart["picaCodexReleases"] {
+  if (!input.chat?.isManagedPicaCodex) return undefined;
+  if (input.agent.connection.provider !== "codex_cli")
+    throw new AgentError("provider_invalid");
+  return [
+    managedRelease(locations?.get("codex"), "0.177.0"),
+    managedRelease(locations?.get("codex_acp"), "2.14.0"),
+  ];
 }
 
 /**

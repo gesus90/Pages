@@ -1,4 +1,5 @@
 import { redactCredentials } from "@/backend/security/AgentTextSafety";
+import { reportedCall } from "@/backend/service/agents/sessions/AgentSessionRecorderEvents";
 
 import type { SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk";
 import type { ChatJobToolEvent } from "@/definition/ChatJob";
@@ -41,19 +42,6 @@ function contentText(
     return entry.content.type === "text" ? [entry.content.text] : [];
   });
   return parts.length > 0 ? parts.join("\n") : null;
-}
-
-function toolName(update: ToolUpdate): string | null {
-  const meta = update._meta;
-  const claude =
-    typeof meta === "object" && meta !== null
-      ? Reflect.get(meta, "claudeCode")
-      : null;
-  const name: unknown =
-    typeof claude === "object" && claude !== null
-      ? Reflect.get(claude, "toolName")
-      : null;
-  return typeof name === "string" ? name : null;
 }
 
 /** The text of a call, or the one of its earlier state when the update names none. */
@@ -132,6 +120,7 @@ function nextCall(
  */
 export class PicaAcpToolCalls {
   private readonly calls = new Map<string, PicaNativeToolEvent>();
+  private readonly bridgeCalls = new Set<string>();
 
   /**
    * Reads one update.
@@ -140,8 +129,15 @@ export class PicaAcpToolCalls {
    */
   public read(update: SessionUpdate, turn: number): PicaNativeToolEvent | null {
     if (!isToolUpdate(update)) return null;
-    const name = toolName(update);
-    if (isOwnTool(name)) return null;
+    const { toolName } = reportedCall(update.rawInput, update._meta);
+    const name = toolName || null;
+    // A later progress notification can carry only the ID of an MCP call.
+    if (isOwnTool(name) || this.bridgeCalls.has(update.toolCallId)) {
+      if (update.status === "completed" || update.status === "failed")
+        this.bridgeCalls.delete(update.toolCallId);
+      else this.bridgeCalls.add(update.toolCallId);
+      return null;
+    }
     const next = nextCall(
       update,
       name,

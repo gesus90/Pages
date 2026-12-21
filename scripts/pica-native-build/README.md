@@ -1,6 +1,8 @@
 # Pica native candidate builders
 
-These builders produce the native Codex and OpenCode candidates that Pica's chat selects. They establish neither runtime safety nor acceptance by themselves: Pages starts a candidate only after `PicaNativeArtifact` has verified the installed copy against its manifest and pinned patch, and each Codex thread start must still return the policy acknowledgement. Claude Code has no non-MCP native producer; its Pica launch stays refused. Review this code and the native patches before any future build. Byte-for-byte reproducibility is not established: the manifest records pinned inputs, commands and resulting hashes, not a reproducibility proof.
+These builders produce the OpenCode candidate and the legacy Codex build used for explicit Pica rollback and read-only employees. Managed Pica Codex uses the published CLI and adapter pair.
+
+Pages starts a native candidate only after `PicaNativeArtifact` has verified the installed copy against its manifest and pinned patch. Each legacy Codex thread start must also return the policy acknowledgement. Review this code and the native patches before any future build. The manifest records pinned inputs, commands and resulting hashes. Byte-for-byte reproducibility has yet to be established.
 
 ## Input contract
 

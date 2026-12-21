@@ -38,6 +38,7 @@ function textChunk(
 
 function fullSink(): MockedSink {
   return {
+    activity: vi.fn(),
     closed: vi.fn(),
     compaction: vi.fn(),
     content: vi.fn(),

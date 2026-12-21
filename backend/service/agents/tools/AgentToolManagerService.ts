@@ -366,6 +366,8 @@ export class AgentToolManagerService {
     readonly instanceId: string;
     /** Whether the session runs natively on the host, as YOLO does. */
     readonly isNative?: boolean;
+    /** Only legacy Codex chats and read-only employees need the bundled adapter. */
+    readonly isChat?: boolean;
   }): Promise<ReadonlyMap<AgentToolId, AgentToolLocation>> {
     await this.start();
     if (input.browser && !this.enabled().has("playwright_mcp"))
@@ -374,20 +376,25 @@ export class AgentToolManagerService {
         "missing_dependency",
         "disabled",
       );
-    const ids: AgentToolId[] = [
+    const isLegacyCodex =
+      input.provider === "codex_cli" && input.isChat && !input.isNative;
+    const required = agentToolDependencyClosure([
       "node",
       ...(input.isNative === true ? [] : ["bubblewrap" as const]),
-      ...providerToolIds(input.provider),
+      ...(isLegacyCodex ? ["codex" as const] : providerToolIds(input.provider)),
       ...(input.browser ? ["chromium" as const] : []),
-    ];
-    const required = agentToolDependencyClosure(ids);
+    ]);
     this.supervisor.reserve(input.instanceId, [...required]);
     try {
-      return await resolvePublishedCombination(
+      const locations = await resolvePublishedCombination(
         this.dependencies.files,
         required,
         (id) => this.ensureTool(id),
       );
+      if (!isLegacyCodex) return locations;
+      const pica = await import("@/backend/agents/cli/CliPicaSessionSetup");
+      const adapter = pica.bundledPicaCodexAdapter();
+      return new Map(locations).set("codex_acp", adapter);
     } catch (error: unknown) {
       this.supervisor.release(input.instanceId);
       throw error;

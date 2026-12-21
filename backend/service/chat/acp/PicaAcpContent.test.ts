@@ -179,7 +179,6 @@ it("opens the prompt with the instructions and the conversation", () => {
       { fileName: "f.txt", contentType: "text/plain", size: 3, text: null },
     ],
     steps: [],
-    isLastStep: false,
     nativeTools: true,
   });
 });

@@ -21,7 +21,7 @@ function doubleOf<Type>(value: unknown): Type {
 
 const context = doubleOf<RuntimeExecutionContext>({ userId: "u1" });
 
-function setup(isSpendable: boolean): {
+function setup(): {
   registered: Registered[];
   run: ReturnType<typeof vi.fn>;
 } {
@@ -30,16 +30,12 @@ function setup(isSpendable: boolean): {
     register: vi.fn((tool: Registered) => registered.push(tool)),
   });
   const run = vi.fn(async () => ({ ok: true, result: "r", error: null }));
-  registerPicaAdminTools(
-    registry,
-    doubleOf<PicaAdminService>({ run }),
-    () => isSpendable,
-  );
+  registerPicaAdminTools(registry, doubleOf<PicaAdminService>({ run }));
   return { registered, run };
 }
 
 it("registers every admin tool for administrators", () => {
-  const { registered } = setup(true);
+  const { registered } = setup();
 
   expect(registered.map((tool) => tool.id)).toEqual([
     "admin_browser_open",
@@ -53,8 +49,8 @@ it("registers every admin tool for administrators", () => {
   );
 });
 
-it("runs the service while the turn budget lasts", async () => {
-  const { registered, run } = setup(true);
+it("runs the service with the caller context", async () => {
+  const { registered, run } = setup();
 
   await expect(registered[0].execute({ a: 1 }, context)).resolves.toEqual({
     ok: true,
@@ -64,13 +60,9 @@ it("runs the service while the turn budget lasts", async () => {
   expect(run).toHaveBeenCalledWith("admin_browser_open", { a: 1 }, context);
 });
 
-it("refuses with STEP_LIMIT when the budget is spent", async () => {
-  const { registered, run } = setup(false);
-
-  await expect(registered[0].execute({}, context)).resolves.toEqual({
-    ok: false,
-    result: null,
-    error: "STEP_LIMIT",
-  });
-  expect(run).not.toHaveBeenCalled();
+it("passes repeated calls to the service", async () => {
+  const { registered, run } = setup();
+  await registered[0].execute({}, context);
+  await registered[0].execute({}, context);
+  expect(run).toHaveBeenCalledTimes(2);
 });

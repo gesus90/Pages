@@ -27,7 +27,6 @@ export function registerPicaRepositoryTools(
   registry: RuntimeToolRegistry,
   parts: {
     readonly service: Pick<RepositoryReadService, "run">;
-    readonly spend: () => boolean;
   },
 ): void {
   for (const tool of Object.keys(REPOSITORY_READ_SCHEMAS).filter(
@@ -42,8 +41,6 @@ export function registerPicaRepositoryTools(
       outputSchema: PICA_TOOL_OUTCOME,
       execute: async (input, context) => {
         await context.authorize();
-        if (!parts.spend())
-          return { ok: false, error: "STEP_LIMIT", result: null };
         try {
           const result = JSON.stringify(
             await parts.service.run(context.userId, tool, input),

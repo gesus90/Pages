@@ -97,6 +97,7 @@ export type PicaMobilePlansClientMessage =
       readonly payload: {
         readonly since: number | null;
         readonly flow?: boolean;
+        readonly details?: boolean;
       };
     }
   | {
@@ -105,6 +106,7 @@ export type PicaMobilePlansClientMessage =
       readonly payload: {
         readonly planId: string;
         readonly flow?: boolean;
+        readonly details?: boolean;
         readonly runId?: string;
       };
     }
@@ -294,7 +296,7 @@ function parsePlansSyncPayload(
       }
     : reject(
         PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
-        'The payload of "plans_sync" needs a "since" that is null or an integer of at least 1 and an optional boolean "flow".',
+        'The payload of "plans_sync" needs a "since" that is null or an integer of at least 1. Optional "flow" and "details" must be booleans.',
         requestId,
       );
 }
@@ -312,7 +314,7 @@ function parsePlanGetPayload(
       }
     : reject(
         PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
-        'The payload of "plan_get" needs a "planId" of 1 to 200 characters, an optional boolean "flow" and an optional "runId" of 1 to 200 characters.',
+        'The payload of "plan_get" needs a "planId" of 1 to 200 characters and accepts a "runId" of 1 to 200 characters. Optional "flow" and "details" must be booleans.',
         requestId,
       );
 }

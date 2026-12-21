@@ -3,14 +3,15 @@ import {
   readAcpUpdate,
 } from "@/backend/agents/acp/AcpEvents";
 
+import { PicaAcpHeartbeat } from "./PicaAcpHeartbeat";
+import { PicaAcpToolCalls } from "./PicaAcpToolCalls";
+
 import type {
   ContentBlock,
   PromptCapabilities,
   SessionUpdate,
   Usage,
 } from "@agentclientprotocol/sdk";
-import { PicaAcpToolCalls } from "./PicaAcpToolCalls";
-
 import type { PicaNativeToolEvent } from "./PicaAcpToolCalls";
 import type { AcpSessionListener } from "@/backend/agents/acp/AcpChat";
 import type { PicaCodexListener } from "@/backend/agents/acp/PicaCodexRequests";
@@ -26,6 +27,7 @@ const CLAUDE_COMPACTION_TOOL = "compact";
 
 /** Where the updates of a Pica session go. */
 export interface PicaAcpUpdateSink {
+  readonly activity?: () => void;
   readonly picaCodex?: PicaCodexListener;
   readonly picaHelper?: () => string | null;
   /** Whether the adapter announced a supported way to inject messages into a running turn. */
@@ -206,6 +208,8 @@ function readTokens(
  * as the adapter reports it, an estimated cost marked as such.
  */
 export class PicaAcpUpdates implements AcpSessionListener {
+  /** Tracks the session behind the current update stream. */
+  public readonly heartbeat = new PicaAcpHeartbeat();
   public readonly picaCodex: PicaCodexListener | undefined;
   /** The helper path the current turn of a Claude Code chat may run; absent for other runners. */
   public readonly picaHelper: (() => string | null) | undefined;
@@ -224,6 +228,11 @@ export class PicaAcpUpdates implements AcpSessionListener {
     this.picaHelper = sink.picaHelper;
   }
 
+  /** Binds the transport check before the adapter starts the handshake. */
+  public readonly connected = (isAlive: () => boolean): void => {
+    this.heartbeat.connected(isAlive);
+  };
+
   /** Reports the negotiated contract independently of turn and queue state. */
   public readonly initialized = (
     canSteer: boolean,
@@ -234,6 +243,7 @@ export class PicaAcpUpdates implements AcpSessionListener {
 
   /** Receives one update of the adapter. */
   public readonly update = (update: SessionUpdate): void => {
+    this.sink.activity?.();
     if (update.sessionUpdate === "usage_update") {
       this.sink.context(readContext(update), readCost(update, this.options));
       return;
@@ -272,6 +282,7 @@ export class PicaAcpUpdates implements AcpSessionListener {
 
   /** Receives the end of the connection to the adapter. */
   public readonly closed = (): void => {
+    this.heartbeat.closed();
     this.sink.closed();
   };
 

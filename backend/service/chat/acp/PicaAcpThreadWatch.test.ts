@@ -26,7 +26,7 @@ it("rejects a waiting turn when the adapter closes", async () => {
   const watch = new PicaAcpThreadWatch();
   const waiting = watch.ended(new AbortController().signal);
   watch.close();
-  await expect(waiting).rejects.toMatchObject({ code: "providerFailed" });
+  await expect(waiting).rejects.toMatchObject({ code: "sessionLost" });
 });
 
 it("rejects at once after close until reset", async () => {
@@ -34,7 +34,7 @@ it("rejects at once after close until reset", async () => {
   const signal = new AbortController().signal;
   watch.close();
   await expect(watch.ended(signal)).rejects.toMatchObject({
-    code: "providerFailed",
+    code: "sessionLost",
   });
   watch.reset();
   watch.observe(true);

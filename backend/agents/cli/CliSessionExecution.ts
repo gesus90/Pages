@@ -55,11 +55,13 @@ import {
   recordGitHubNamespace,
   requireAcpMode,
   requireAdapter,
+  requirePicaCodexPair,
   sessionAcpProvider,
   sessionContainment,
   validateSessionStatus,
 } from "./CliSessionChecks";
 import {
+  managedPicaCodexWorker,
   openCliAcpSession,
   prepareCliGitHubAccess,
   prepareScopedClaudeHome,
@@ -292,6 +294,7 @@ export class CliSessionExecution implements PlanSessionRunner {
     if (provider === null) throw new AgentError("provider_invalid");
     const unsupported = sessionRunOptionError(input);
     if (unsupported !== null) throw new AgentError(unsupported);
+    const picaCodexReleases = requirePicaCodexPair(input, locations);
     const { store, locator } = this.dependencies;
     const home = await store.prepare(id, provider);
     try {
@@ -329,6 +332,7 @@ export class CliSessionExecution implements PlanSessionRunner {
         file: location.path,
         adapter: acpAdapter,
         adapterVersion,
+        picaCodexReleases,
         credentials: status.credentials,
       };
     } catch (error: unknown) {
@@ -394,11 +398,10 @@ export class CliSessionExecution implements PlanSessionRunner {
   /**
    * Starts the ACP adapter of the runner and its session in the stored mode.
    * @remarks
-   * "Lesend" runs inside the read-only namespace, which mounts the whole host
-   * read-only and hides only the instance folders of Pages. YOLO runs as a
-   * native process of the account, with its real home, its login PATH and
-   * the MCP servers configured on the host, framed only by its worker unit,
-   * which confirms its process ownership and ends every child.
+   * Pica Codex receives a turn-specific home and the Pages bridge. Its
+   * adapter runs natively in both modes. The worker unit confirms process
+   * ownership and ends every child. Other reading sessions use the
+   * read-only namespace where available.
    */
   private async spawnAcp(
     driver: AcpDriver,
@@ -623,10 +626,10 @@ export class CliSessionExecution implements PlanSessionRunner {
   }
 
   /**
-   * Starts a YOLO worker natively, or wraps a "Lesend" worker in the read-only namespace.
+   * Selects the private Pica Codex worker, native YOLO or a read-only namespace.
    * @remarks
-   * YOLO never runs in bubblewrap and does not need it installed. "Lesend"
-   * keeps the rules of {@link requireAcpIsolation}.
+   * Managed Pica runs the adapter natively and lets Codex isolate its
+   * commands. Other reading sessions follow {@link requireAcpIsolation}.
    */
   private async isolateWorker(
     worker: CliSessionRequest,
@@ -638,6 +641,11 @@ export class CliSessionExecution implements PlanSessionRunner {
     readonly isIsolated: boolean;
   }> {
     const mode = input.options.access;
+    if (input.chat?.isManagedPicaCodex)
+      return {
+        request: await managedPicaCodexWorker(worker, input, start),
+        isIsolated: false,
+      };
     if (start.host)
       return {
         request: nativeHostRequest(worker, start.host),

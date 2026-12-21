@@ -116,17 +116,17 @@ Read [GUIDELINES.md](GUIDELINES.md) before changing source; coding agents must
 also follow [AGENTS.md](AGENTS.md). Keep changes focused. The
 [development guide](docs/Development.md) covers repository layout and commands.
 The previous tests and CI were removed for a separate rebuild; see the
-[restart inventory](docs/TestCiRemoval.md). The new
-[backend unit-test foundation](docs/BackendTesting.md) provides `test:backend`
-and the measurement scope; behavior tests are added separately. The
+[restart inventory](docs/TestCiRemoval.md). Run the
+[backend suite](docs/BackendTesting.md) with `pnpm run test:backend` and the
+[frontend suite](docs/FrontendTesting.md) with `pnpm run test:frontend`. The
 [PostgreSQL integration suite](docs/PostgresIntegration.md) provides
 `test:integration` with its own report. Every push to
-`main` runs the backend tests and coverage in CI; the coverage tables and
-reports are kept with the checked-out revision. Follow the validation scope of
+`main` runs the suites in separate workflows. Each keeps its reports with
+the checked-out revision. Follow the validation scope of
 your assignment and report only checks actually executed.
 
 Every push to `main` also runs the `Pages check` job with `pnpm run check` and
-`pnpm run lint`. This workflow runs no tests; backend tests run separately.
+`pnpm run lint`. This workflow runs no tests.
 
 ## Security notes
 

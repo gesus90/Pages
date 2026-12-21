@@ -49,7 +49,9 @@ function setup(options: {
   };
   const parts: AgentChatHistoryParts = {
     history: doubleOf<AgentChatHistory>(history),
-    admit: vi.fn(async () => options.isAdmitted ?? true),
+    admit: vi.fn(async () => {
+      if (options.isAdmitted === false) throw new Error("denied");
+    }),
   };
   registerAgentChatHistoryTools(registry, parts);
   const tool = (id: string): Registered => {
@@ -83,15 +85,14 @@ it("adds a hint when nothing matches", async () => {
   expect(outcome.result).toContain("hint");
 });
 
-it("refuses a search and a read beyond the step budget", async () => {
+it("refuses a search and a read when authorization fails", async () => {
   const { history, tool } = setup({ isAdmitted: false });
-  const expected = { ok: false, result: null, error: "STEP_LIMIT" };
   await expect(
     tool(AGENT_HISTORY_SEARCH_TOOL).execute({}, context),
-  ).resolves.toEqual(expected);
+  ).rejects.toThrow("denied");
   await expect(
     tool(AGENT_HISTORY_READ_TOOL).execute({}, context),
-  ).resolves.toEqual(expected);
+  ).rejects.toThrow("denied");
   expect(history.search).not.toHaveBeenCalled();
 });
 

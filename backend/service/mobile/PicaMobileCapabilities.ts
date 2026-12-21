@@ -30,6 +30,9 @@ function planCapabilities(
   return [
     PICA_MOBILE_CAPABILITY.PLANS_V1,
     PICA_MOBILE_CAPABILITY.PLANS_FLOW_V1,
+    ...(plans.supportsFlowDetails === true
+      ? [PICA_MOBILE_CAPABILITY.PLANS_FLOW_DETAILS_V1]
+      : []),
     ...(plans.readsTeamRuns === true
       ? [PICA_MOBILE_CAPABILITY.PLANS_TEAM_V1]
       : []),
@@ -37,6 +40,9 @@ function planCapabilities(
       ? []
       : [PICA_MOBILE_CAPABILITY.PLANS_CONTROL_V1]),
     ...(plans.edit === undefined ? [] : [PICA_MOBILE_CAPABILITY.PLANS_EDIT_V1]),
+    ...(plans.edit?.supportsModels === true
+      ? [PICA_MOBILE_CAPABILITY.PLANS_EDIT_MODELS_V1]
+      : []),
   ];
 }
 

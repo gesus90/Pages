@@ -19,7 +19,7 @@ interface RegisteredTool {
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
-function setup(isBudgetLeft = true): {
+function setup(): {
   run: (id: string, input: unknown) => Promise<unknown>;
   service: {
     preview: ReturnType<typeof vi.fn>;
@@ -48,7 +48,6 @@ function setup(isBudgetLeft = true): {
   registerPicaAgentDeletionTools(
     registry,
     service as unknown as AgentDeletionService,
-    () => isBudgetLeft,
   );
   const run = (id: string, input: unknown): Promise<unknown> => {
     const tool = tools.get(id);
@@ -93,14 +92,14 @@ it("runs every operation through the service", async () => {
   expect(authorize).toHaveBeenCalledTimes(5);
 });
 
-it("refuses every operation when the step budget is spent", async () => {
-  const { run, service } = setup(false);
-  const refusal = { ok: false, result: null, error: "STEP_LIMIT" };
+it("refuses every operation when authorization fails", async () => {
+  const { run, service, authorize } = setup();
+  authorize.mockRejectedValue(new Error("denied"));
 
-  await expect(run("agents_delete_preview", {})).resolves.toEqual(refusal);
-  await expect(run("agents_delete", {})).resolves.toEqual(refusal);
-  await expect(run("agents_restore", {})).resolves.toEqual(refusal);
-  await expect(run("agents_deleted_list", {})).resolves.toEqual(refusal);
+  await expect(run("agents_delete_preview", {})).rejects.toThrow("denied");
+  await expect(run("agents_delete", {})).rejects.toThrow("denied");
+  await expect(run("agents_restore", {})).rejects.toThrow("denied");
+  await expect(run("agents_deleted_list", {})).rejects.toThrow("denied");
   expect(service.preview).not.toHaveBeenCalled();
 });
 

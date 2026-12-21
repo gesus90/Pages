@@ -1,17 +1,25 @@
+import { lstat, mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { stringify } from "smol-toml";
+
+import { PAGES_MCP_SERVER } from "@/backend/agents/acp/AcpLaunch";
 import { AcpSession } from "@/backend/agents/acp/AcpSession";
 import { AcpCleanupUnconfirmedError } from "@/backend/error/AcpCleanupUnconfirmedError";
+import { AgentError } from "@/backend/error/AgentErrors";
 import { pinnedAgentToolDriver } from "@/backend/service/agents/tools/AgentToolSession";
 
 import { prepareClaudePlanSessionHome } from "./ClaudePlanSessionHome";
 import {
   acpMcpServers,
+  acpSessionPurpose,
   acpSessionRequest,
   isolationLabel,
 } from "./CliAcpLaunch";
 import { createCliEnvironment } from "./CliEnvironment";
+import { nativeHostRequest } from "./CliNativeHost";
 import { captureOwnedNamespace } from "./CliOwnedNamespace";
+import { jobTemporaryDirectory } from "./CliPlanTemporaryDirectory";
 
 import type {
   AgentPlanSessionInput,
@@ -31,7 +39,7 @@ import type {
   prepareClaudePlanSessionHome as prepareClaudeHomeFn,
 } from "./ClaudePlanSessionHome";
 import type { planAcpLaunch } from "./CliAcpLaunch";
-import type { CliSessionRequest } from "./CliContracts";
+import type { CliHome, CliSessionRequest } from "./CliContracts";
 import type { VerifiedStart } from "./CliSessionChecks";
 import type {
   CliGitHubAccess,
@@ -139,9 +147,15 @@ export function openCliAcpSession(
     releaseTemporaryDirectory,
     claudeQuota,
   } = context;
+  const isolation = isolationLabel(
+    isIsolated,
+    mode,
+    driver,
+    acpSessionPurpose(input),
+  );
   return new AcpSession(child, channel.stream, {
     instanceId: input.instanceId,
-    // A Pica chat runs its own verified build, so the host tool's version, which may be newer, is no pin for it.
+    // Only the legacy bundles report a different version from the managed pair.
     driver: pinnedAgentToolDriver(
       driver,
       picaBundle?.version ?? picaNative?.version ?? start.adapterVersion,
@@ -153,7 +167,7 @@ export function openCliAcpSession(
     }),
     observer: control.observer,
     signal: control.signal,
-    isolation: `${isolationLabel(isIsolated, mode, driver)}; ${limited.label}`,
+    isolation: `${isolation}; ${limited.label}`,
     containment,
     github: github?.status,
     redact,
@@ -180,7 +194,124 @@ export function openCliAcpSession(
   });
 }
 
-/** Prepares the native Pica build and Codex bundle a chat starts with. */
+function requirePicaBridge(input: AgentPlanSessionInput): void {
+  const servers = input.chat?.mcpServers;
+  const server = servers?.[0];
+  if (
+    servers?.length !== 1 ||
+    !server ||
+    !("type" in server) ||
+    server.type !== "http" ||
+    server.name !== PAGES_MCP_SERVER ||
+    !server.headers.some(
+      (header) => header.name === "Authorization" && header.value,
+    )
+  )
+    throw new AgentError("plan_mcp_unavailable");
+}
+
+function isWithin(directory: string, file: string): boolean {
+  return file === directory || file.startsWith(`${directory}${path.sep}`);
+}
+
+/** Ensures neither the private profile nor the connection can be reached through a grant. */
+async function requireSeparateDirectories(
+  grants: readonly string[],
+  home: CliHome,
+  connection: CliHome,
+): Promise<void> {
+  const login = path.join(connection.config, "auth.json");
+  if (!(await lstat(login)).isFile()) throw new AgentError("cli_not_logged_in");
+  const privatePaths = await Promise.all([
+    realpath(home.root),
+    realpath(login),
+  ]);
+  for (const grant of grants) {
+    if (
+      grant === path.parse(grant).root ||
+      (await realpath(grant)) !== grant ||
+      privatePaths.some((file) => isWithin(grant, file))
+    )
+      throw new AgentError("plan_permission_mode_unenforceable");
+  }
+}
+
+/**
+ * Gives Codex only the chosen connection's login in a fresh home owned by
+ * the job cleanup. A link lets the CLI refresh its file-backed login in place.
+ * The shell receives no grant for either end of the link.
+ */
+export async function managedPicaCodexWorker(
+  worker: CliSessionRequest,
+  input: AgentPlanSessionInput,
+  start: VerifiedStart,
+): Promise<CliSessionRequest> {
+  const { picaCodexReleases, host } = start;
+  if (
+    !picaCodexReleases ||
+    worker.provider !== "codex_cli" ||
+    process.platform !== "linux" ||
+    Boolean(host) !== (input.options.access === "yolo")
+  )
+    throw new AgentError("plan_permission_mode_unenforceable");
+  requirePicaBridge(input);
+  const root = jobTemporaryDirectory(input.instanceId);
+  const home: CliHome = {
+    root,
+    config: path.join(root, "codex"),
+    home: path.join(root, "home"),
+    work: input.directory,
+  };
+  const [cli, adapter] = picaCodexReleases;
+  await requireSeparateDirectories(
+    [cli, adapter, input.directory],
+    home,
+    start.home,
+  );
+  await mkdir(home.config, { mode: 0o700 });
+  await mkdir(home.home, { mode: 0o700 });
+  await symlink(
+    path.join(start.home.config, "auth.json"),
+    path.join(home.config, "auth.json"),
+  );
+  const filesystem = {
+    ":minimal": "read",
+    [cli]: "read",
+    [adapter]: "read",
+    [input.directory]: "write",
+  };
+  const configuration = host
+    ? { web_search: "live" }
+    : {
+        default_permissions: "pica",
+        approval_policy: "on-request",
+        approvals_reviewer: "user",
+        web_search: "live",
+        permissions: { pica: { filesystem } },
+        shell_environment_policy: {
+          inherit: "none",
+          set: { PATH: "/usr/local/bin:/usr/bin:/bin", HOME: home.home },
+        },
+      };
+  await writeFile(
+    path.join(home.config, "config.toml"),
+    stringify(configuration),
+    { mode: 0o600, flag: "wx" },
+  );
+  const request = { ...worker, home, isWorkingDirectoryReadOnly: false };
+  if (host) return nativeHostRequest(request, host);
+  return {
+    ...request,
+    hostEnvironment: createCliEnvironment(
+      home,
+      worker.provider,
+      worker.file,
+      {},
+    ),
+  };
+}
+
+/** Prepares the native extensions of a chat runner that still needs them. */
 export async function preparePicaChat(
   parts: {
     readonly driver: AcpDriver;
@@ -272,7 +403,7 @@ export async function prepareCliGitHubAccess(
   start: VerifiedStart,
   mode: AcpPermissionMode,
 ): Promise<CliGitHubAccess | null> {
-  if (!dependencies.github) return null;
+  if (!dependencies.github || input.chat?.isManagedPicaCodex) return null;
   const access =
     mode === "yolo" && input.github
       ? await input.github()
@@ -326,7 +457,8 @@ export async function preparePicaSession(options: {
 }): Promise<
   Pick<OpenCliAcpSessionContext, "picaNative" | "picaBundle" | "picaSupport">
 > {
-  if (!options.input.chat) return { picaNative: null, picaBundle: null };
+  if (!options.input.chat || options.input.chat.isManagedPicaCodex)
+    return { picaNative: null, picaBundle: null };
   const pica = await import("./CliPicaSessionSetup");
   const picaNative = pica.selectPicaNativeArtifact({
     ...options,

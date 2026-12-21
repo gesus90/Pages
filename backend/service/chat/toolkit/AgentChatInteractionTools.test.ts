@@ -95,7 +95,9 @@ function setup(
       ? doubleOf<PicaArchiveConfirmation>(archiveConfirmations)
       : undefined,
     turnId: overrides.turnId,
-    admit: vi.fn(async () => overrides.isAdmitted ?? true),
+    admit: vi.fn(async () => {
+      if (overrides.isAdmitted === false) throw new Error("denied");
+    }),
   };
   registerAgentChatInteractionTools(registry, parts);
   const run = (id: string, input: unknown): Promise<PicaToolOutcome> => {
@@ -119,12 +121,11 @@ it("says an interim message", async () => {
   expect(resultOf(outcome)["messageId"]).toBe("m1");
 });
 
-it("refuses say and ask beyond the step budget", async () => {
+it("refuses say and ask when authorization fails", async () => {
   const { run } = setup({ isAdmitted: false });
-  const expected = { ok: false, result: null, error: "STEP_LIMIT" };
-  await expect(run(AGENT_SAY_TOOL, { text: "x" })).resolves.toEqual(expected);
-  await expect(run(AGENT_ASK_TOOL, { questions: [question] })).resolves.toEqual(
-    expected,
+  await expect(run(AGENT_SAY_TOOL, { text: "x" })).rejects.toThrow("denied");
+  await expect(run(AGENT_ASK_TOOL, { questions: [question] })).rejects.toThrow(
+    "denied",
   );
 });
 

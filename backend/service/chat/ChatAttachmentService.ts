@@ -191,6 +191,17 @@ export class ChatAttachmentService {
     return unsent;
   }
 
+  /** Reopens only the uploads already linked to the interrupted message. */
+  public async sent(
+    sessionId: string,
+    messageId: string,
+  ): Promise<readonly StoredChatAttachment[]> {
+    const files = await this.dependencies.attachments.list(sessionId);
+    return files.filter(
+      (file) => file.messageId === messageId && isUpload(file),
+    );
+  }
+
   /** Links the attachments of a sent message to it. */
   public async link(
     sessionId: string,

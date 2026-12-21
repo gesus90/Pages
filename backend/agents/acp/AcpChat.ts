@@ -46,6 +46,8 @@ export interface AcpSessionListener {
    * `null` between turns; its presence makes Pages decide every permission request.
    */
   readonly picaHelper?: () => string | null;
+  /** Checks the live process and ACP transport without sending an adapter request. */
+  readonly connected?: (isAlive: () => boolean) => void;
   /** The negotiated steering contract, before a model prompt is sent. */
   readonly initialized?: (
     canSteer: boolean,
@@ -86,6 +88,8 @@ export interface AcpSessionListener {
 
 /** What a chat session adds to a plan session: its MCP bridge, its continuation and its updates. */
 export interface AcpChatOptions {
+  /** Only Pica's turn-scoped Codex session uses the managed pair with a private profile. */
+  readonly isManagedPicaCodex?: boolean;
   /**
    * The only MCP servers of the session, in place of the Pages MCP process of
    * a plan node: Pica's bridge and, for an agent employee in YOLO, the MCP

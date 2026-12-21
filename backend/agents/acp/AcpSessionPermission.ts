@@ -16,8 +16,8 @@ import type { AcpSessionContext } from "./AcpSessionContracts";
  * @returns The selected option.
  * @remarks
  * A Claude Code chat in "Lesend" approves only the exact helper call of
- * its turn. A chat in YOLO mode, which only an agent employee in YOLO
- * reaches, keeps the decisions of its profile, as every plan node does.
+ * its turn. Managed Pica Codex uses the permissions of the profile
+ * selected for the current turn.
  */
 export function decideAcpSessionPermission(
   context: Pick<AcpSessionContext, "listener" | "profile" | "picaSupport">,

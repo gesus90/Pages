@@ -1,7 +1,10 @@
 # codex-acp capability matrix
 
-What Pica over Codex ACP relies on, checked against the **installed** adapter,
-not against its documentation. Checked on 16 October 2026.
+Managed [Pica](../../../docs/Pica.md#pica-over-codex-acp) uses Codex 0.177+
+and codex-acp 2.14+ with the Pages HTTP bridge. The client confirms
+`permission-profile:pica` or `agent-full-access` through the mode selector.
+The following historical matrix documents the adapter retained for rollback.
+It describes the installation on 16 October 2026.
 
 | Component                                | Version | Where                                                            |
 | ---------------------------------------- | ------- | ---------------------------------------------------------------- |

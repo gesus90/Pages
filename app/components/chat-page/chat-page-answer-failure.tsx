@@ -9,6 +9,7 @@ interface ChatPageAnswerFailureProps {
   readonly messageId: string;
   /** The stored explanation of the hint, such as the tool and its diagnostic. */
   readonly reason: string;
+  readonly isInterrupted: boolean;
 }
 
 /**
@@ -22,10 +23,14 @@ interface ChatPageAnswerFailureProps {
 export function ChatPageAnswerFailure({
   messageId,
   reason,
+  isInterrupted,
 }: ChatPageAnswerFailureProps): React.ReactElement {
   const { t } = useTranslation();
   const retrier = useFetcher();
   const isRetrying = retrier.state !== "idle";
+  const action = isInterrupted
+    ? t("chat.job.resume")
+    : t("chatPage.failure.retry");
 
   function handleRetry(): void {
     const formData = new FormData();
@@ -36,7 +41,7 @@ export function ChatPageAnswerFailure({
 
   return (
     <div className="mt-2 flex flex-col items-start gap-2 text-xs text-muted-foreground">
-      {reason === "" ? null : (
+      {isInterrupted || reason === "" ? null : (
         <details className="group min-w-0">
           <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-1 py-0.5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none">
             <ChevronRight
@@ -57,9 +62,7 @@ export function ChatPageAnswerFailure({
         variant="outline"
       >
         <RotateCcw aria-hidden="true" className="size-3.5" />
-        {isRetrying
-          ? t("chatPage.failure.retrying")
-          : t("chatPage.failure.retry")}
+        {isRetrying ? t("chatPage.failure.retrying") : action}
       </Button>
     </div>
   );

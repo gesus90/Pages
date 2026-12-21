@@ -44,7 +44,6 @@ import { QuotaMeasurementService } from "@/backend/service/agents/QuotaMeasureme
 import { ZaiCodingPlanQuotaProbe } from "@/backend/service/agents/ZaiCodingPlanQuotaProbe";
 import { ZaiCodingPlanQuotaService } from "@/backend/service/agents/ZaiCodingPlanQuotaService";
 import { LocalSessions } from "@/backend/agents/local/LocalSessions";
-import { CHAT_REQUEST_TIMEOUT_MS } from "@/backend/service/chat/ChatExecutionLimits";
 import { ChatRequestRegistry } from "@/backend/service/chat/ChatRequestRegistry";
 import { AgentAssignmentRepository } from "@/backend/database/repositories/agent/AgentAssignmentRepository";
 import { AgentAssignmentService } from "@/backend/service/agents/AgentAssignmentService";
@@ -119,7 +118,7 @@ export interface AgentApplicationServices
   /** The order in which a person arranged the quota cards, kept per account. */
   readonly quotaCardOrderService: AgentQuotaCardOrderService;
   /**
-   * Running chat answers may use several model calls within one deadline.
+   * Running chat answers may use several model calls.
    * Shutdown cancels them before the database closes.
    */
   readonly chatRequests: ChatRequestRegistry;
@@ -430,10 +429,7 @@ export function createAgentServices(
     ...createAssignments(database, repository),
     ...createQuotaCardOrder(database),
     ...executions,
-    chatRequests: new ChatRequestRegistry({
-      timeoutMs: CHAT_REQUEST_TIMEOUT_MS,
-      capacity: 16,
-    }),
+    chatRequests: new ChatRequestRegistry({ capacity: 16 }),
     ...createAgentCatalogServices(repository, refresh, operations),
     ...createConnectionLoginServices({
       repository,

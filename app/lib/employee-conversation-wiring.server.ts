@@ -79,8 +79,6 @@ export function wireEmployeeConversations(
       messages,
       simulation: simulatedAgent(simulation),
       recorder,
-      isWaitingForPerson: (agentId, conversationId) =>
-        late.chatQuestions?.isWaiting(agentId, conversationId) === true,
     }),
   });
   late.contextReader = conversations.conversationContextReader;

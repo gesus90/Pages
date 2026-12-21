@@ -21,6 +21,7 @@ import {
   logUnanswerable,
 } from "./ConversationReplyLogs";
 import { replyContextMessageIds } from "./ConversationResumeContext";
+import { interruptedReply } from "./ConversationReplyPosting";
 import { ConversationReplyRunner } from "./ConversationReplyRunner";
 import { ConversationRoundFollowUps } from "./ConversationRoundFollowUps";
 import { chosenDelivery, mentionDelivery } from "./ConversationDeliveryIntents";
@@ -312,7 +313,10 @@ export class ConversationAgentReplies {
       startedAt.toISOString(),
     );
     for (const handoff of paused) logPausedHandoff(handoff, "restart");
-    const interrupted = await rounds.interruptStale(startedAt.toISOString());
+    const interrupted = await rounds.interruptStale(
+      startedAt.toISOString(),
+      interruptedReply,
+    );
     await this.followUps.recover();
     if (interrupted > 0)
       logEvent({

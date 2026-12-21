@@ -1089,7 +1089,7 @@
         "antigravity_acp_unsupported": "Antigravity benötigt die Antigravity CLI ab 1.5.9 mit ihrem offiziellen ACP-Einstieg (agy acp). Es wurde kein Modell aufgerufen.",
         "antigravity_acp_session_failed": "Die Antigravity-ACP-Sitzung ist fehlgeschlagen. Adapter, Anmeldung und Kontingent am Ausführungsort prüfen.",
         "antigravity_configuration_unmanaged": "Zusätzliche Antigravity-Konfiguration könnte die Sitzungsrechte erweitern. Den isolierten Pages-Kontext verwenden.",
-        "antigravity_runner_update_required": "Antigravity benötigt Runner 1.14.0 oder neuer am ausgewählten Ausführungsort. Den Runner ausdrücklich aktualisieren; es gibt keinen lokalen Ersatz.",
+        "antigravity_runner_update_required": "Antigravity benötigt Runner 1.25.5 oder neuer am ausgewählten Ausführungsort. Den Runner ausdrücklich aktualisieren; es gibt keinen lokalen Ersatz.",
         "plan_workspace_waiting": "Dieser Lauf wartet auf eine konkrete Schreibressource. Besitzer und ausstehende Bereinigung stehen an der oberen Steuerung.",
         "plan_acceptance_unavailable": "Fachlicher Abschluss nicht prüfbar. Aktuellen Ticketzugriff prüfen und am unvollständigen Schritt fortsetzen.",
         "plan_acceptance_contract_unavailable": "Dem Versuch fehlt ein gültiger festgehaltener Abschlussvertrag. Ergebnis prüfen und mit dem aktuellen Plan fortsetzen.",
@@ -3817,7 +3817,8 @@
       "fileNameTooLong": "Der Dateiname ist zu lang.",
       "fileTypeNotAllowed": "Dieser Dateityp ist nicht erlaubt oder der Inhalt passt nicht zum Dateinamen. Ausführbare Dateien sind gesperrt.",
       "invalidSetting": "Bitte die Eingabe prüfen.",
-      "stepLimit": "Pica hat das Ausführungslimit erreicht (höchstens 256 Werkzeugaufrufe pro Auftrag). Bisherige Änderungen bleiben erhalten. Bitte schicke weitere Arbeit als neuen Auftrag.",
+      "sessionLost": "Die Sitzung wurde beendet oder die Verbindung zum Agenten ist abgebrochen. Bereits ausgeführte Änderungen bleiben erhalten.",
+      "stepLimit": "Pica hat das frühere Ausführungslimit erreicht. Bisherige Änderungen bleiben erhalten.",
       "adminRevoked": "Pica wurde gestoppt, weil deine Administratorrechte entzogen wurden. Bereits ausgeführte Änderungen bleiben erhalten.",
       "roleMissing": "Für Pica ist kein eindeutiges, gültiges Modell gespeichert. Die Administration wählt es unter Einstellungen › Agents.",
       "profileSelectionRequired": "Die bisherige Pica-Zuweisung ist mehrdeutig. Die Administration muss hier genau ein Modell auswählen.",
@@ -3845,7 +3846,7 @@
       "instructionsUnavailable": "Pica kann gerade nicht antworten: Die geschützten Vorgaben von Pica fehlen auf dem Server oder sind nicht lesbar. Deine Nachricht wurde nicht gesendet. Bitte wende dich an einen Admin.",
       "acpProviderUnsupported": "Pica unterstützt Codex CLI, Claude Code, OpenCode, OpenRouter und Antigravity über ACP. Ein Admin muss unter Einstellungen › Agents einen solchen Agenten für den Chat zuweisen.",
       "acpPermissionModeUnsupported": "Pica antwortet mit Claude Code, OpenCode, OpenRouter und Antigravity nur im Modus „Lesend“. Es stehen ausschließlich die autorisierten Pages-Werkzeuge zur Verfügung, keine Shell, Dateien oder Webwerkzeuge. Ein Admin muss den Modus des Chat-Agenten anpassen. Deine Nachricht wurde nicht gesendet.",
-      "pica_codex_adapter_unavailable": "Pica benötigt das geprüfte Codex-ACP-Paket 2.2.2. Bitte die Administration, dieses Paket für den nativen Pica-Runner bereitzustellen.",
+      "pica_codex_adapter_unavailable": "Picas Adapter codex-acp 2.2.2 fehlt oder konnte nicht geprüft werden. Ein Admin kann in einer frischen Pages-Kopie ohne node_modules „pnpm install --frozen-lockfile“ ausführen und Pages neu bereitstellen.",
       "pica_native_artifact_unavailable": "Der geprüfte native Runner für Pica fehlt oder seine Dateien stimmen nicht mit dem Manifest überein. Bitte wende dich an die Administration.",
       "accessModeRequired": "Dieser Agent hat noch die frühere Zugriffsstufe „Arbeitsplatz“. Ein Admin muss „Lesend“ oder „YOLO“ wählen. Deine Nachricht wurde nicht gesendet.",
       "bridgeUnavailable": "Der Chat-Agent konnte die Pages-Werkzeuge von Pica nicht verbinden. Es wurde nichts geändert. Bitte versuch es noch einmal oder wende dich an einen Admin.",
@@ -3890,6 +3891,8 @@
         "failed": "Die Antwort ist fehlgeschlagen.",
         "interrupted": "Der Server hat die Antwort unterbrochen."
       },
+      "disconnected": "Verbindung getrennt – wird fortgesetzt",
+      "resume": "Fortsetzen",
       "partial": "Teilantwort bis zum Abbruch (nicht gespeichert):",
       "stop": "Stoppen"
     },
@@ -4025,6 +4028,7 @@
     "live": {
       "label": "Pica bearbeitet deine Anfrage",
       "elapsed": "Verstrichene Bearbeitungszeit",
+      "inactive": "Keine Aktivität seit {{count}} Minuten",
       "phrase1": "Ich sehe mir das an …",
       "phrase2": "Ich suche die Details …",
       "phrase3": "Einen Moment noch …",
@@ -4269,6 +4273,7 @@
       "agent_cost_limit": "{{name}} antwortet nicht: Das Kostenlimit des Agents ist erreicht.",
       "agent_unavailable": "{{name}} antwortet nicht: Für den Agent ist gerade kein Modell nutzbar.",
       "agent_failed": "{{name}} konnte nicht antworten, die Antwort ist fehlgeschlagen.",
+      "agent_interrupted": "Die Antwort von {{name}} wurde durch einen Neustart unterbrochen.",
       "agent_stopped": "Die Antwort von {{name}} wurde gestoppt.",
       "round_limit": "Abstimmung beendet, Grenze erreicht",
       "session_event": "Systemzeile"

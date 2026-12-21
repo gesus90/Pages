@@ -56,7 +56,6 @@ function describeCall(call: RuntimeToolCall): AgentToolUse {
 /**
  * Hands every call of the tools of a turn to the record the dream run learns
  * from. A failing record never fails a call.
- *
  * @param registry - The tools of the turn.
  * @param recipes - The record of the agent's chat session.
  */
@@ -126,10 +125,8 @@ function stepRunner(
  * Registers `rezept(name, parameter)`. The recipe tool runs the
  * tool chain of a recipe through the same registry the agent calls, so a
  * recipe has exactly the tools and rights the agent has and no more.
- *
  * @param registry - The tools of the turn; the recipe calls its other tools.
  * @param input - The authorization of the turn and the recipes of the agent.
- * @param spend - Takes one call from the budget; `false` once it is used up.
  */
 export function registerPicaRecipeTool(
   registry: RuntimeToolRegistry,
@@ -137,7 +134,6 @@ export function registerPicaRecipeTool(
     readonly authorize: () => Promise<void>;
     readonly recipes: AgentRecipeTools;
   },
-  spend: () => boolean,
 ): void {
   registry.register<RecipeInput, PicaToolOutcome>({
     id: RECIPE_TOOL,
@@ -147,7 +143,6 @@ export function registerPicaRecipeTool(
     execute: async (parameters, context) => {
       await input.authorize();
       context.signal.throwIfAborted();
-      if (!spend()) return { ok: false, result: null, error: "STEP_LIMIT" };
       const answer = await input.recipes.run(
         parameters,
         stepRunner(registry, context),

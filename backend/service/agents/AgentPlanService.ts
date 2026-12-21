@@ -301,8 +301,16 @@ export class AgentPlanService extends AgentPlanLockReleases {
    * Returns one plan the person may read now.
    * @throws {AgentError} `plan_access_denied` for a missing or hidden plan alike.
    */
-  public async view(userId: string, id: string): Promise<AgentPlanView> {
-    return this.dependencies.access.require(userId, id);
+  public async view(
+    userId: string,
+    id: string,
+    options?: { readonly withLastChange: boolean },
+  ): Promise<AgentPlanView> {
+    const plan = await this.dependencies.access.require(userId, id);
+    const audit = this.dependencies.planAudit;
+    if (!options?.withLastChange || !audit) return plan;
+    const lastChange = await audit.lastChange(id, plan.revision);
+    return { ...plan, lastChange };
   }
 
   /**

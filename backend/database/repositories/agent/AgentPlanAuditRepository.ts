@@ -1,11 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { readCountColumn, readTextColumn } from "@/backend/database/RowValue";
+import {
+  readCountColumn,
+  readNullableTextColumn,
+  readTextColumn,
+} from "@/backend/database/RowValue";
 
 import type {
   DatabaseTransaction,
   DatabaseValue,
 } from "@/backend/database/Database";
+import type { AgentPlanLastChange } from "@/definition/AgentPlan";
 import type {
   AgentPlanAuditAction,
   AgentPlanAuditEntry,
@@ -68,6 +73,35 @@ export class AgentPlanAuditRepository {
 
   public constructor(database: Pick<DatabaseTransaction, "query" | "execute">) {
     this.database = database;
+  }
+
+  /** Reads the editor only for the revision whose visibility the service checked. */
+  public async lastChange(
+    planId: string,
+    revision: number,
+  ): Promise<AgentPlanLastChange> {
+    const [row] = await this.database.query(
+      `
+      SELECT
+          agent_plans.updated_by,
+          users.display_name,
+          agent_plans.updated_at
+      FROM agent_plans
+      LEFT JOIN users
+          ON users.id = agent_plans.updated_by
+      WHERE agent_plans.id = $plan_id
+          AND agent_plans.revision = $revision;
+    `,
+      { plan_id: planId, revision },
+    );
+    if (!row) return { changedBy: null, changedAt: null };
+    const id = readNullableTextColumn(row, 0, "updated_by");
+    const name = readNullableTextColumn(row, 1, "display_name");
+    const time = readNullableTextColumn(row, 2, "updated_at");
+    return {
+      changedBy: id && name ? { id, name } : null,
+      changedAt: time?.includes(" ") ? `${time.replace(" ", "T")}Z` : time,
+    };
   }
 
   /** Appends one entry, in the transaction of the change it records. */

@@ -206,6 +206,26 @@ looks anything up:
   `chat_file_create`, `rezept`, `anhaenge_suchen` and `anhang_lesen`; 17 tools
   with 14 KB when every group of the agent is on.
 
+A plan step runs through the runner of its execution host, on "Dieser Server"
+through the local runner, and a runner keeps the worker script of its
+installed release. The worker without `eagerMcpServers` first shipped without
+a new runner release, so an installed runner 1.25.4 kept its earlier script
+and still asked for every Pages tool up front. A plan run with full access on
+20.12.2026 therefore declared 85 Pages tools under `Eager:` and none under
+`Lazy:`, beside 17 native tools without `call_mcp_tool`, and lacked
+`update_step_progress` and `report_step_result` again. Chat sessions of the
+same connection and CLI on that day, which the Pages host starts itself,
+declared 6 or 17 tools and kept 133 or 140 on demand. Both routes name the
+server in `session/new`; the request of the old worker differed only in
+`eagerMcpServers`. Runner **1.25.5** carries the worker without it, and Pages
+refuses an Antigravity step on an earlier runner with
+`antigravity_runner_update_required` instead of running it without its
+reporting tools. The system prompt of a session, with its `Eager:` and `Lazy:`
+lists, lies in the CLI's conversation store
+(`antigravity-acp/conversations/<session id>.db`, table `gen_metadata`), so a
+later reading can prove what a session declared. A plan run on a runner 1.25.5
+that calls both reporting tools is still to be shown.
+
 Every other tool stays on demand: the prompt names it, its schema lies in the
 folder of the server and `call_mcp_tool` calls it. A catalog of several
 hundred kilobytes (155 plan tools with 355 KB, 215 Pica tools of an
@@ -222,6 +242,24 @@ shortened, and the CLI keeps the full output in a file of the conversation
 files as `<app data>/brain/<session>/.system_generated/steps/<n>/output.txt`).
 A read-only node that tries to read the rest there is refused like any read
 outside its workspace; that case has not been observed yet.
+
+`agy acp` keeps one schema folder per connection and server name, and every
+session start rewrites it with the catalog of that session. After a chat
+session started at 10:16 on 20.12.2026, `antigravity-acp/mcp/pages/` held
+exactly the 139 tools of that session (6 declared, 133 on demand), all written
+in the same second. Seven tools on demand of a chat with a larger catalog that
+had started two minutes earlier (`bilder_erzeugen`, `audio_erzeugen`,
+`video_erzeugen` and the task tools) had no file any more, and of the 85
+tools the plan session of 10:13 declared only the eight names both catalogs
+share were left. Sessions of one connection therefore replace each other's
+schema files, chat and plan alike, because both name their server `pages`. The
+tools marked with `antigravity/alwaysLoad` are declared and need no file, so
+the tools of the run contract are not affected. A tool on demand whose file is missing can still be
+called through `call_mcp_tool`; only Pica's bridge answers invalid arguments
+with the input schema. Separate folders need a server name of their own per
+session, which changes the tool names the model sees (`mcp_<server>_<tool>`)
+and the titles of its permission requests; that has not been tried with a real
+session and is not implemented.
 
 The key alone did not make every marked tool callable. In a ticket node with
 Gemini 4 Neon on 24.11.2026 the agent called `read_ticket` and
@@ -443,9 +481,10 @@ search path, also for a native YOLO job. Its worker
 (`scripts/runner/antigravity.mjs`) starts a session like Pages: without
 `eagerMcpServers`, with the same reading allowlist in a read-only job, and
 with the same approvals of Pages tool calls and of reads directly in
-`<context>/antigravity-acp/mcp/pages/`. A runner host gets that behavior with
-the updated worker script; an older script still asks for every Pages tool up
-front. Its dedicated
+`<context>/antigravity-acp/mcp/pages/`. That worker ships with runner
+**1.25.5**; the script of an earlier release still asks for every Pages tool
+up front, so Pages refuses an Antigravity job on such a runner with
+`antigravity_runner_update_required` until it is updated. Its dedicated
 context defaults to `$PAGES_RUNNER_CLI_HOME/.pages-antigravity` (the runner user's
 home when that setting is absent); an explicit absolute
 `PAGES_RUNNER_ANTIGRAVITY_HOME` may select another dedicated context. No local

@@ -16,6 +16,8 @@ export const NOTICE_TEXTS: Readonly<
     `${name} antwortet nicht: Für den Agent ist gerade kein Modell nutzbar.`,
   agent_failed: (name) =>
     `${name} konnte nicht antworten, die Antwort ist fehlgeschlagen. Der Grund ist nicht bekannt.`,
+  agent_interrupted: (name) =>
+    `Die Antwort von ${name} wurde durch einen Neustart unterbrochen.`,
   round_limit: () => "Abstimmung beendet, Grenze erreicht",
   agent_stopped: (name) => `Die Antwort von ${name} wurde gestoppt.`,
   // A system line carries its own text.
@@ -29,6 +31,8 @@ export function changedEvent(conversationId: string): PagesEvent {
 
 /** Maps an answer failure to its user-facing notice. */
 export function noticeFor(error: unknown): ConversationNotice {
+  if (error instanceof AgentJobAnswerError && error.state === "interrupted")
+    return "agent_interrupted";
   if (
     error instanceof AgentJobAnswerError ||
     !(error instanceof AgentEmployeeError)
@@ -55,7 +59,7 @@ export function failureText(
   notice: ConversationNotice,
   name: string,
 ): string {
-  if (!(error instanceof AgentJobAnswerError))
+  if (notice === "agent_interrupted" || !(error instanceof AgentJobAnswerError))
     return NOTICE_TEXTS[notice](name);
   if (
     error.failureCode === "cli_not_logged_in" ||
@@ -74,6 +78,8 @@ export function failureText(
 /** The reason of a failed job: the tool that was not ready, the failed step, or the code. */
 function failureReason(error: AgentJobAnswerError): string {
   const { detail, failureCode: code } = error;
+  if (code === "sessionLost")
+    return "Die Sitzung wurde beendet oder die Verbindung zum Agenten ist abgebrochen";
   if (code === "agent_tool_not_ready" && detail?.tool)
     return `Das Werkzeug ${detail.tool} ist nicht bereit (Status ${detail.toolStatus ?? "unbekannt"}, Diagnose ${detail.diagnostic ?? "unbekannt"})`;
   if (code === "plan_step_failed" && detail) {

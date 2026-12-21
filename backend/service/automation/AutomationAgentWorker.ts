@@ -2,6 +2,7 @@ import { withBackgroundDatabaseWork } from "@/backend/database/executor/Database
 import { AutomationAgentJobRepository } from "@/backend/database/repositories/automation/AutomationAgentJobRepository";
 import { AutomationRepository } from "@/backend/database/repositories/automation/AutomationRepository";
 import { AutomationRunRepository } from "@/backend/database/repositories/automation/AutomationRunRepository";
+import { AgentJobAnswerError } from "@/backend/error/AgentJobAnswerError";
 import { logCaughtError, logEvent } from "@/backend/logging/Logger";
 import { AUTOMATION_ANSWER_BYTES } from "@/definition/Automation";
 
@@ -72,6 +73,11 @@ export interface AutomationAgentWorkerDependencies {
 const COMPONENT = "AutomationAgentWorker";
 
 function errorCodeOf(error: unknown): string {
+  if (
+    error instanceof AgentJobAnswerError &&
+    error.failureCode === "sessionLost"
+  )
+    return error.failureCode;
   if (
     error instanceof Error &&
     "code" in error &&

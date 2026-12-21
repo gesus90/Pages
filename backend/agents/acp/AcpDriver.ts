@@ -101,8 +101,8 @@ export interface AcpDriverErrors {
 }
 
 /**
- * What a session serves: a plan node, a conversation with Pica, the model of
- * a decision, or the group observer.
+ * Identifies the caller of a driver. Only a managed Pica Codex turn uses
+ * `pica_codex`. Employee conversations and legacy runners use `chat`.
  * @remarks
  * A `decision` session reads only its prompt and answers once: a
  * driver with a profile of its own denies every tool, every other driver runs
@@ -111,7 +111,8 @@ export interface AcpDriverErrors {
  * model: every driver denies every native tool, the web and every MCP server,
  * so it reads its prompt and answers with text alone.
  */
-export type AcpSessionPurpose = "plan" | "chat" | "decision" | "observer";
+export type AcpSessionPurpose =
+  "plan" | "chat" | "pica_codex" | "decision" | "observer";
 
 /** What starting the adapter for one session needs; nothing of it is free user input. */
 export interface AcpLaunchSpecification {

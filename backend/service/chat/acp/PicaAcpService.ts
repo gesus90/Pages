@@ -9,6 +9,7 @@ import { logCaughtError, logDiagnostic } from "@/backend/logging/Logger";
 import { readChatSessionId } from "../ChatSessionService";
 import { PicaAcpJob } from "./PicaAcpJob";
 import {
+  continuedMessage,
   employeeJobDependencies,
   employeeToolDependencies,
   keptPicaSession,
@@ -72,8 +73,9 @@ export interface PicaAcpServiceDependencies extends PicaAcpJobDependencies {
   readonly attachments: Pick<
     ChatAttachmentService,
     "pending" | "link" | "readText" | "readBytes"
-  >;
-  /** The registry of running chat answers: one per person, its deadline and the shutdown. */
+  > &
+    Partial<Pick<ChatAttachmentService, "sent">>;
+  /** Coordinates admission, explicit stops and shutdown for chat jobs. */
   readonly requests: ChatRequestRegistry;
   readonly workspace: PicaAcpWorkspace;
   readonly requireCurrent?: (
@@ -89,6 +91,8 @@ export interface PicaAcpServiceDependencies extends PicaAcpJobDependencies {
 
 /** A sent message after validation. */
 export interface PicaAcpRequest {
+  /** Continue this interrupted job without sending the original message twice. */
+  readonly resumeJobId?: string;
   /** The ID the browser gave the message; a message is stored once per ID. */
   readonly clientMessageId: string | null;
   readonly sessionId: string;
@@ -243,7 +247,7 @@ function readCursor(input: unknown): number {
  * the running job or starts the next one, never both. A job keeps the agent
  * that was resolved for its first message; the next job resolves anew, so a
  * changed assignment applies from the next message on. Jobs run in the
- * existing chat registry with its deadline and shutdown: one per person for
+ * existing chat registry with shared shutdown handling, one per person for
  * Pica, one per conversation for an agent employee, whose conversations run
  * side by side. A conversation that rests gives its queue up
  * after an idle time. Every read and stop is bound to the owner of the
@@ -339,6 +343,8 @@ export class PicaAcpService {
     const sessionId = readChatSessionId(fields.sessionId);
     await this.dependencies.sessions.require(actor, sessionId);
     const after = readCursor(fields.after);
+    if (fields.jobId !== undefined && !isChatJobId(fields.jobId))
+      throw new ChatError("invalidInput");
     const { jobs } = this.dependencies;
     const job = isChatJobId(fields.jobId)
       ? await jobs.find(actor.id, fields.jobId)
@@ -349,8 +355,12 @@ export class PicaAcpService {
       limit: PAGE_ENTRIES + 1,
     });
     const events = page.slice(0, PAGE_ENTRIES);
+    const current = this.running.get(sessionId)?.job;
     return {
-      job,
+      job:
+        current?.id === job.id
+          ? { ...job, lastActivityAt: current.lastActivityAt }
+          : job,
       events,
       cursor: events.at(-1)?.sequence ?? after,
       hasMore: page.length > PAGE_ENTRIES,
@@ -572,7 +582,14 @@ export class PicaAcpService {
     this.dependencies.requests.requireAdmission(actor.id, id, admission);
     const directory = await this.dependencies.workspace.prepare(sessionId);
     const resumeSessionId = await this.resumeSession(input, sessionId, run);
-    const message = await this.store(actor, sessionId, input.request);
+    const message = input.request.resumeJobId
+      ? await continuedMessage(
+          this.dependencies,
+          actor.id,
+          sessionId,
+          input.request.resumeJobId,
+        )
+      : await this.store(actor, sessionId, input.request);
     await this.dependencies.jobs.create({
       id,
       sessionId,

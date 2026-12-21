@@ -28,7 +28,6 @@ const turn = { message: "hi", confirmation: null };
 
 function setup(
   runStorage: (call: unknown) => Promise<PicaToolOutcome>,
-  spend: () => boolean = () => true,
 ): Map<string, Registration> {
   const registrations = new Map<string, Registration>();
   const registry = doubleOf<RuntimeToolRegistry>({
@@ -39,7 +38,6 @@ function setup(
   const parts: PicaStorageToolParts = {
     service: doubleOf<PicaStorageToolParts["service"]>({ runStorage }),
     turn: async () => turn,
-    spend,
   };
   registerPicaStorageTools(registry, parts);
   return registrations;
@@ -85,19 +83,16 @@ it("runs a tool with parsed parameters and the human turn", async () => {
   });
 });
 
-it("stops when the turn budget is used up", async () => {
-  const runStorage = vi.fn();
-  const tool = toolOf(
-    setup(runStorage, () => false),
-    "storage_list",
-  );
-
-  await expect(tool.execute({}, context)).resolves.toEqual({
-    ok: false,
+it("passes repeated reads to storage", async () => {
+  const runStorage = vi.fn(async () => ({
+    ok: true,
     result: null,
-    error: "STEP_LIMIT",
-  });
-  expect(runStorage).not.toHaveBeenCalled();
+    error: null,
+  }));
+  const tool = toolOf(setup(runStorage), "storage_list");
+  await tool.execute({}, context);
+  await tool.execute({}, context);
+  expect(runStorage).toHaveBeenCalledTimes(2);
 });
 
 it("explains a refused administrator right", async () => {

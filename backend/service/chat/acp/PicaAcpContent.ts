@@ -33,15 +33,14 @@ export interface PicaMessageContent {
 /** The fixed part of every prompt of a job: Pica's instructions and the conversation context. */
 export interface PicaTurnBrief {
   readonly instructions: string;
+  /** Renders the scope after the server resolved access for this specific Codex turn. */
+  readonly codexInstructions?: (isAdministrator: boolean) => string;
   /**
    * Whether a continued agent session receives history and summary again
    * on every turn; without it only a new session gets them.
    */
   readonly keepsContext?: boolean;
-  readonly prompt: Omit<
-    ChatPromptInput,
-    "message" | "attachments" | "steps" | "isLastStep"
-  >;
+  readonly prompt: Omit<ChatPromptInput, "message" | "attachments" | "steps">;
 }
 
 /** Names the file and whether it arrived, so the agent can tell the person. */
@@ -167,7 +166,6 @@ export function picaTurnPrompt(
         text: null,
       })),
       steps: [],
-      isLastStep: false,
       nativeTools: true,
     }),
   ].join("\n\n---\n\n");

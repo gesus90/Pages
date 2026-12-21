@@ -49,6 +49,23 @@ function pinnedContract(pinned: unknown): ReturnType<typeof readPlanContract> {
   }
 }
 
+type RemoteProgress = NonNullable<AgentPlanStepResult["remote"]>;
+
+function remoteSessionId(progress: RemoteProgress): string | null {
+  return (
+    progress.terminal?.sessionId ??
+    progress.continuation?.sessionId ??
+    (progress.outputJournalVersion === 2 ? null : progress.sessionId)
+  );
+}
+
+function remoteExit(progress: RemoteProgress): {
+  readonly code: number | null;
+  readonly signal: string | null;
+} {
+  return { code: progress.exitCode ?? null, signal: progress.signal ?? null };
+}
+
 /** Stores the ordinary diagnostic report for a one-shot remote CLI session. */
 function remoteAgentResult(
   remote: Pick<RemotePlanStep, "target" | "command"> & {
@@ -70,24 +87,22 @@ function remoteAgentResult(
   return {
     ...result,
     session: {
+      // Runner events replace the session while a new job still belongs to the same retry sequence.
+      ...(result.session?.retry?.state === "running"
+        ? { retry: result.session.retry }
+        : {}),
       runner,
       mode: "one_shot",
       instanceId: progress.jobId,
       attemptId: result.execution?.attemptId,
       dispatchedPromptDigest: planContentDigest(program.prompt),
-      sessionId:
-        progress.terminal?.sessionId ??
-        progress.continuation?.sessionId ??
-        (progress.outputJournalVersion === 2 ? null : progress.sessionId),
+      sessionId: remoteSessionId(progress),
       ...remoteContinuation(progress.continuation, runner),
       processId: null,
       startedAt: progress.startedAt,
       turnEndedAt: progress.endedAt,
       endedAt: progress.endedAt,
-      exit: {
-        code: progress.exitCode ?? null,
-        signal: progress.signal ?? null,
-      },
+      exit: remoteExit(progress),
       closeout: progress.closeout,
       leftoverProcesses: null,
       resultCode: remoteResultCode(result),

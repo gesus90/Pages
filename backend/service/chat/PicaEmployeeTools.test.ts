@@ -50,10 +50,7 @@ function inputOf(): Inputs {
   };
 }
 
-function setup(
-  input: Partial<ReturnType<typeof inputOf>>,
-  isBudgetLeft = true,
-): {
+function setup(input: Partial<ReturnType<typeof inputOf>>): {
   run: (
     id: string,
     parameters: unknown,
@@ -67,7 +64,6 @@ function setup(
   registerPicaEmployeeTools(
     registry,
     input as unknown as Pick<PicaToolsInput, "authorize">,
-    () => isBudgetLeft,
   );
   const context: RuntimeExecutionContext = {
     userId: "u1",
@@ -138,16 +134,13 @@ it("runs every tool after authorizing the turn", async () => {
   });
 });
 
-it("stops every tool at the step limit", async () => {
+it("stops every tool when authorization fails", async () => {
   const input = inputOf();
-  const { run } = setup(input, false);
+  input.authorize.mockRejectedValue(new Error("denied"));
+  const { run } = setup(input);
 
   for (const [id, parameters] of CALLS)
-    await expect(run(id, parameters)).resolves.toEqual({
-      ok: false,
-      result: null,
-      error: "STEP_LIMIT",
-    });
+    await expect(run(id, parameters)).rejects.toThrow("denied");
 
   expect(input.searchMemory).not.toHaveBeenCalled();
 });

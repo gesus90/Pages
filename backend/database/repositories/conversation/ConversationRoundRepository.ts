@@ -11,6 +11,7 @@ import {
   ConversationHandoffRepository,
   takeHandoff,
 } from "./ConversationHandoffRepository";
+import { storeConversationMessage } from "./ConversationMessageRepository";
 
 import type {
   Database,
@@ -22,6 +23,8 @@ import type {
   ConversationRoundLimits,
   ConversationReplyTrigger,
 } from "@/definition/ConversationObserver";
+import type { ConversationDeliveryTarget } from "./ConversationDeliveryRepository";
+import type { NewConversationMessage } from "./ConversationMessageRepository";
 
 /** The message of a person a round of answers belongs to. */
 export interface ConversationRoundOrigin {
@@ -95,6 +98,10 @@ export interface ConversationRoundState {
   /** One entry per claimed answer, including repeated agents and unfinished answers. */
   readonly agentIds: readonly string[];
 }
+
+/** Identifies the original answer when recording an interruption. */
+export type InterruptedReply = ConversationDeliveryTarget &
+  Omit<ConversationRoundOrigin, "personId">;
 
 type RoundDatabase = Pick<Database, "query" | "execute" | "transaction">;
 
@@ -479,7 +486,7 @@ export class ConversationRoundRepository {
         WHERE conversation_reply_rounds.origin_message_id = conversation_reply_targets.origin_message_id
             AND conversation_reply_targets.reply_message_id = $reply_message_id
             AND conversation_reply_targets.agent_id = $agent_id
-            AND conversation_reply_targets.state = 'failed'
+            AND conversation_reply_targets.state IN ('failed', 'interrupted')
         RETURNING
             conversation_reply_targets.origin_message_id,
             conversation_reply_rounds.person_id,
@@ -582,25 +589,73 @@ export class ConversationRoundRepository {
    * that still waited for its agent is no longer queued, so it shows as not
    * delivered.
    * @param before - Only what was created before this moment.
+   * @param notice - Builds a retryable notice for the conversation service.
    * @returns How many answers were marked interrupted.
    */
-  public async interruptStale(before: string): Promise<number> {
-    const rows = await this.database.query(
-      `
-        UPDATE conversation_reply_targets
-        SET
-            state = 'interrupted',
-            delivery = CASE
-                WHEN delivery = 'queued' THEN 'failed'
-                ELSE delivery
-            END,
-            updated_at = $before
-        WHERE state IN ('queued', 'running')
-            AND created_at < $before
-        RETURNING agent_id;
-      `,
-      { before },
-    );
+  public async interruptStale(
+    before: string,
+    notice?: (target: InterruptedReply) => NewConversationMessage,
+  ): Promise<number> {
+    const interrupted = await this.database.transaction(async (transaction) => {
+      const rows = await transaction.query(
+        `
+          UPDATE conversation_reply_targets
+          SET
+              state = 'interrupted',
+              delivery = CASE
+                  WHEN delivery = 'queued' THEN 'failed'
+                  ELSE delivery
+              END,
+              updated_at = $before
+          WHERE state IN ('queued', 'running')
+              AND updated_at < $before
+          RETURNING
+              agent_id,
+              conversation_id,
+              origin_message_id,
+              trigger_message_id;
+        `,
+        { before },
+      );
+      if (!notice) return rows.length;
+      let count = 0;
+      for (const row of rows) {
+        const target = {
+          agentId: readTextColumn(row, 0, "agent_id"),
+          conversationId: readTextColumn(row, 1, "conversation_id"),
+          originMessageId: readTextColumn(row, 2, "origin_message_id"),
+          triggerMessageId: readTextColumn(row, 3, "trigger_message_id"),
+          createdAt: before,
+        };
+        const { message } = await storeConversationMessage(
+          transaction,
+          notice(target),
+          { type: "conversation.changed", id: target.conversationId },
+        );
+        const isInterrupted = message.notice === "agent_interrupted";
+        const settled = message.notice === null ? "answered" : "failed";
+        if (isInterrupted) count += 1;
+        await transaction.execute(
+          `
+            UPDATE conversation_reply_targets
+            SET
+                reply_message_id = $id,
+                notice = $notice,
+                state = $state
+            WHERE trigger_message_id = $trigger
+                AND agent_id = $agent;
+          `,
+          {
+            id: message.id,
+            notice: message.notice,
+            state: isInterrupted ? "interrupted" : settled,
+            trigger: target.triggerMessageId,
+            agent: target.agentId,
+          },
+        );
+      }
+      return count;
+    });
     await this.database.execute(
       `
         UPDATE conversation_observer_routings
@@ -613,7 +668,7 @@ export class ConversationRoundRepository {
       `,
       { before },
     );
-    return rows.length;
+    return interrupted;
   }
 
   private async consumeFollowUp(

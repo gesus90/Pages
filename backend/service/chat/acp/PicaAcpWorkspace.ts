@@ -25,7 +25,8 @@ async function requireOwnDirectory(directory: string): Promise<void> {
  * The private working directory of each Pica conversation.
  * @remarks
  * An agent session continues only in the directory it started in, so every
- * conversation keeps one fixed directory. The session mounts it read-only.
+ * conversation keeps one fixed directory. Managed Codex turns get fresh
+ * writable subdirectories so no earlier turn can supply project settings.
  * Job reservations protect it through answer-file transfer. Once the last job
  * closes, its contents are removed; a later job recreates the same path. It lies outside the instance
  * folders, which the isolation hides and refuses as a working directory.

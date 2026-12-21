@@ -41,13 +41,13 @@ export class PicaAcpThreadWatch {
   /** The adapter is gone; a turn of it can no longer end. */
   public close(): void {
     this.isClosed = true;
-    this.waiter?.reject(new PicaAcpJobError("providerFailed"));
+    this.waiter?.reject(new PicaAcpJobError("sessionLost"));
   }
 
   /** Resolves once a turn began and ended after the last reset. */
   public async ended(signal: AbortSignal): Promise<void> {
     if (this.hasEnded) return;
-    if (this.isClosed) throw new PicaAcpJobError("providerFailed");
+    if (this.isClosed) throw new PicaAcpJobError("sessionLost");
     const abort = (): void =>
       this.waiter?.reject(new PicaAcpJobError("cancelled"));
     try {

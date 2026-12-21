@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ChatAnswerFileError } from "./ChatAnswerFileService";
-import { CHAT_MAXIMUM_ACTIONS } from "./ChatExecutionLimits";
 import {
   PICA_NATIVE_OPERATIONS,
   createPicaTools,
@@ -166,7 +165,7 @@ it("offers the native read and write tools and shares the operation set", () => 
   expect(mocks.registerPicaRecipeTool).not.toHaveBeenCalled();
   expect(mocks.registerPicaOperatorTools).not.toHaveBeenCalled();
   expect(PICA_NATIVE_OPERATIONS.has("projects.list")).toBe(true);
-  expect(createPicaToolState().budget.calls).toBe(0);
+  expect(createPicaToolState().failedWrites.size).toBe(0);
 });
 
 it("runs a read through the executor and fills the person of the call", async () => {
@@ -231,31 +230,18 @@ it("reports failed operations with their result and details", async () => {
   });
 });
 
-it("refuses a call over the step limit and marks it", async () => {
-  const onLimit = vi.fn();
-  const withHandler = inputWith({ onLimit });
-  const withoutHandler = inputWith();
-  const state = createPicaToolState();
-  state.budget.calls = CHAT_MAXIMUM_ACTIONS;
+it("continues to authorize calls on the shared turn state", async () => {
+  const input = inputWith();
+  const registry = createPicaTools(input, createPicaToolState());
 
-  const first = await invoke(
-    createPicaTools(withHandler, state),
-    "projects_list",
-    {},
-  );
-  const second = await invoke(
-    createPicaTools(withoutHandler, state),
-    "projects_list",
-    {},
-  );
+  for (let index = 0; index < 257; index += 1)
+    await invoke(registry, "projects_list", {});
 
-  expect(first.error).toBe("STEP_LIMIT");
-  expect(second.error).toBe("STEP_LIMIT");
-  expect(onLimit).toHaveBeenCalledOnce();
-  expect(withHandler.tools.run).not.toHaveBeenCalled();
+  expect(input.tools.run).toHaveBeenCalledTimes(257);
+  expect(input.authorize).toHaveBeenCalledTimes(257);
 });
 
-it("does not repeat a failed write unchanged but retries a held one", async () => {
+it("does not repeat a failed write unchanged but allows a changed one", async () => {
   const input = inputWith();
   vi.mocked(input.tools.run).mockResolvedValue({ ok: false, error: "BAD" });
   const state = createPicaToolState();
@@ -263,14 +249,10 @@ it("does not repeat a failed write unchanged but retries a held one", async () =
 
   await invoke(registry, "tickets_delete", { ticketId: "t1" });
   const again = await invoke(registry, "tickets_delete", { ticketId: "t1" });
-  state.budget.calls = CHAT_MAXIMUM_ACTIONS;
-  const limited = await invoke(registry, "tickets_delete", { ticketId: "t2" });
-  state.budget.calls = 0;
   vi.mocked(input.tools.run).mockResolvedValue(OK);
   const retried = await invoke(registry, "tickets_delete", { ticketId: "t2" });
 
   expect(again.error).toBe("RETRY_REFUSED");
-  expect(limited.error).toBe("STEP_LIMIT");
   expect(retried.ok).toBe(true);
   expect(input.tools.run).toHaveBeenCalledTimes(2);
 });
@@ -419,19 +401,15 @@ it("falls back to the run of the call and reports file errors", async () => {
   );
 });
 
-it("refuses a file over the step limit or without a store", async () => {
+it("refuses a file without a store", async () => {
   const input = inputWith({ answerFiles: { stage: vi.fn() } });
   const state = createPicaToolState();
   const registry = createPicaTools(input, state);
   const call = { fileName: "a.md", content: "abc" };
 
-  state.budget.calls = CHAT_MAXIMUM_ACTIONS;
-  const limited = await invoke(registry, "chat_file_create", call);
-  state.budget.calls = 0;
   (input as { answerFiles?: unknown }).answerFiles = undefined;
   const missing = await invoke(registry, "chat_file_create", call);
 
-  expect(limited.error).toBe("STEP_LIMIT");
   expect(missing.error).toBe("FAILED");
 });
 
@@ -448,50 +426,33 @@ it("registers the tools a job of an agent employee provides", async () => {
 
   const registry = createPicaTools(input);
 
-  expect(mocks.registerPicaEmployeeTools).toHaveBeenCalledWith(
-    registry,
-    input,
-    expect.any(Function),
-  );
-  expect(mocks.registerPicaRecipeTool).toHaveBeenCalledOnce();
+  expect(mocks.registerPicaEmployeeTools).toHaveBeenCalledWith(registry, input);
+  expect(mocks.registerPicaRecipeTool).toHaveBeenCalledWith(registry, {
+    authorize: input.authorize,
+    recipes,
+  });
   expect(mocks.observePicaToolUse).toHaveBeenCalledWith(registry, recipes);
-  const [, repository] = mocks.registerPicaRepositoryTools.mock.calls[0] as [
-    unknown,
-    { service: unknown; spend: () => boolean },
-  ];
-  expect(repository.service).toBe(repositoryReads);
-  expect(repository.spend()).toBe(true);
-  const spendEmployee = mocks.registerPicaEmployeeTools.mock
-    .calls[0]?.[2] as () => boolean;
-  expect(spendEmployee()).toBe(true);
-  const [, recipeOptions, spendRecipe] = mocks.registerPicaRecipeTool.mock
-    .calls[0] as [
-    unknown,
-    { authorize: unknown; recipes: unknown },
-    () => boolean,
-  ];
-  expect(recipeOptions.recipes).toBe(recipes);
-  expect(spendRecipe()).toBe(true);
-  const [, deletions, spendDeletion] = mocks.registerPicaAgentDeletionTools.mock
-    .calls[0] as [unknown, unknown, () => boolean];
-  expect(deletions).toBe(agentDeletions);
-  expect(spendDeletion()).toBe(true);
+  expect(mocks.registerPicaRepositoryTools).toHaveBeenCalledWith(registry, {
+    service: repositoryReads,
+  });
+  expect(mocks.registerPicaAgentDeletionTools).toHaveBeenCalledWith(
+    registry,
+    agentDeletions,
+  );
 
   const host = mocks.registerPicaHostFileTools.mock.calls[0]?.[1] as {
     attach: unknown;
-    admit: (scope: RuntimeExecutionContext) => Promise<boolean>;
+    admit: (scope: RuntimeExecutionContext) => Promise<void>;
   };
   expect(host.attach).toBe(attachHostFile);
-  await expect(host.admit(context())).resolves.toBe(true);
+  await expect(host.admit(context())).resolves.toBeUndefined();
 
   const chat = mocks.registerPicaChatTools.mock.calls[0]?.[1] as {
     chat: unknown;
     authorize: unknown;
-    spend: () => boolean;
     searchTargets: (userId: string, parameters: unknown) => Promise<unknown>;
   };
   expect(chat.chat).toBe(agentChat);
-  expect(chat.spend()).toBe(true);
   await chat.searchTargets("u9", { q: "x" });
   expect(input.tools.run).toHaveBeenCalledWith(
     "u9",

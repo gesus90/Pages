@@ -74,7 +74,9 @@ type PausableSessionProcess = Pick<
   CliSessionProcess,
   "endInput" | "exited" | "cancel"
 > &
-  Partial<Pick<CliSessionProcess, "setPaused" | "suspend" | "resume">>;
+  Partial<
+    Pick<CliSessionProcess, "setPaused" | "suspend" | "resume" | "isConnected">
+  >;
 
 export type {
   AcpSessionContext,
@@ -209,18 +211,18 @@ export class AcpSession implements PlanSession {
         }
       })
       .connect(stream);
-    this.connection.signal.addEventListener(
-      "abort",
-      () => this.picaCodex?.close(),
-      { once: true },
+    const { signal } = this.connection;
+    const { listener } = context;
+    listener?.connected?.(
+      () => !signal.aborted && process.isConnected !== false,
     );
+    const disconnect = (): void => {
+      this.picaCodex?.close();
+      listener?.closed();
+    };
+    signal.addEventListener("abort", disconnect, { once: true });
     this.mcpReadiness = new AcpMcpReadiness(this.connection, this.state);
     this.registerOpenCodeHandling();
-    const { listener } = context;
-    if (listener?.closed)
-      this.connection.signal.addEventListener("abort", listener.closed, {
-        once: true,
-      });
     this.turn = this.work();
   }
 

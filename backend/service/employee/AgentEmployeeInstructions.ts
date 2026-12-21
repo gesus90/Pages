@@ -4,8 +4,6 @@ import {
   agentToolPolicy,
 } from "@/definition/AgentToolGroups";
 
-import { CHAT_MAXIMUM_ACTIONS } from "../chat/ChatExecutionLimits";
-
 import type { AgentEmployeeAccess } from "@/definition/AgentEmployee";
 import type {
   AgentToolGroup,
@@ -129,8 +127,8 @@ function describeToolkit(
 function describeTools(access: AgentEmployeeAccess): string {
   const pagesRules = `Lies Tickets, Projekte und Wiki selbst nach, statt nach IDs zu fragen, und lies vor jeder Änderung den aktuellen Stand. Lösche nur, wenn die Person es in ihrer aktuellen Nachricht ausdrücklich verlangt. Behaupte Erfolg nur bei ok: true; FORBIDDEN heißt, dir fehlt das Recht.`;
   if (!hasHostTools(access))
-    return `Nutze ausschließlich die bereitgestellten Werkzeuge mit ihren angegebenen Namen, höchstens ${CHAT_MAXIMUM_ACTIONS} Aufrufe pro Auftrag. ${pagesRules}`;
-  return `Für Pages nutzt du die bereitgestellten Pages-Werkzeuge mit ihren angegebenen Namen, höchstens ${CHAT_MAXIMUM_ACTIONS} Pages-Aufrufe pro Auftrag; Programme und MCP-Server des Rechners nutzt du, soweit die Aufgabe es verlangt, und nennst, was du ausgeführt hast. Eine erzeugte Datei hängst du mit tickets_attach_file an ein Ticket oder mit wiki_page_attach_file an eine Wiki-Seite; die Datei muss dafür im Arbeitsordner dieses Chats liegen. ${pagesRules}`;
+    return `Nutze ausschließlich die bereitgestellten Werkzeuge mit ihren angegebenen Namen. ${pagesRules}`;
+  return `Für Pages nutzt du die bereitgestellten Pages-Werkzeuge mit ihren angegebenen Namen. Programme und MCP-Server des Rechners nutzt du, soweit die Aufgabe es verlangt, und nennst, was du ausgeführt hast. Eine erzeugte Datei hängst du mit tickets_attach_file an ein Ticket oder mit wiki_page_attach_file an eine Wiki-Seite; die Datei muss dafür im Arbeitsordner dieses Chats liegen. ${pagesRules}`;
 }
 
 function describeIdentity(input: AgentEmployeeInstructionInput): string {

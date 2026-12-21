@@ -268,6 +268,9 @@ export class PagesPicaMobileChat implements PicaMobileChatProvider {
       await services.chatService.submit(actor.user, {
         requestId: clientMessageId,
         clientMessageId,
+        ...(request.payload.resumeJobId
+          ? { resumeJobId: request.payload.resumeJobId }
+          : {}),
         sessionId,
         text,
         attachmentIds,
@@ -292,7 +295,10 @@ export class PagesPicaMobileChat implements PicaMobileChatProvider {
         ? null
         : await jobs.update(user, { sessionId, jobId, after });
 
-    return answer({ type: "chat_job", payload: toPicaMobileChatJob(update) });
+    return answer({
+      type: "chat_job",
+      payload: toPicaMobileChatJob(update, after),
+    });
   }
 
   private async stop(

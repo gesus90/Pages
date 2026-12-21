@@ -42,7 +42,7 @@ export interface PicaAcpPoolOpening {
   /** The agent, the conversation and the configuration the session answers for. */
   readonly session: ConversationSessionOwner;
   readonly prepare?: (afterSequence: number | null) => Promise<number>;
-  /** The stop, the deadline and the shutdown of the job. */
+  /** The stop and the shutdown of the job. */
   readonly signal: AbortSignal;
   /**
    * The observer of the job: it hears the native session identifier, which the
@@ -546,6 +546,7 @@ export class PicaAcpSessionPool {
   /** A process that ended on its own was closed out by the runner; free the entry once that is confirmed. */
   private settleExit(entry: PoolEntry, release: ConversationRelease): void {
     entry.isEnding = true;
+    entry.listener.closed();
     this.clearTimer(entry);
     entry.channel?.close();
     if (release.isConfirmed) this.forget(entry);

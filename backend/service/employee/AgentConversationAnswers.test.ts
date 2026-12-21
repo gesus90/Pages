@@ -164,23 +164,8 @@ it("releases the slot when the simulation fails and tolerates missing hooks", as
 });
 
 it("runs a session for a person and advances the delivery", async () => {
-  mocks.awaitAnswer.mockImplementation(
-    async (
-      job: unknown,
-      options: {
-        readonly now: () => Date;
-        readonly isWaitingForPerson: () => boolean;
-      },
-    ) => {
-      expect(options.now()).toBeInstanceOf(Date);
-      expect(options.isWaitingForPerson()).toBe(true);
-      return "answer";
-    },
-  );
-  const isWaitingForPerson = vi.fn().mockReturnValue(true);
-  const { answers, sessions, chatSessions, record } = setup({
-    isWaitingForPerson,
-  });
+  mocks.awaitAnswer.mockResolvedValue("answer");
+  const { answers, sessions, chatSessions, record } = setup();
   const liveAnswer = vi.fn();
 
   const result = await answers.answer(
@@ -196,27 +181,17 @@ it("runs a session for a person and advances the delivery", async () => {
     }),
   );
   expect(chatSessions.saveDelivered).toHaveBeenCalledWith("s1", 5);
-  expect(isWaitingForPerson).toHaveBeenCalledWith("agent-1", "c1");
+  expect(mocks.awaitAnswer.mock.calls[0]?.[1]).not.toHaveProperty(
+    "timeoutMilliseconds",
+  );
   expect(record).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: "s1", chatLabel: "Gruppe „Team“" }),
   );
 });
 
 it("uses the direct label and skips confirmation for an agent person", async () => {
-  mocks.awaitAnswer.mockImplementation(
-    async (
-      job: unknown,
-      options: {
-        readonly now: () => Date;
-        readonly isWaitingForPerson: () => boolean;
-      },
-    ) => {
-      expect(options.isWaitingForPerson()).toBe(false);
-      return "a";
-    },
-  );
-  const now = vi.fn(() => new Date(0));
-  const { answers, sessions, chatSessions } = setup({ now });
+  mocks.awaitAnswer.mockResolvedValue("a");
+  const { answers, sessions, chatSessions } = setup();
   const input = request({
     conversation: { id: "c1", kind: "direct" },
     person: { id: "p", displayName: "Anna", isAgent: true },

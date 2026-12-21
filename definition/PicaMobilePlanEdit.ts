@@ -3,11 +3,16 @@ import { z } from "zod";
 import { PLAN_STACK_ENTRY_COUNT } from "./AgentPlanStack";
 import { PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH } from "./PicaMobileProtocol";
 
+import type { AgentConnectionLocation } from "./AgentConnection";
+import type { ReasoningBadgeLevel } from "./AgentModelIdentity";
+import type { AgentPlanLastChange } from "./AgentPlan";
 import type {
   AgentPlanResumeAction,
   AgentPlanResumeKind,
 } from "./AgentPlanControl";
 import type {
+  PicaMobileFlowLoop,
+  PicaMobileFlowNode,
   PicaMobileFlowStage,
   PicaMobileRunStatus,
 } from "./PicaMobileProtocol";
@@ -51,7 +56,27 @@ const stackEntrySchema = z.union([
 export const picaMobilePlanEditRequestSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("plan_edit_get"),
+    payload: z.strictObject({
+      planId: identifierSchema,
+      models: z.boolean().optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal("plan_models_get"),
     payload: z.strictObject({ planId: identifierSchema }),
+  }),
+  z.object({
+    type: z.literal("plan_node_save"),
+    payload: z.strictObject({
+      planId: identifierSchema,
+      nodeId: identifierSchema,
+      expectedRevision: expectedRevisionSchema,
+      model: z.strictObject({
+        connectionId: identifierSchema,
+        model: z.string().min(1).max(500),
+      }),
+      reasoningEffort: z.string().max(100).nullable(),
+    }),
   }),
   z.object({
     type: z.literal("plan_ticket_search"),
@@ -71,6 +96,7 @@ export const picaMobilePlanEditRequestSchema = z.discriminatedUnion("type", [
       planId: identifierSchema,
       stackId: identifierSchema,
       expectedRevision: expectedRevisionSchema,
+      models: z.boolean().optional(),
       entries: z.array(stackEntrySchema).max(PLAN_STACK_ENTRY_COUNT),
     }),
   }),
@@ -80,6 +106,7 @@ export const picaMobilePlanEditRequestSchema = z.discriminatedUnion("type", [
       planId: identifierSchema,
       operationId: z.uuid(),
       expectedRevision: expectedRevisionSchema,
+      models: z.boolean().optional(),
     }),
   }),
 ]);
@@ -91,6 +118,53 @@ export type PicaMobilePlanEditRequest = z.infer<
 
 /** The type of a request of `plans.edit.v1`. */
 export type PicaMobilePlanEditRequestType = PicaMobilePlanEditRequest["type"];
+
+/** A connection in the account's plan picker, with no credentials or paths. */
+export interface PicaMobilePlanConnection {
+  readonly connectionId: string;
+  readonly connectionName: string;
+  readonly location: AgentConnectionLocation;
+}
+
+/** A model on an agent node of a saved plan. */
+export interface PicaMobilePlanModel extends PicaMobilePlanConnection {
+  readonly model: string;
+  readonly label: string;
+}
+
+/** Selectable models grouped by connection, restricted to the named nodes when necessary. */
+export interface PicaMobilePlanModelGroup extends PicaMobilePlanConnection {
+  readonly nodeIds?: readonly string[];
+  readonly models: readonly {
+    readonly model: string;
+    readonly label: string;
+    readonly reasoningEfforts: readonly ReasoningBadgeLevel[];
+  }[];
+}
+
+/** Additional fields on agent nodes when the client requests `plans.edit.models.v1`. */
+export interface PicaMobilePlanAgentFields {
+  readonly model: PicaMobilePlanModel | null;
+  readonly reasoningEffort: string | null;
+  /** A withdrawn choice stays visible until explicitly replaced. */
+  readonly reasoningOffered: boolean;
+}
+
+/** The saved flow can show model choices in loops as well as in outer stages. */
+export interface PicaMobilePlanEditStage extends PicaMobileFlowStage {
+  readonly nodes: readonly PicaMobilePlanEditNode[];
+}
+
+/** A loop in a saved plan carries the editable stages of one iteration. */
+interface PlanEditLoop extends PicaMobileFlowLoop {
+  readonly stages: readonly PicaMobilePlanEditStage[];
+}
+
+/** Run snapshots keep the original flow contract. Only saved plans add these fields. */
+export interface PicaMobilePlanEditNode
+  extends PicaMobileFlowNode, Partial<PicaMobilePlanAgentFields> {
+  readonly loop?: PlanEditLoop;
+}
 
 /** A ticket the account may see, as the ticket choice of the plan page lists it. */
 export interface PicaMobilePlanTicket {
@@ -161,7 +235,7 @@ export interface PicaMobilePlanResumeBlock {
 export interface PicaMobilePlanEditPayload {
   readonly planId: string;
   readonly name: string;
-  /** The `expectedRevision` of `plan_stack_save` and `plan_start`. */
+  /** The `expectedRevision` of a save or start. */
   readonly revision: number;
   readonly canEdit: boolean;
   readonly canRun: boolean;
@@ -173,7 +247,7 @@ export interface PicaMobilePlanEditPayload {
   /** Which state "Fortsetzen" continues; absent while there is nothing to continue. */
   readonly resumeKind?: AgentPlanResumeKind;
   readonly resumeBlock?: PicaMobilePlanResumeBlock;
-  readonly flow: readonly PicaMobileFlowStage[];
+  readonly flow: readonly PicaMobilePlanEditStage[];
   readonly stacks: readonly PicaMobilePlanStack[];
 }
 
@@ -212,7 +286,7 @@ export interface PicaMobilePlanStartedPayload {
  * stack. `plan` carries the plan as it is now with `conflict` and
  * `plan_locked`, unless it would not fit into the frame.
  */
-export interface PicaMobilePlanEditErrorDetails {
+export interface PicaMobilePlanEditErrorDetails extends Partial<AgentPlanLastChange> {
   readonly reason?: string;
   readonly plan?: PicaMobilePlanEditPayload;
 }
@@ -220,6 +294,20 @@ export interface PicaMobilePlanEditErrorDetails {
 /** A message of `plans.edit.v1` the server sends, without its envelope. */
 export type PicaMobilePlanEditAnswer =
   | { readonly type: "plan_edit"; readonly payload: PicaMobilePlanEditPayload }
+  | {
+      readonly type: "plan_models";
+      readonly payload: {
+        readonly planId: string;
+        readonly connections: readonly PicaMobilePlanModelGroup[];
+      };
+    }
+  | {
+      readonly type: "plan_node_saved";
+      readonly payload: {
+        readonly nodeId: string;
+        readonly plan: PicaMobilePlanEditPayload;
+      };
+    }
   | {
       readonly type: "plan_tickets";
       readonly payload: PicaMobilePlanTicketsPayload;

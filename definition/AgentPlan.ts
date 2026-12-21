@@ -326,8 +326,16 @@ export interface AgentPlan extends AgentPlanInput {
   readonly scheduledDeletionAt?: string | null;
 }
 
+/** The recorded editor and UTC time for one visible revision. */
+export interface AgentPlanLastChange {
+  readonly changedBy: { readonly id: string; readonly name: string } | null;
+  readonly changedAt: string | null;
+}
+
 /** Current links are derived on read, rather than copied into editable fields. */
 export interface AgentPlanView extends AgentPlan {
+  /** Requested only for a conflict. Never part of the stored graph. */
+  readonly lastChange?: AgentPlanLastChange;
   /** The registration is gone; the graph remains editable but cannot start until reassigned. */
   readonly isWorkspaceMissing?: boolean;
   /** Whether the person changes the plan: its owner, an administrator or a team member with the right to change. */

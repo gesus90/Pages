@@ -180,10 +180,12 @@ export function useConversationStream({
     }
 
     function connect(): void {
-      if (isClosed) return;
+      if (isClosed || socket !== null || !navigator.onLine) return;
       const current = createSocket.current(socketUrl());
       socket = current;
-      current.addEventListener("open", () => current.send(authFrame()));
+      current.addEventListener("open", () => {
+        if (socket === current) current.send(authFrame());
+      });
       current.addEventListener("message", (event: MessageEvent) => {
         if (socket === current) handleFrame(readFrame(event.data));
       });
@@ -198,9 +200,28 @@ export function useConversationStream({
       });
     }
 
+    function disconnect(): void {
+      window.clearTimeout(retryTimer);
+      const previous = socket;
+      socket = null;
+      previous?.close();
+      setConnected(false);
+      dispatch({ type: "answer_sync_interrupted" });
+    }
+
+    function reconnect(): void {
+      disconnect();
+      wait = FIRST_RETRY_MILLISECONDS;
+      connect();
+    }
+
+    window.addEventListener("offline", disconnect);
+    window.addEventListener("online", reconnect);
     connect();
     return () => {
       isClosed = true;
+      window.removeEventListener("offline", disconnect);
+      window.removeEventListener("online", reconnect);
       window.clearTimeout(retryTimer);
       socket?.close(1000, "Chat page closed");
       socket = null;

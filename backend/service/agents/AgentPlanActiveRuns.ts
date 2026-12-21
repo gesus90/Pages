@@ -30,8 +30,8 @@ export interface AgentPlanActiveStep {
  * @remarks
  * The structure comes from the private snapshot of the run, never from the
  * plan as it is saved now, so editing the plan while the run is active
- * changes nothing here. Only node identifiers, numbers, kinds and display
- * names leave the snapshot.
+ * changes nothing here. The structure and the provider names of loop
+ * members are read without any parameters or credentials.
  */
 export interface AgentPlanActiveRun {
   /** The authorized view of the run; the person may read it right now. */
@@ -43,6 +43,8 @@ export interface AgentPlanActiveRun {
   readonly stages: readonly (readonly AgentPlanActiveStep[])[];
   /** Every node of the flow, Start and End included, with the inner stages of each loop. */
   readonly structure: AgentPlanRunStructure;
+  /** API sessions inside a loop record the generic runner `api` and no execution of their own. */
+  readonly loopProviders?: ReadonlyMap<string, string>;
   /** Whether the person may resume the run right now; `false` unless confirmed. */
   readonly canResume: boolean;
   /**
@@ -133,8 +135,7 @@ async function readActiveRun(
  * @param readControl - Reads the current control state of a plan; asked only
  * for a paused run. `null` for a run the reader only reads, which never
  * counts as resumable.
- * @returns The run with its stages and structure; only node identifiers,
- * numbers, kinds and display names leave the snapshot.
+ * @returns The run with its stages, structure and frozen loop providers.
  */
 export async function describePlanRun(
   dependencies: Pick<PlanDependencies, "runs">,
@@ -146,6 +147,15 @@ export async function describePlanRun(
     run,
     stages: activeStages(snapshot.plan),
     structure: planRunStructure(snapshot),
+    ...(run.loops?.length
+      ? {
+          loopProviders: new Map(
+            snapshot.steps
+              .filter((entry) => entry.loopId !== undefined)
+              .map((entry) => [entry.step.id, entry.provider]),
+          ),
+        }
+      : {}),
     canResume: await readCanResume(run, readControl),
   };
 }

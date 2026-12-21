@@ -57,7 +57,7 @@ export interface PlanDependencies {
   /** Changes teams and owner and records the history of plans. */
   readonly accessChanges?: AgentPlanAccessRepository;
   /** Reads the history of plans. */
-  readonly planAudit?: Pick<AgentPlanAuditRepository, "list">;
+  readonly planAudit?: Pick<AgentPlanAuditRepository, "list" | "lastChange">;
   /** Reads the approved script hashes of plans. */
   readonly scriptApprovals?: Pick<AgentPlanScriptApprovalRepository, "list">;
   readonly workspaceCleanup?: AgentWorkspaceCleanupRepository;

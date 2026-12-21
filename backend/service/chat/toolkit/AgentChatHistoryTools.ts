@@ -55,7 +55,7 @@ const READ_DESCRIPTION = `Read the messages around one hit of verlauf_durchsuche
 /** What the history tools are registered with. */
 export interface AgentChatHistoryParts {
   readonly history: AgentChatHistory;
-  readonly admit: (context: RuntimeExecutionContext) => Promise<boolean>;
+  readonly admit: (context: RuntimeExecutionContext) => Promise<void>;
 }
 
 async function search(
@@ -63,7 +63,7 @@ async function search(
   parameters: SearchParameters,
   context: RuntimeExecutionContext,
 ): Promise<PicaToolOutcome> {
-  if (!(await parts.admit(context))) return toolkitRefusal("STEP_LIMIT");
+  await parts.admit(context);
   context.signal.throwIfAborted();
   const hits = await parts.history.search(parameters);
   return toolkitResult({
@@ -81,7 +81,7 @@ async function read(
   parameters: ReadParameters,
   context: RuntimeExecutionContext,
 ): Promise<PicaToolOutcome> {
-  if (!(await parts.admit(context))) return toolkitRefusal("STEP_LIMIT");
+  await parts.admit(context);
   context.signal.throwIfAborted();
   const excerpt = await parts.history.read(parameters);
   return excerpt ? toolkitResult(excerpt) : toolkitRefusal("NOT_FOUND");

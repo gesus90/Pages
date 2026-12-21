@@ -9,14 +9,13 @@ import {
 } from "@/definition/AgentConfiguration";
 
 import { AgentToolReadinessError } from "./AgentToolReadinessError";
+import { providerToolIds } from "./AgentToolRegistry";
 
 import type {
   AgentPlanSessionInput,
   PlanSession,
   PlanSessionObserver,
 } from "@/backend/agents/AgentPlanExecution";
-import { providerToolIds } from "./AgentToolRegistry";
-
 import type { CliProviderId } from "@/definition/AgentConnection";
 import type { AcpDriver } from "@/backend/agents/acp/AcpDriver";
 import type { AgentToolId } from "@/definition/AgentTools";
@@ -143,7 +142,11 @@ async function waitForAgentTools(input: {
       provider,
       browser: request.options.browser === true && !request.chat,
       instanceId: request.instanceId,
-      isNative: isAgentWriteAccess(request.options.access),
+      // The managed Pica adapter runs natively. Codex isolates the sandboxed commands.
+      isNative:
+        request.chat?.isManagedPicaCodex === true ||
+        isAgentWriteAccess(request.options.access),
+      ...(request.chat ? { isChat: true } : {}),
     })
     .then(
       (locations) => {

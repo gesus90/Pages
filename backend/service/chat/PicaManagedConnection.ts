@@ -16,7 +16,7 @@ export type PicaConnectionCheck = (
  * @returns A check that refuses such a connection before a message is stored
  * or a choice is saved.
  * @remarks
- * Pica reads only, so the session start already refuses a Codex folder that
+ * The connection must be safe for the login check. Pages refuses a Codex folder that
  * holds a `config.toml` Pages did not write, except one that holds nothing but
  * the folder trust Codex records itself. This check names that reason
  * early, as the cause of the choice, instead of as a failed start. It only

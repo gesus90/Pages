@@ -95,6 +95,8 @@ export interface CliSessionRequest {
   readonly environment: Readonly<Record<string, string>>;
   /** An independent plan owner enforces the active-time deadline across native pauses. */
   readonly pausesRuntime?: boolean;
+  /** Chat lifetimes follow their session and explicit stops. */
+  readonly isChat?: boolean;
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
   /** Receives every complete line of the standard output, in order. */

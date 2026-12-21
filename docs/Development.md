@@ -4,8 +4,9 @@
 [local quickstart](../README.md#getting-started), then read the mandatory
 [coding guidelines](../GUIDELINES.md) and [agent instructions](../AGENTS.md).
 Make focused changes. The previous test suites and CI were removed and are
-rebuilt in separate steps. The new [backend unit-test foundation](BackendTesting.md)
-provides the backend runner, measurement scope and the CI entry point. See the
+rebuilt in separate steps. The [backend](BackendTesting.md) and
+[frontend](FrontendTesting.md) suites each have a runner, measurement scope
+and CI workflow. See the
 [restart inventory](TestCiRemoval.md) for retained operating commands,
 validation limits and external dependencies.
 
@@ -91,9 +92,16 @@ coverage and setup errors fail the job. The coverage table is written to the
 job summary, and the complete coverage reports plus the checked-out revision
 are kept as the `backend-coverage-<commit>` artifact. The workflow has no
 pull-request, tag, schedule or manual trigger. `test:backend` is described in
-[Backend unit-test foundation](BackendTesting.md). Every push to `main` also
-runs the `Pages check` job in `.github/workflows/ci.yml` with `pnpm run check`
-and `pnpm run lint`. This workflow runs no tests; backend tests run separately.
+[Backend unit-test foundation](BackendTesting.md).
+
+`pnpm run test:frontend` uses `vitest.frontend.config.ts` for the
+[frontend suite](FrontendTesting.md). A push to `main` is the only trigger
+for `.github/workflows/frontend-tests.yml`. It keeps the checked-out revision
+and the reports from `coverage/frontend/` in `frontend-coverage-<commit>`.
+
+Every push to `main` also runs the `Pages check` job in
+`.github/workflows/ci.yml` with `pnpm run check` and `pnpm run lint`.
+This workflow runs no tests.
 `postgres:restore-check` verifies an actual backup and
 `db:transfer` performs offline transfer; both are operating commands, described
 in [PostgreSQL operations](PostgresMigration.md).
@@ -190,7 +198,7 @@ Each child process exits before the next block starts so TypeScript
 | Setting                                      | Default                                      | Environment override            | CLI override                                                | Valid range                         |
 | -------------------------------------------- | -------------------------------------------- | ------------------------------- | ----------------------------------------------------------- | ----------------------------------- |
 | Max files per block (`blockSize`)            | `600` (`DEFAULT_BLOCK_SIZE`)                 | `PAGES_LINT_BLOCK_SIZE`         | `--block-size <int>` / `--block-size=<int>`                 | `1..5000` (positive integer)        |
-| Node V8 old-space heap (`maxOldSpaceSizeMb`) | `2048` MiB (`DEFAULT_MAX_OLD_SPACE_SIZE_MB`) | `PAGES_LINT_MAX_OLD_SPACE_SIZE` | `--max-old-space-size <int>` / `--max-old-space-size=<int>` | `128..65536` MiB (positive integer) |
+| Node V8 old-space heap (`maxOldSpaceSizeMb`) | `4096` MiB (`DEFAULT_MAX_OLD_SPACE_SIZE_MB`) | `PAGES_LINT_MAX_OLD_SPACE_SIZE` | `--max-old-space-size <int>` / `--max-old-space-size=<int>` | `128..65536` MiB (positive integer) |
 | Changed files only (`changedOnly`)           | `false` (full repository)                    | —                               | `--changed`                                                 | Boolean CLI flag                    |
 | Diff base (`diffBase`, with `--changed`)     | `null` (working tree + index vs `HEAD`)      | —                               | `--base <ref>` / `--base=<ref>`                             | Valid Git commit reference          |
 
@@ -221,7 +229,8 @@ measured per-process peak usage was `~1.35–1.50 GiB` V8 heap and `~1.60–1.70
 (`24` ESLint starts across `4,749` discovered source files). Raising
 `DEFAULT_BLOCK_SIZE` from `200` to `600` reduces the `4,749`-file run from `24`
 to `8` sequential ESLint starts (`16` fewer ~5s `projectService` cold starts)
-while staying conservatively under the unchanged `2048` MiB V8 heap limit; live
+while staying under the `4096` MiB V8 heap limit (raised from `2048` MiB when the
+TypeScript program of the grown repository no longer fit a block into it); live
 full-run duration and peak RSS benchmarks across block sizes (`--block-size` /
 `PAGES_LINT_BLOCK_SIZE` and `--max-old-space-size` / `PAGES_LINT_MAX_OLD_SPACE_SIZE`)
 were not executed during the configuration update.

@@ -20,34 +20,23 @@ administrator in admin mode. Every loader and action rechecks persisted rights;
 mutations also require the same origin. Status reads poll cached metadata and
 never install or execute tools. Opening a page is not a model test.
 
-The fixed registry manages Codex CLI **0.169.0** (the oldest accepted release
+The fixed registry manages Codex CLI **0.177.3** (the oldest accepted release
 stays **0.160.0**), Claude Code **2.1.322**
 (rollback also accepts **2.1.293**; Fable 5.2 needs 2.1.321 or later),
-OpenCode **1.18.34**, Codex ACP **2.2.2** (adoption also accepts **2.1.1**), and
+OpenCode **1.18.34**, Codex ACP **2.14.0** (adoption also accepts **2.1.1**), and
 Playwright MCP **0.0.83**. Playwright MCP itself pins
 `playwright@1.64.0-alpha-1790635538000`; its browser revision is used for Chromium
 and optional Firefox. The selected versions were checked against the actual
 npm registry. The existing protocol-driver ranges remain available to standalone
 consumers. There are no new Pages library dependencies.
 
-Codex CLI 0.169.0 is the reviewed release because the Codex model catalog lists
-GPT-6.2 Sol and GPT-6.2 Astra only for a newer CLI than 0.160.0. A Codex CLI
-update is searched together with its adapter, and the adapter's declared range
-(`@openai/codex`, which names the CLI the adapter bundles) normally holds the
-CLI back. codex-acp 2.2.2 declares `^0.160.1` and its newest release `^0.166.0`,
-so neither range includes 0.169.0. The registry therefore marks 0.169.0 as
-reviewed together with codex-acp 2.2.2: when the range holds the search below
-it, "Updates suchen" offers exactly that pair, and activation still installs
-both as candidates, runs the adapter's ACP `initialize` against the candidate
-CLI and publishes only when both checks pass. The review compared the
-app-server protocol of 0.160.1 with 0.169.0: no client request, server
-request or notification was removed, and none of the 36 client methods that
-codex-acp 2.2.2 sends lost a field or gained a required one. A listed model is
-not a model call; none was made. The native Pica build of Codex stays pinned to
-0.160.0 (see [Pica native build](../scripts/pica-native-build/README.md)): its
-Pages tool-policy patch does not apply to 0.169.0 without a manual rework
-of 17 source files that needs the offline build to verify, and a changed pin
-would make the installed 0.160.0 build unusable before a replacement exists.
+Codex CLI updates are searched and published together with codex-acp.
+The registry may offer the reviewed pair when the adapter's dependency
+range would hold the CLI below the reviewed version. Activation checks both
+candidates before publishing them. [Pica](Pica.md#pica-over-codex-acp)
+requires Codex 0.177.0 and codex-acp 2.14.0 or later. The previous
+[native build](../scripts/pica-native-build/README.md) remains available
+for explicit rollback and read-only Codex employees.
 
 Tools, npm cache, probe home, enablement and release pointers live in
 `<directory containing config.toml>/tools/`. Saved connection credentials remain
@@ -640,7 +629,8 @@ What Pages sets for a session, and nothing else:
 
 - **Codex:** `CODEX_PATH` (the Codex CLI of the connection), `CODEX_CONFIG`
   (sign-in method, provider, shell and web switches of the mode),
-  `INITIAL_AGENT_MODE`; the session mode `read-only` or `agent-full-access`,
+  `INITIAL_AGENT_MODE`. The mode (`read-only`, `agent-full-access` or
+  `permission-profile:pica` for sandboxed Pica),
   the model and the effort are confirmed before the prompt.
 - **Claude Code:** `CLAUDE_CODE_EXECUTABLE`, the automatic model fallback and the
   remap of retired model names switched off, auto memory off; `session/new`
@@ -669,7 +659,9 @@ asks for it only for "Lesend" sessions and for the browser. YOLO needs a
 working user service manager instead, because only its transient unit owns
 the processes of a native session; without it the start is refused with
 `acp_worker_unit_unavailable`. "Lesend" uses the read-only namespace where
-bubblewrap works; OpenCode, Antigravity and Pica conversations refuse
+bubblewrap works. Managed Pica Codex runs the adapter in a worker unit and
+uses Codex to isolate sandboxed commands. Other Pica sessions, OpenCode and
+Antigravity refuse
 "Lesend" without it (`cli_isolation_unavailable`). Pages probes again a
 minute after a failed probe, so installing either needs no restart. See
 [Access modes](AgentPlanRunner.md#access-modes-lesend-and-yolo).

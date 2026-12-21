@@ -25,7 +25,6 @@ const h = vi.hoisted(() => {
         }
       },
     lease: fakeOf("settle"),
-    toolSignal: new AbortController().signal,
     journal: fakeOf("record", "note", "text", "drain"),
     usage: fakeOf("recordContext", "recordTokens", "idle"),
     credential: {
@@ -56,7 +55,16 @@ const h = vi.hoisted(() => {
     ),
     toolTurns: fakeOf("catalog", "bind", "rebind", "reserve", "activate"),
     thread: fakeOf("reset", "ended"),
-    updates: fakeOf("answer", "endAdapterTurn"),
+    updates: {
+      ...fakeOf("answer", "endAdapterTurn"),
+      heartbeat: {
+        signal: new AbortController().signal,
+        watch: vi.fn(),
+        release: vi.fn(),
+        waitForTurn: (turn: Promise<PlanSessionTurn>) => turn,
+        waitForResponse: (pending: Promise<unknown>) => pending,
+      },
+    },
     module: fakeOf(
       "createContext",
       "openSession",
@@ -123,10 +131,7 @@ vi.mock("./PicaAcpSteering", () => ({
   PicaAcpSteering: h.holder("steering", h.steering),
 }));
 vi.mock("./PicaAcpToolTurns", () => ({
-  PicaAcpToolTurns: h.holder(
-    "toolTurns",
-    Object.assign(h.toolTurns, { signal: h.toolSignal }),
-  ),
+  PicaAcpToolTurns: h.holder("toolTurns", h.toolTurns),
 }));
 vi.mock("./PicaAcpThreadWatch", () => ({
   PicaAcpThreadWatch: h.holder("thread", h.thread),

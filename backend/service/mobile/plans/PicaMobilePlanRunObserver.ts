@@ -1,6 +1,8 @@
 import { logCaughtError } from "@/backend/logging/Logger";
 import { planRunVisibleState } from "@/backend/service/agents/AgentPlanRunFingerprint";
 
+import { planFlowDetail } from "./PicaMobilePlanFlowDetail";
+
 import type { AgentPlanRunObserver } from "@/backend/service/agents/AgentPlanRunObservers";
 import type { AgentPlanRun } from "@/definition/AgentPlan";
 
@@ -13,7 +15,8 @@ const COMPONENT = "PicaMobilePlanRunObserver";
  * because it runs while the write that just committed still holds it. It
  * compares everything a plan row or the flow of `plans.flow.v1` shows: the
  * state of the run, of every step, of every loop and of each of its
- * iterations and their nodes, the failure and the end. A change only inside
+ * iterations and their nodes, attempt details, the failure and the end.
+ * Each connection compares its own requested fields. A change only inside
  * a running loop therefore tells the listeners as well; a progress record
  * that changes none of it tells nobody. A failing listener is logged and
  * never changes the run.
@@ -31,7 +34,8 @@ export class PicaMobilePlanRunObserver implements AgentPlanRunObserver {
 
     if (
       listeners === undefined ||
-      planRunVisibleState(previous) === planRunVisibleState(next)
+      planRunVisibleState(previous, planFlowDetail) ===
+        planRunVisibleState(next, planFlowDetail)
     ) {
       return;
     }

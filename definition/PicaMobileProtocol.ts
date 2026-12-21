@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { AgentPlanBlockerClass } from "./AgentPlanRetry";
 import type { PicaMobileChatAnswer } from "./PicaMobileChat";
 import type { PicaMobileCalendarAnswer } from "./PicaMobileCalendar";
 import type { PicaMobileConversationAnswer } from "./PicaMobileConversations";
@@ -94,6 +95,9 @@ export const PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH = 200;
 
 /** Most iterations of one loop a `plan` lists in `flow`; older ones are only counted. */
 export const PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS = 100;
+
+/** Longest safe error message of a flow node, in UTF-16 code units. */
+export const PICA_MOBILE_MAXIMUM_FLOW_ERROR_LENGTH = 500;
 
 /** Types of the messages a client sends. */
 export const PICA_MOBILE_CLIENT_MESSAGE_TYPE = {
@@ -228,6 +232,8 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * `plan_get`: the frozen structure of a run with every node, its
  * states, loop iterations, progress and revision in `plan`, and the `state`
  * key in the plan rows; a server names it only together with `plans.v1`.
+ * `plans.flow.details.v1` adds per-attempt details and tracks their changes
+ * when the client requests both `flow: true` and `details: true`.
  * `plans.team.v1` stands for the `runId` of `plan_get`: reading a run of a
  * plan the account may read whoever started it, read-only. A server names it
  * only together with `plans.v1`; a client sends `runId` only then.
@@ -246,6 +252,8 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * A refused request is answered with `error` and `forbidden`, `not_found`,
  * `conflict`, `invalid_request` or `plan_locked`. A server names it only
  * together with `plans.v1` and only while the plan editing is available.
+ * `plans.edit.models.v1` adds `plan_models_get` and `plan_node_save` to
+ * `plans.edit.v1`. Its clients request agent fields with `models: true`.
  * `speech.v1` stands for the speech recognition of the instance:
  * `speech_config_get` with its answer `speech_config`, and the chunked
  * recording `speech_start`, `speech_chunk`, `speech_finish`, `speech_cancel`
@@ -274,9 +282,11 @@ export const PICA_MOBILE_CAPABILITY = {
   DASHBOARD_V1: "dashboard.v1",
   PLANS_V1: "plans.v1",
   PLANS_FLOW_V1: "plans.flow.v1",
+  PLANS_FLOW_DETAILS_V1: "plans.flow.details.v1",
   PLANS_TEAM_V1: "plans.team.v1",
   PLANS_CONTROL_V1: "plans.control.v1",
   PLANS_EDIT_V1: "plans.edit.v1",
+  PLANS_EDIT_MODELS_V1: "plans.edit.models.v1",
   CHAT_V1: "chat.v1",
   CHAT_DELETE: "chat.delete",
   CONVERSATIONS_V1: "conversations.v1",
@@ -389,10 +399,12 @@ export const picaMobileAvatarGetPayloadSchema = z.object({
  * @remarks
  * `flow: true` (`plans.flow.v1`) asks for the `state` key in every row from
  * this answer on; a client without it gets the rows of `plans.v1` unchanged.
+ * With `details: true` the key also follows changes of the step details.
  */
 export const picaMobilePlansSyncPayloadSchema = z.object({
   since: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).nullable(),
   flow: z.boolean().optional(),
+  details: z.boolean().optional(),
 });
 
 /**
@@ -401,11 +413,13 @@ export const picaMobilePlansSyncPayloadSchema = z.object({
  * `flow: true` (`plans.flow.v1`) asks for the whole structure of the run in
  * `run.flow`; without it the run has the form of `plans.v1`. `runId`
  * (`plans.team.v1`) names one run of the plan instead of the latest own one,
- * whoever started it.
+ * whoever started it. With `flow: true`, `details: true` requests the
+ * attempt of each agent and script, including inside loop iterations.
  */
 export const picaMobilePlanGetPayloadSchema = z.object({
   planId: z.string().min(1).max(PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH),
   flow: z.boolean().optional(),
+  details: z.boolean().optional(),
   runId: z.string().min(1).max(PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH).optional(),
 });
 
@@ -445,6 +459,7 @@ export const picaMobileChatRequestSchema = z.discriminatedUnion("type", [
     payload: z.object({
       sessionId: picaMobileChatSessionIdSchema,
       clientMessageId: z.uuid(),
+      resumeJobId: z.uuid().optional(),
       text: z.string().max(40_000),
       attachmentIds: z.array(picaMobileChatItemIdSchema).max(10),
     }),
@@ -592,10 +607,33 @@ export type PicaMobileFlowNodeKind =
 /** State of a node in `plans.flow.v1`; `skipped` lies on a branch a decision did not take. */
 export type PicaMobileFlowStatus = PicaMobileStepStatus | "skipped";
 
+/** The recorded attempt of an agent or script in `plans.flow.details.v1`. */
+export interface PicaMobileFlowDetail {
+  /** Zero attempts for a skipped node. */
+  readonly attempt: { readonly number: number; readonly max: number };
+  readonly model: {
+    readonly connectionName: string;
+    readonly provider: string;
+    readonly model: string;
+    readonly reasoningEffort: string | null;
+  } | null;
+  readonly startedAt?: string;
+  readonly endedAt?: string;
+  /** Only while Pages has scheduled another attempt. */
+  readonly nextAttemptAt?: string;
+  /** Only the class is sent when no safe message is available. */
+  readonly error: {
+    readonly class: AgentPlanBlockerClass;
+    readonly message?: string;
+    readonly truncated?: boolean;
+  } | null;
+}
+
 /** A node of a loop iteration with the state it has in that iteration. */
 export interface PicaMobileFlowIterationNode {
   readonly id: string;
   readonly status: PicaMobileFlowStatus;
+  readonly detail?: PicaMobileFlowDetail;
 }
 
 /** One iteration a loop actually started, with its own identity `loopId#number`. */
@@ -635,6 +673,8 @@ export interface PicaMobileFlowNode {
   readonly name?: string;
   /** Absent inside the stages of a loop and when the run recorded nothing for the node. */
   readonly status?: PicaMobileFlowStatus;
+  /** Only when requested, for an agent or script past the waiting state. */
+  readonly detail?: PicaMobileFlowDetail;
   /** Whether `progress` counts the node. */
   readonly counted: boolean;
   /** Which start of the node `status` belongs to; present only once it started again. */

@@ -124,7 +124,7 @@ export interface AgentChatInteractionParts {
   readonly archiveConfirmations?: PicaArchiveConfirmation | undefined;
   /** The human message of the turn; its ID binds a granted approval to the turn. */
   readonly turnId: string | undefined;
-  readonly admit: (context: RuntimeExecutionContext) => Promise<boolean>;
+  readonly admit: (context: RuntimeExecutionContext) => Promise<void>;
 }
 
 /** Maps a refusal of the conversation to the code the agent receives. */
@@ -141,7 +141,7 @@ async function say(
   parameters: SayParameters,
   context: RuntimeExecutionContext,
 ): Promise<PicaToolOutcome> {
-  if (!(await parts.admit(context))) return toolkitRefusal("STEP_LIMIT");
+  await parts.admit(context);
   try {
     const sent = await parts.interactions.say(parameters.text);
     return toolkitResult({
@@ -183,7 +183,7 @@ async function ask(
   parameters: AskParameters,
   context: RuntimeExecutionContext,
 ): Promise<PicaToolOutcome> {
-  if (!(await parts.admit(context))) return toolkitRefusal("STEP_LIMIT");
+  await parts.admit(context);
   const confirmation = parameters.confirms ?? null;
   if (isInvalidConfirmation(parameters))
     return toolkitRefusal("INVALID_REQUEST", {

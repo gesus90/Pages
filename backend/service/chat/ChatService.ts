@@ -6,11 +6,8 @@ import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
 import { logCaughtError } from "@/backend/logging/Logger";
 import { redactCredentials } from "@/backend/security/AgentTextSafety";
 import { CHAT_LIMITS, canChatSearchWeb } from "@/definition/Chat";
+import { isChatJobId } from "@/definition/ChatJob";
 
-import {
-  CHAT_MAXIMUM_ACTIONS,
-  CHAT_MAXIMUM_MODEL_STEPS,
-} from "./ChatExecutionLimits";
 import { ChatResultBudget } from "./ChatResultBudget";
 import { readChatModelReply } from "./ChatActionProtocol";
 import {
@@ -64,9 +61,6 @@ import type { ChatToolExecutor } from "./ChatToolExecutor";
 import type { PicaInstructions } from "./PicaInstructionFiles";
 import type { PicaAcpService } from "./acp/PicaAcpService";
 import type { PicaTurnBrief } from "./acp/PicaAcpContent";
-
-/** Retains the existing public limit export for callers. */
-export { CHAT_MAXIMUM_ACTIONS } from "./ChatExecutionLimits";
 
 /** Characters of one text attachment the agent receives. */
 export { CHAT_ATTACHMENT_CHARACTERS } from "./ChatAttachmentContent";
@@ -128,6 +122,7 @@ export type ChatServiceDependencies = ChatDependencies &
 /** One sent message after validation. */
 interface ChatSendRequest {
   readonly requestId: string;
+  readonly resumeJobId?: string;
   /**
    * The ID the browser gave the message; it stays the same when the browser
    * sends the message again, so the server stores it once.
@@ -180,7 +175,7 @@ interface ChatBriefInput {
 
 interface LegacyAnswerInput {
   readonly turn: ChatTurn;
-  readonly prompt: Omit<ChatPromptInput, "steps" | "isLastStep">;
+  readonly prompt: Omit<ChatPromptInput, "steps">;
   readonly instructions: string;
   readonly confirmationWord: ChatConfirmationWord;
   readonly canSearchWeb: boolean;
@@ -192,8 +187,30 @@ function readIdentifier(input: unknown): string {
   return input;
 }
 
+function readContinuation(
+  request: Readonly<Record<string, unknown>>,
+): ChatSendRequest {
+  const { resumeJobId, attachmentIds, text } = request;
+  if (
+    !isChatJobId(resumeJobId) ||
+    (text !== undefined && text !== "") ||
+    (attachmentIds !== undefined &&
+      (!Array.isArray(attachmentIds) || attachmentIds.length !== 0))
+  )
+    throw new ChatError("invalidInput");
+  return {
+    requestId: readIdentifier(request.requestId),
+    clientMessageId: null,
+    sessionId: readChatSessionId(request.sessionId),
+    resumeJobId,
+    text: "",
+    attachmentIds: [],
+  };
+}
+
 function readSendRequest(input: unknown): ChatSendRequest {
   const request = readAgentObject(input);
+  if (request.resumeJobId !== undefined) return readContinuation(request);
   if (typeof request.text !== "string") throw new ChatError("invalidInput");
   const text = request.text.trim();
   const attachmentIds = request.attachmentIds ?? [];
@@ -240,7 +257,7 @@ function readAnswer(text: string): string {
  * the current assignment. Every message also reads Pica's protected
  * `SOUL.md` and `AGENTS.md` anew. Production uses ACP jobs;
  * the explicitly selected legacy mode retains the text loop for compatibility.
- * Both modes limit actions and use the person's current rights.
+ * Both modes use the person's current rights.
  * Neither credentials nor server paths enter a prompt, and nothing of the
  * conversation is logged.
  */
@@ -261,7 +278,7 @@ export class ChatService {
   public async send(actor: User, input: unknown): Promise<ChatReply> {
     requireChatActor(actor);
     const request = readSendRequest(input);
-    if (this.dependencies.mode !== "legacy-actions")
+    if (this.dependencies.mode !== "legacy-actions" || request.resumeJobId)
       throw new ChatError("acpProviderUnsupported");
     return this.dependencies.requests.run(
       actor.id,
@@ -300,7 +317,7 @@ export class ChatService {
       return { kind: "reply", reply: await this.send(actor, input) };
     if (!acp) throw new ChatError("acpProviderUnsupported");
     // A running job takes the message first; its agent stays pinned for its turns.
-    const steer = await acp.steer(actor, request);
+    const steer = request.resumeJobId ? null : await acp.steer(actor, request);
     if (steer) return { kind: "steer", steer };
     if (!isPicaAcpProvider(agent.connection.provider))
       throw new ChatError("acpProviderUnsupported");
@@ -420,7 +437,7 @@ export class ChatService {
   ): Promise<ChatAnswer> {
     const brief = await this.brief(turn);
     const { instructions, confirmationWord, canSearchWeb } = brief;
-    const prompt: Omit<ChatPromptInput, "steps" | "isLastStep"> = {
+    const prompt: Omit<ChatPromptInput, "steps"> = {
       ...brief.prompt,
       message: turn.request.text,
       attachments: turn.attachments.described,
@@ -442,18 +459,28 @@ export class ChatService {
       !isNative && canChatSearchWeb(input.agent.connection.provider);
     const isAdministrator =
       isNative && (await this.isAdministrator(input.actor.id));
-    const instructions = createChatInstructions({
+    const instructionInput: ChatInstructionInput = {
       protectedInstructions: input.protectedInstructions,
       supplement: await this.dependencies.settings.instruction(),
       personName: input.actor.displayName,
       confirmationWord,
       canSearchWeb,
-      maximumActions: CHAT_MAXIMUM_ACTIONS,
       nativeTools: isNative,
       isAdministrator,
-    } satisfies ChatInstructionInput);
+    };
     return {
-      instructions,
+      instructions: createChatInstructions(instructionInput),
+      ...(isNative && input.agent.connection.provider === "codex_cli"
+        ? {
+            codexInstructions: (isFull: boolean): string =>
+              createChatInstructions({
+                ...instructionInput,
+                isAdministrator: isFull,
+                canSearchWeb: true,
+                isManagedPicaCodex: true,
+              }),
+          }
+        : {}),
       confirmationWord,
       canSearchWeb,
       prompt: {
@@ -502,7 +529,8 @@ export class ChatService {
       history: context.messages,
       summary: context.summary,
     });
-    return { instructions: brief.instructions, prompt: brief.prompt };
+    const { instructions, codexInstructions, prompt } = brief;
+    return { instructions, codexInstructions, prompt };
   }
 
   private async legacyAnswer(
@@ -519,21 +547,14 @@ export class ChatService {
     const steps: ChatStep[] = [];
     const results = new ChatResultBudget();
     const temporaryPasswords: ChatTemporaryPassword[] = [];
-    let calls = 0;
-    for (let round = 0; round < CHAT_MAXIMUM_MODEL_STEPS; round += 1) {
+    for (;;) {
       signal.throwIfAborted();
       const output = await this.dependencies.execution.run(
         {
           agent: turn.agent,
           userId: turn.actor.id,
           instructions,
-          prompt: createChatPrompt({
-            ...prompt,
-            steps,
-            isLastStep:
-              calls === CHAT_MAXIMUM_ACTIONS ||
-              round === CHAT_MAXIMUM_MODEL_STEPS - 1,
-          }),
+          prompt: createChatPrompt({ ...prompt, steps }),
           webSearch: canSearchWeb,
         },
         signal,
@@ -542,7 +563,6 @@ export class ChatService {
       const reply = readChatModelReply(output);
       if (reply.kind === "answer")
         return { text: readAnswer(reply.text), temporaryPasswords };
-      if (calls === CHAT_MAXIMUM_ACTIONS) break;
       if (reply.kind === "invalid") {
         steps.push({
           operation: "",
@@ -551,7 +571,6 @@ export class ChatService {
         });
         continue;
       }
-      calls += 1;
       const { temporaryPassword, ...outcome } =
         await this.dependencies.tools.run(turn.actor.id, reply, confirmation);
       if (temporaryPassword) temporaryPasswords.push(temporaryPassword);
@@ -568,7 +587,6 @@ export class ChatService {
         confirmation = null;
       }
     }
-    throw new ChatError("stepLimit");
   }
 
   /**

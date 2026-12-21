@@ -44,3 +44,21 @@ export async function requireReleasedPlanResources(
   const [held] = await transaction.query(HELD_RUN, { plan_id: planId });
   if (held) throw new AgentError("plan_resources_held");
 }
+
+/** Guards writes that also exclude paused runs, in the transaction of the write. */
+export async function requireIdlePlan(
+  transaction: DatabaseTransaction,
+  planId: string,
+): Promise<void> {
+  const [active] = await transaction.query(
+    `
+    SELECT id
+    FROM agent_plan_runs
+    WHERE plan_id = $plan_id
+        AND status IN ('running', 'pausing', 'paused', 'stopping')
+    LIMIT 1;
+  `,
+    { plan_id: planId },
+  );
+  if (active) throw new AgentError("plan_running");
+}

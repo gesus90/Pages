@@ -18,11 +18,10 @@ const DESCRIPTIONS: Readonly<Record<PicaAdminTool, string>> = {
     "ADMIN ONLY: On the person's explicit request, replace one unique before passage with after in a previously read file, supplying its revision. Limit the change to the request. Concurrent changes fail with FILE_CONFLICT; reread and ask how to proceed. No creation/deletion or shell access.",
 };
 
-/** Registers the same privileged native handlers for API, ACP and the task console, sharing the turn budget. */
+/** Registers the same privileged native handlers for API, ACP and the task console. */
 export function registerPicaAdminTools(
   registry: RuntimeToolRegistry,
   service: PicaAdminService,
-  spend: () => boolean,
 ): void {
   for (const tool of Object.keys(PICA_ADMIN_SCHEMAS).filter(isPicaAdminTool)) {
     registry.register<
@@ -34,10 +33,7 @@ export function registerPicaAdminTools(
       description: DESCRIPTIONS[tool],
       inputSchema: PICA_ADMIN_SCHEMAS[tool],
       outputSchema: PICA_TOOL_OUTCOME,
-      execute: (parameters, context) =>
-        spend()
-          ? service.run(tool, parameters, context)
-          : Promise.resolve({ ok: false, result: null, error: "STEP_LIMIT" }),
+      execute: (parameters, context) => service.run(tool, parameters, context),
     });
   }
 }

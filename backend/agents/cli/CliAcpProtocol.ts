@@ -3,7 +3,7 @@ import { AGENT_ACCESS_POLICY_VERSION } from "@/definition/AgentAccessMode";
 
 import { nativeHostProfile, redactNativeHost } from "./CliNativeHost";
 import { describeOpenCodeAgent } from "./OpenCodeAgentModel";
-import { planAcpLaunch } from "./CliAcpLaunch";
+import { acpSessionPurpose, planAcpLaunch } from "./CliAcpLaunch";
 import { acpSessionSecrets, createAcpRedactor } from "./CliAcpRedaction";
 
 import type { AgentPlanSessionInput } from "@/backend/agents/AgentPlanExecution";
@@ -30,7 +30,7 @@ export function prepareAcpProtocol(
   github: CliGitHubAccess | null,
 ): AcpProtocol {
   const mode = input.options.access === "read_only" ? "read_only" : "yolo";
-  const purpose = input.chat ? "chat" : (input.purpose ?? "plan");
+  const purpose = acpSessionPurpose(input);
   const providerProfile = driver.profile(mode, purpose, start.home);
   const described = {
     ...providerProfile,

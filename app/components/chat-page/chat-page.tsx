@@ -165,6 +165,11 @@ function ConversationFoot({
     opened.kind === "group" ? opened.group.memberIds : [opened.participant.id];
   return (
     <div className="flex shrink-0 flex-col gap-2">
+      {!page.isLive && page.isAnswering ? (
+        <p className="mr-22 text-sm text-muted-foreground" role="status">
+          {t("chat.job.disconnected")}
+        </p>
+      ) : null}
       {page.sendFailure ? (
         <p className="mr-22 text-sm text-destructive" role="alert">
           {t(`chatPage.sendFailure.${page.sendFailure}`, { name })}

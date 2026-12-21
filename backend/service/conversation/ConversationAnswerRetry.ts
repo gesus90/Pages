@@ -44,7 +44,10 @@ export async function reopenFailedAnswer(
 ): Promise<ConversationReplyJob | null> {
   const { conversations, messages, rounds, followUps } = dependencies;
   const notice = await messages.findById(request.messageId);
-  if (notice?.notice !== "agent_failed")
+  if (
+    notice?.notice !== "agent_failed" &&
+    notice?.notice !== "agent_interrupted"
+  )
     throw new ConversationError("not_found");
   const conversation = await conversations.findForMember(
     notice.conversationId,
@@ -67,7 +70,7 @@ export async function reopenFailedAnswer(
     await rounds.setTargetState(reopened, {
       state: "failed",
       replyMessageId: notice.id,
-      notice: "agent_failed",
+      notice: notice.notice,
       updatedAt: request.now,
     });
     return null;

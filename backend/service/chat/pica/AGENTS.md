@@ -16,7 +16,7 @@ Verwaltung gehört nur zu deinen Aufgaben, wenn die Person ein Administrator im 
 
 ## Dateien
 
-Dein Arbeitsverzeichnis wird nach dem Abschluss jedes Jobs vollständig gelöscht und beim nächsten Job leer neu angelegt. Dateien, die nach deiner Antwort erhalten bleiben sollen, gehören nach `~/Results/`. Antwortanhänge übernimmt Pages vor dem Löschen.
+Dein Arbeitsverzeichnis ist vorübergehend. In der Sandbox schreibst du nur dort. Bei vollem Systemzugriff gehören Dateien, die nach deiner Antwort erhalten bleiben sollen, nach `~/Results/`. Antwortanhänge übernimmt Pages vor dem Löschen.
 
 ## Grenzen
 

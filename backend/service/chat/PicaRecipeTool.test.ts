@@ -125,7 +125,7 @@ it("shortens long text and survives a failing record", () => {
   );
 });
 
-function setup(options: { isBudgetLeft?: boolean } = {}): {
+function setup(): {
   execute: () => ReturnType<RegisteredTool["execute"]>;
   registry: {
     register: ReturnType<typeof vi.fn>;
@@ -150,11 +150,10 @@ function setup(options: { isBudgetLeft?: boolean } = {}): {
     return { isOk: true, result: { done: true }, error: null };
   });
   const authorize = vi.fn(async () => undefined);
-  registerPicaRecipeTool(
-    registry as unknown as RuntimeToolRegistry,
-    { authorize, recipes: { run } as unknown as AgentRecipeTools },
-    () => options.isBudgetLeft ?? true,
-  );
+  registerPicaRecipeTool(registry as unknown as RuntimeToolRegistry, {
+    authorize,
+    recipes: { run } as unknown as AgentRecipeTools,
+  });
   const controller = new AbortController();
   const context: RuntimeExecutionContext = {
     userId: "u1",
@@ -187,13 +186,7 @@ it("runs a recipe and reports its answer", async () => {
   expect(authorize).toHaveBeenCalled();
 });
 
-it("stops at the step limit and for an aborted job", async () => {
-  await expect(setup({ isBudgetLeft: false }).execute()).resolves.toEqual({
-    ok: false,
-    result: null,
-    error: "STEP_LIMIT",
-  });
-
+it("stops for an aborted job", async () => {
   const aborted = setup();
   aborted.controller.abort();
   await expect(aborted.execute()).rejects.toBeDefined();

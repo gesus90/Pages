@@ -132,7 +132,6 @@ that asked is never confirmed.
   right missing or withdrawn", …). Ordinary calls stay in the quiet activity row.
 - _Stop_ ends the running job: the signal aborts pending calls, and an action
   that has not reached its service never starts.
-- Every call counts against the 256-call budget of the turn.
 
 ## Audit
 

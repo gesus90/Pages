@@ -245,14 +245,9 @@ it("registers administrator tools, browser and storage without a toolkit", async
   expect(mocks.registerPicaAdminTools).toHaveBeenCalledOnce();
   expect(mocks.registerPicaBrowserTools).toHaveBeenCalledOnce();
   expect(mocks.registerPicaStorageTools).toHaveBeenCalledOnce();
-  const spendAdmin = mocks.registerPicaAdminTools.mock
-    .calls[0]?.[2] as () => boolean;
   const storage = mocks.registerPicaStorageTools.mock.calls[0]?.[1] as {
-    spend: () => boolean;
     turn: (scope: RuntimeExecutionContext) => Promise<unknown>;
   };
-  expect(spendAdmin()).toBe(true);
-  expect(storage.spend()).toBe(true);
   await expect(storage.turn(context())).resolves.toEqual({
     message: "do it",
     id: "turn-2",
@@ -358,10 +353,10 @@ it("registers the toolkit with its policy and audit", async () => {
   expect(mocks.auditAgentToolCalls).toHaveBeenCalledWith(registry, "agent-1");
   const options = mocks.registerAgentToolkitTools.mock.calls[0]?.[1] as {
     turn: unknown;
-    admit: (scope: RuntimeExecutionContext) => Promise<boolean>;
+    admit: (scope: RuntimeExecutionContext) => Promise<void>;
   };
   expect(options.turn).toEqual({ message: "go" });
-  await expect(options.admit(context())).resolves.toBe(true);
+  await expect(options.admit(context())).resolves.toBeUndefined();
   expect(input.authorize).toHaveBeenCalledOnce();
 });
 
@@ -378,18 +373,16 @@ it("registers the own browser with and without a guard", async () => {
   const [plain, guarded] = mocks.registerAgentBrowserTools.mock.calls as [
     unknown,
     unknown,
-    () => boolean,
     unknown,
   ][];
-  const guard = guarded?.[3] as (
+  const guard = guarded?.[2] as (
     tool: string,
     parameters: unknown,
     scope: RuntimeExecutionContext,
   ) => unknown;
   mocks.guardBrowserCall.mockReturnValue("guarded");
 
-  expect(plain?.[3]).toBeUndefined();
-  expect(plain?.[2]()).toBe(true);
+  expect(plain?.[2]).toBeUndefined();
   expect(guard("browser_click", { a: 1 }, context())).toBe("guarded");
   expect(mocks.guardBrowserCall.mock.calls[0]?.[1]).toMatchObject({
     tool: "browser_click",
@@ -397,12 +390,13 @@ it("registers the own browser with and without a guard", async () => {
   });
 });
 
-it("counts the calls of the visual browser against the budget", () => {
-  createPicaTools(inputWith({ adminTools: admin() }));
-  const spendBrowser = mocks.registerPicaBrowserTools.mock
-    .calls[0]?.[2] as () => boolean;
-
-  expect(spendBrowser()).toBe(true);
+it("registers the visual browser with the administrator service", () => {
+  const service = admin();
+  const registry = createPicaTools(inputWith({ adminTools: service }));
+  expect(mocks.registerPicaBrowserTools).toHaveBeenCalledWith(
+    registry,
+    service,
+  );
 });
 
 it("sends plan and storage turns with an empty message when there is none", async () => {

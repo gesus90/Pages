@@ -11,19 +11,15 @@ export interface AwaitedAgentJob {
   readonly jobId: string;
 }
 
-/** Where the job and its answer are read, and how long the wait lasts. */
+/** Where and how often the job and its answer are read. */
 export interface AgentJobWaiting {
   readonly sessions: Pick<AgentEmployeeSessions, "job">;
   readonly messages: Pick<ChatSessionRepository, "messages">;
   readonly pollMilliseconds: number;
-  readonly timeoutMilliseconds: number;
-  readonly now: () => Date;
+  /** Only background memory tasks have a separate waiting budget. */
+  readonly timeoutMilliseconds?: number;
+  readonly now?: () => Date;
   readonly wait?: (milliseconds: number) => Promise<void>;
-  /**
-   * Whether the job waits for a person to answer its question now;
-   * that time does not count towards the timeout.
-   */
-  readonly isWaitingForPerson?: () => boolean;
 }
 
 function defaultWait(milliseconds: number): Promise<void> {
@@ -35,23 +31,28 @@ function defaultWait(milliseconds: number): Promise<void> {
 /**
  * Waits for the end of an agent's job and reads its answer.
  * @param job - The started job.
- * @param waiting - The reads and the limits of the wait.
+ * @param waiting - The reads and polling interval.
  * @returns The last assistant message of the session; empty without one.
  * @throws {AgentJobAnswerError} With the terminal state and original `failureCode` when the job ends other than
- * completed or outlasts the timeout.
+ * completed or outlasts a background task budget.
  */
 export async function awaitAgentJobAnswer(
   job: AwaitedAgentJob,
   waiting: AgentJobWaiting,
 ): Promise<string> {
-  let deadline = waiting.now().getTime() + waiting.timeoutMilliseconds;
+  const now = waiting.now ?? (() => new Date());
+  const deadline =
+    waiting.timeoutMilliseconds === undefined
+      ? null
+      : now().getTime() + waiting.timeoutMilliseconds;
   for (;;) {
     const current = await waiting.sessions.job(
       job.agent,
       job.sessionId,
       job.jobId,
     );
-    if (current && current.state !== "running") {
+    if (!current) throw new AgentJobAnswerError("failed", "sessionLost");
+    if (current.state !== "running") {
       if (current.state !== "completed")
         throw new AgentJobAnswerError(
           current.state,
@@ -60,9 +61,7 @@ export async function awaitAgentJobAnswer(
         );
       break;
     }
-    if (waiting.isWaitingForPerson?.() === true)
-      deadline = waiting.now().getTime() + waiting.timeoutMilliseconds;
-    if (waiting.now().getTime() > deadline)
+    if (deadline !== null && now().getTime() > deadline)
       throw new AgentJobAnswerError("failed", "timeout");
     await (waiting.wait ?? defaultWait)(waiting.pollMilliseconds);
   }

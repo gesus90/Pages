@@ -170,6 +170,17 @@ export class CliSessionProcess implements CliRunningProcess {
     return this.child.pid ?? null;
   }
 
+  /** A permanent exit or a closed pipe ends this local runner's transport. */
+  public get isConnected(): boolean {
+    return (
+      !this.isFinished &&
+      this.child.exitCode === null &&
+      this.child.signalCode === null &&
+      this.child.stdin?.writable === true &&
+      this.child.stdout?.readable === true
+    );
+  }
+
   /** Writes one line to an open session input; values are never retained. */
   public write(line: string): boolean {
     if (this.isFinished || !this.child.stdin?.writable) return false;

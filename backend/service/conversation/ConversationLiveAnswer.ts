@@ -450,6 +450,9 @@ export class ConversationLiveAnswer implements LiveAnswerSink {
     this.finish({
       messageId: null,
       state: END_STATES[event.state],
+      ...(event.errorCode === "sessionLost"
+        ? { errorCode: event.errorCode }
+        : {}),
     });
   }
 

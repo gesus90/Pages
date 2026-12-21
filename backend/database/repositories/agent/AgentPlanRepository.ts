@@ -15,7 +15,10 @@ import { withPortlessPlanGroups } from "@/definition/AgentPlanGroupUpgrade";
 import { fullPlanTeam } from "@/definition/AgentPlanTeam";
 
 import { AgentWorkspaceReferencesRepository } from "./AgentWorkspaceReferencesRepository";
-import { requireReleasedPlanResources } from "./AgentPlanDeletionGuard";
+import {
+  requireIdlePlan,
+  requireReleasedPlanResources,
+} from "./AgentPlanDeletionGuard";
 import { recordPlanChange } from "./AgentPlanChangeNotification";
 import {
   requirePlanConnections,
@@ -497,17 +500,7 @@ export class AgentPlanRepository {
         throw new AgentError("plan_access_denied");
       if (options && previous.revision !== options.revision)
         throw new AgentError("plan_conflict");
-      const [active] = await transaction.query(
-        `
-        SELECT id
-        FROM agent_plan_runs
-        WHERE plan_id = $plan_id
-            AND status IN ('running', 'pausing', 'paused', 'stopping')
-        LIMIT 1;
-      `,
-        { plan_id: id },
-      );
-      if (active) throw new AgentError("plan_running");
+      await requireIdlePlan(transaction, id);
       await requireReleasedPlanResources(transaction, id);
       await transaction.execute(
         `DELETE FROM agent_plan_start_rejections WHERE plan_id = $id;`,

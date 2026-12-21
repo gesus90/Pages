@@ -26,7 +26,10 @@ import type {
 export interface PicaAcpCredentialSource {
   readonly directory: string;
   readonly agent: { readonly connection: { readonly provider: string } };
-  readonly run: { readonly options: { readonly access: AgentRunAccess } };
+  readonly run: {
+    readonly options: { readonly access: AgentRunAccess };
+    readonly runner?: { readonly isManagedPicaCodex?: boolean };
+  };
 }
 
 /**
@@ -57,6 +60,7 @@ export function bridgeServers(
 export class PicaAcpCredential {
   private readonly directory: string;
   private readonly isClaude: boolean;
+  private readonly isManagedPicaCodex: boolean;
   /** An agent employee in YOLO uses every tool of the host beside the Pages tools. */
   private readonly access: AgentRunAccess;
   /** Opened when the job runs, so a job that never ran leaves no token behind. */
@@ -72,6 +76,7 @@ export class PicaAcpCredential {
   public constructor(source: PicaAcpCredentialSource) {
     this.directory = source.directory;
     this.isClaude = source.agent.connection.provider === "claude_code";
+    this.isManagedPicaCodex = source.run.runner?.isManagedPicaCodex === true;
     this.access = source.run.options.access;
   }
 
@@ -141,6 +146,8 @@ export class PicaAcpCredential {
       if (this.file) removePicaInvocationFile(this.directory, this.file);
       this.file = null;
       if (!descriptor) throw new PicaAcpJobError("general");
+      // The HTTP header travels over ACP. A writable workspace must never contain a token.
+      if (this.isManagedPicaCodex) return;
       this.file = writePicaInvocationFile(
         this.directory,
         descriptor,

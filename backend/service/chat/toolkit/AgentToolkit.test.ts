@@ -368,7 +368,7 @@ it("guards browser calls by policy and submission", async () => {
 
 function registerWith(
   binding: AgentToolkitBinding,
-  admit = async () => true,
+  admit: () => Promise<void> = async () => undefined,
   archiveConfirmations?: PicaArchiveConfirmation,
 ): RuntimeToolRegistry {
   const registry = new RuntimeToolRegistry();
@@ -402,7 +402,7 @@ it("registers the chat tools bound to the job", () => {
       { interactions, history, chatTasks },
       approvals,
     ),
-    async () => true,
+    async () => undefined,
     archiveConfirmations,
   );
 
@@ -457,7 +457,7 @@ it("skips the chat tools of a chat group that is off", () => {
   expect(mocks.registerHistory).not.toHaveBeenCalled();
 });
 
-it("runs a toolkit tool after the budget and the policy admitted it", async () => {
+it("runs a toolkit tool after authorization and policy checks", async () => {
   const registry = registerWith(bindingOf(policyOf("full")));
 
   await expect(
@@ -466,12 +466,14 @@ it("runs a toolkit tool after the budget and the policy admitted it", async () =
   expect(mocks.execute).toHaveBeenCalledTimes(1);
 });
 
-it("refuses a call beyond the budget of the turn", async () => {
-  const registry = registerWith(bindingOf(policyOf("full")), async () => false);
+it("refuses a call after failed authorization", async () => {
+  const registry = registerWith(bindingOf(policyOf("full")), async () => {
+    throw new Error("denied");
+  });
 
-  await expect(
-    registry.invoke("web_abrufen", {}, contextOf()),
-  ).resolves.toMatchObject({ output: { error: "STEP_LIMIT" } });
+  await expect(registry.invoke("web_abrufen", {}, contextOf())).rejects.toThrow(
+    "denied",
+  );
   expect(mocks.execute).not.toHaveBeenCalled();
 });
 

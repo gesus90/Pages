@@ -195,15 +195,29 @@ additional suites require their own assignment. The repository CI workflow
 from the frozen lockfile and runs `pnpm run test:backend`. Test, coverage and
 setup errors fail the job; the coverage tables and machine-readable reports
 stay available as artifacts. The workflow has no pull-request, tag, schedule
-or manual trigger. The PostgreSQL integration suite (`pnpm run test:integration`,
+or manual trigger.
+
+The [frontend suite](docs/FrontendTesting.md) has its own command
+`pnpm run test:frontend` and workflow `.github/workflows/frontend-tests.yml`.
+Only a push to `main` triggers it. Keep frontend tests next to their sources in
+`app/` or `definition/`. Use the shared helpers in `scripts/frontend-testing/`
+for jsdom, React, hooks, SSR and controlled dependencies. Mock server calls,
+network, time and randomness. Use no real browser, database or live service.
+Keep discovery and measurement complete. Add each required directory to
+`FRONTEND_COVERAGE_SECTIONS` in `vitest.frontend.config.ts` with 100% required
+per file for statements, branches, functions and lines. Preserve untested
+sources in `coverage/frontend/` reports. Empty runs fail. Do not skip cases,
+suppress warnings or add coverage ignores.
+
+The PostgreSQL integration suite (`pnpm run test:integration`,
 `docs/PostgresIntegration.md`) is a separate command with its own workflow
 `.github/workflows/postgres-integration.yml` and its own report; it does not
 replace the unit coverage. Do not invoke removed test commands or reintroduce
 old suites as a fallback.
 
 On every push to `main`, the `Pages check` job in `.github/workflows/ci.yml`
-runs `pnpm run check` and `pnpm run lint`. That workflow runs no tests; the
-backend tests run in the separate workflow described above.
+runs `pnpm run check` and `pnpm run lint`. The test suites run in their own
+workflows.
 
 `pnpm run check` and `pnpm run lint` remain static checks; neither proves
 functional behavior. Follow the validation scope of the current assignment,

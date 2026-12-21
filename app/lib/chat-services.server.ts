@@ -283,7 +283,9 @@ export function createChatServices(
     attachments,
     languages,
     files,
-    activity,
+    activity: (userId, sessionId) =>
+      acp.picaAcpService?.activity(userId, sessionId) ??
+      activity(userId, sessionId),
     latestJob,
     requireEnabled: () =>
       input.agents.picaSettingsService?.requireEnabled() ?? Promise.resolve(),

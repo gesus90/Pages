@@ -121,12 +121,11 @@ it("names the code of known failures only", () => {
 it("maps an aborted job to its outcome", () => {
   const abortedWith = (reason: unknown): AbortSignal =>
     AbortSignal.abort(reason);
-  expect(picaAcpOutcome(null, cancellation(abortedWith("stepLimit")))).toEqual({
-    errorCode: "stepLimit",
-    state: "failed",
-  });
-  expect(picaAcpOutcome(null, cancellation(abortedWith("timeout")))).toEqual({
-    errorCode: "timeout",
+  expect(
+    picaAcpOutcome(null, cancellation(abortedWith("sessionLost"))),
+  ).toEqual({
+    detail: { stage: "turn" },
+    errorCode: "sessionLost",
     state: "failed",
   });
   expect(

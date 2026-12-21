@@ -118,6 +118,7 @@ export type ConversationNotice =
   | "agent_cost_limit"
   | "agent_unavailable"
   | "agent_failed"
+  | "agent_interrupted"
   | "agent_stopped"
   /** Stored only for round-limit notices; the chat never shows it. */
   | "round_limit"

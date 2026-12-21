@@ -33,6 +33,7 @@
     "react-router.config.ts",
     "vite.config.ts",
     "vitest.backend.config.ts",
+    "vitest.frontend.config.ts",
     ".react-router/types/**/*"
   ]
 }

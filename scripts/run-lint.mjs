@@ -14,7 +14,7 @@ import {
  * Default maximum number of files checked per sequential ESLint process.
  * Raised from 200 to 600 (from 24 to 8 ESLint cold starts across ~4,749 files)
  * to cut repeated `projectService: true` TypeScript bootstrap overhead (~5s /
- * ~1.15 GiB V8 heap per start) while staying conservatively within the 2048 MiB
+ * ~1.15 GiB V8 heap per start) while staying within the 4096 MiB
  * `DEFAULT_MAX_OLD_SPACE_SIZE_MB` limit. Tune with `--block-size` or
  * `PAGES_LINT_BLOCK_SIZE` when benchmarking under runner limits.
  */
@@ -24,7 +24,7 @@ export const DEFAULT_BLOCK_SIZE = 600;
  * Default V8 old-space heap limit (in MiB) passed via `--max-old-space-size`
  * to each sequential ESLint child process.
  */
-export const DEFAULT_MAX_OLD_SPACE_SIZE_MB = 2048;
+export const DEFAULT_MAX_OLD_SPACE_SIZE_MB = 4096;
 
 /** Fixed sequential process concurrency (`1` ESLint child process at a time). */
 export const LINT_PROCESS_CONCURRENCY = 1;

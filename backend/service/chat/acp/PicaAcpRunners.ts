@@ -43,6 +43,8 @@ export interface PicaAcpRunner {
    * credential of the job that admits calls only during a running turn.
    */
   readonly hasBridgeMcp?: boolean;
+  /** Pica starts a fresh managed Codex pair with server-selected access on every turn. */
+  readonly isManagedPicaCodex?: boolean;
   /**
    * The MCP servers configured on the host that a session of an agent
    * employee in YOLO receives beside the Pages tools.
@@ -56,19 +58,24 @@ export interface PicaAcpRunner {
   readonly runOptions: (agent: ResolvedAgentAssignment) => AgentRunOptions;
 }
 
-/**
- * Codex keeps its behaviour: the chat profile in every stored mode and
- * no deadline of its own beside the one of the chat.
- */
-const CODEX_RUNNER: PicaAcpRunner = {
+/** Read-only employees and the explicit rollback retain the verified Pages-only build. */
+const LEGACY_CODEX_RUNNER: PicaAcpRunner = {
   provider: "codex_cli",
   profile: "pica-chat-1",
   isCostEstimated: false,
   runOptions: () => acpRunOptions("read_only", 0),
 };
 
+const CODEX_RUNNER: PicaAcpRunner = {
+  ...LEGACY_CODEX_RUNNER,
+  profile: "pica-codex-bridge",
+  isManagedPicaCodex: true,
+  hasBridgeMcp: true,
+  canResumeSession: false,
+};
+
 /**
- * Claude Code takes mode and duration limit from the assigned agent. Pica gets
+ * Claude Code takes the mode from the assigned agent. Pica gets
  * nothing but the bridge tools there, which is "Lesend"; an agent stored
  * with YOLO or the earlier write mode is refused, never narrowed silently.
  * Claude Code computes its cost from token counts and list prices, so the
@@ -82,7 +89,7 @@ const CLAUDE_RUNNER: PicaAcpRunner = {
     const run = agentRunOptionsFor(agent.connection.provider, agent.run);
     if (run.access !== "read_only")
       throw new ChatError("acpPermissionModeUnsupported");
-    return run;
+    return { ...run, timeoutMinutes: 0 };
   },
 };
 
@@ -103,7 +110,7 @@ const OPENCODE_RUNNER: PicaAcpRunner = {
     const run = agentRunOptionsFor(agent.connection.provider, agent.run);
     if (run.access !== "read_only")
       throw new ChatError("acpPermissionModeUnsupported");
-    return run;
+    return { ...run, timeoutMinutes: 0 };
   },
 };
 
@@ -133,7 +140,7 @@ const ANTIGRAVITY_RUNNER: PicaAcpRunner = {
     const run = agentRunOptionsFor(agent.connection.provider, agent.run);
     if (run.access !== "read_only")
       throw new ChatError("acpPermissionModeUnsupported");
-    return run;
+    return { ...run, timeoutMinutes: 0 };
   },
 };
 
@@ -175,13 +182,22 @@ export function isPicaAcpProvider(
 /**
  * The runner of an agent assigned to the chat.
  * @param agent - The assignment resolved for the message.
+ * @param purpose - Employee access is determined by the employee's own configuration.
  * @returns What Pica's ACP path does differently for its provider.
  * @throws {ChatError} `acpProviderUnsupported` for any other provider; there is
  * no fallback to another runner.
  */
-export function picaAcpRunner(agent: ResolvedAgentAssignment): PicaAcpRunner {
+export function picaAcpRunner(
+  agent: ResolvedAgentAssignment,
+  purpose: "pica" | "employee" = "pica",
+): PicaAcpRunner {
   const { provider } = agent.connection;
   if (!isPicaAcpProvider(provider))
     throw new ChatError("acpProviderUnsupported");
+  if (
+    provider === "codex_cli" &&
+    (purpose === "employee" || process.env.PAGES_PICA_LEGACY_CODEX === "1")
+  )
+    return LEGACY_CODEX_RUNNER;
   return RUNNERS[provider];
 }

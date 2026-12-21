@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { Button } from "@/app/components/ui/button";
 import { WikiMarkdown } from "@/app/components/wiki/wiki-markdown";
 import { parseInstant } from "@/app/lib/region-format";
 
@@ -17,6 +18,8 @@ interface ChatJobStatusProps {
   readonly live: ChatLiveJob;
   readonly isOpen: boolean;
   readonly showLiveStatus: boolean;
+  readonly isResumeDisabled: boolean;
+  readonly onResume: () => void;
 }
 
 function hideImages(): boolean {
@@ -63,24 +66,48 @@ function ChatJobFailure({
   );
 }
 
-/** Activity while running; afterwards the actual failure or stop and any unsaved answer. */
-export function ChatJobStatus({
+function RunningStatus({
   live,
   isOpen,
   showLiveStatus,
-}: ChatJobStatusProps): React.ReactElement | null {
+}: ChatJobStatusProps): React.ReactElement {
   const { t } = useTranslation();
-  if (isChatJobRunning(live)) {
-    if (live.readError !== null)
-      return <ChatErrorNotice code={live.readError} />;
-    if (!showLiveStatus) return <ChatPrivilegedActions tools={live.tools} />;
+  if (
+    live.readError &&
+    ["network", "requestTimeout", "timeout"].includes(live.readError)
+  )
     return (
-      <div className="space-y-1">
-        <ChatLiveStatus startedAt={requestStart(live)} isOpen={isOpen} />
-        <ChatPrivilegedActions tools={live.tools} />
-      </div>
+      <p className="text-sm text-muted-foreground" role="status">
+        {t("chat.job.disconnected")}
+      </p>
     );
-  }
+  if (live.readError !== null) return <ChatErrorNotice code={live.readError} />;
+  if (!showLiveStatus) return <ChatPrivilegedActions tools={live.tools} />;
+  return (
+    <div className="space-y-1">
+      <ChatLiveStatus
+        startedAt={requestStart(live)}
+        lastActivityAt={
+          live.hasRead
+            ? parseInstant(
+                live.job.lastActivityAt ?? live.job.createdAt,
+              )?.getTime()
+            : Number.NaN
+        }
+        isOpen={isOpen}
+      />
+      <ChatPrivilegedActions tools={live.tools} />
+    </div>
+  );
+}
+
+/** Activity while running and the final status with any unsaved answer. */
+export function ChatJobStatus(
+  props: ChatJobStatusProps,
+): React.ReactElement | null {
+  const { t } = useTranslation();
+  const { live, isResumeDisabled, onResume } = props;
+  if (isChatJobRunning(live)) return <RunningStatus {...props} />;
   const state = live.ended?.state ?? live.job.state;
   if (state === "completed") return null;
   const errorCode = live.ended?.errorCode ?? live.job.errorCode;
@@ -98,7 +125,17 @@ export function ChatJobStatus({
               />
             ) : null}
           </p>
-          {live.text ? (
+          {state === "interrupted" ? (
+            <Button
+              disabled={isResumeDisabled}
+              onClick={onResume}
+              size="xs"
+              variant="outline"
+            >
+              {t("chat.job.resume")}
+            </Button>
+          ) : null}
+          {live.text && !live.hasMore ? (
             <div>
               <p className="text-xs text-muted-foreground">
                 {t("chat.job.partial")}

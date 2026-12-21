@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
 import { ChatError } from "@/backend/error/ChatErrors";
 
-import { CHAT_MAXIMUM_ACTIONS, ChatService } from "./ChatService";
+import { ChatService } from "./ChatService";
 
 import type { ChatServiceDependencies } from "./ChatService";
 import type { ChatAttachmentReader } from "./ChatAttachmentContent";
@@ -316,24 +316,23 @@ it("rejects empty and oversized answers", async () => {
   );
 });
 
-it("stops after the action limit", async () => {
-  execution.run.mockResolvedValue(
-    '```pages-action\n{"operation":"wiki.search","parameters":{}}\n```',
-  );
+it("accepts the answer after a long action sequence", async () => {
+  for (let index = 0; index < 257; index += 1)
+    execution.run.mockResolvedValueOnce(
+      '```pages-action\n{"operation":"wiki.search","parameters":{}}\n```',
+    );
   tools.run.mockResolvedValue({ ok: true });
 
-  await expect(legacyOf().send(actor, requestOf())).rejects.toMatchObject({
-    code: "stepLimit",
-  });
-  expect(tools.run).toHaveBeenCalledTimes(CHAT_MAXIMUM_ACTIONS);
+  const reply = await legacyOf().send(actor, requestOf());
+  expect(reply.answer.content).toBe("Antwort");
+  expect(tools.run).toHaveBeenCalledTimes(257);
 });
 
-it("stops after too many invalid action blocks", async () => {
-  execution.run.mockResolvedValue("```pages-action\nnot json\n```");
+it("accepts a corrected answer after an invalid action block", async () => {
+  execution.run.mockResolvedValueOnce("```pages-action\nnot json\n```");
 
-  await expect(legacyOf().send(actor, requestOf())).rejects.toMatchObject({
-    code: "stepLimit",
-  });
+  const reply = await legacyOf().send(actor, requestOf());
+  expect(reply.answer.content).toBe("Antwort");
   expect(tools.run).not.toHaveBeenCalled();
 });
 

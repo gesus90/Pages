@@ -89,9 +89,14 @@ export function useChatSync({
         isChecking = false;
       }
     }
-    const timer = window.setInterval(() => void check(), SYNC_INTERVAL_MS);
+    const sync = (): void => void check();
+    const timer = window.setInterval(sync, SYNC_INTERVAL_MS);
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", sync);
     return () => {
       isCurrent = false;
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", sync);
       window.clearInterval(timer);
     };
   }, [

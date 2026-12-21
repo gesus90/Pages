@@ -80,7 +80,9 @@ function setup(
   const parts: AgentChatTaskToolParts = {
     tasks: doubleOf<AgentChatTasks>(tasks),
     mode,
-    admit: vi.fn(async () => overrides.isAdmitted ?? true),
+    admit: vi.fn(async () => {
+      if (overrides.isAdmitted === false) throw new Error("denied");
+    }),
     requireApproval: vi.fn(() => overrides.approval ?? null),
   };
   registerAgentChatTaskTools(registry, parts);
@@ -189,13 +191,9 @@ function deleteTask(
   return fixture.run(AGENT_TASK_DELETE_TOOL, input);
 }
 
-it("refuses beyond the step budget", async () => {
+it("refuses when authorization fails", async () => {
   const { run: call } = setup("full", { isAdmitted: false });
-  await expect(call(AGENT_TASK_LIST_TOOL, {})).resolves.toEqual({
-    ok: false,
-    result: null,
-    error: "STEP_LIMIT",
-  });
+  await expect(call(AGENT_TASK_LIST_TOOL, {})).rejects.toThrow("denied");
 });
 
 it.each([

@@ -48,9 +48,8 @@ export function unsupportedRunOption(
  * @param input - The session to start, a plan node or a conversation.
  * @returns The refusal, or `null` when the runner enforces every option.
  * @remarks
- * A conversation runs in both modes like a plan node: Pica's own runners pass
- * only "Lesend", and an agent employee in YOLO reaches a conversation in YOLO,
- * with the same native start as a plan node.
+ * Managed Pica Codex chooses the mode per turn. Employee conversations
+ * carry the stored mode of the employee.
  */
 export function sessionRunOptionError(
   input: AgentPlanSessionInput,
@@ -65,7 +64,7 @@ export function sessionRunOptionError(
  * @remarks
  * Codex and Claude Code enforce their read-only profile themselves, so a
  * plan node of theirs also starts where the read-only namespace does not
- * work. OpenCode, Antigravity and Pica's conversations rely on the namespace
+ * work. OpenCode, Antigravity and legacy Pica chats rely on the namespace
  * to keep the host read-only, so they never start without it as "Lesend";
  * the session is refused with the missing capability instead of starting
  * with wider rights. YOLO never needs the namespace.

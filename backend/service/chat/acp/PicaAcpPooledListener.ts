@@ -28,6 +28,7 @@ export class PicaAcpPooledListener implements AcpSessionListener {
   public readonly picaHelper: (() => string | null) | undefined;
   private current: AcpSessionListener | null;
   private negotiated: Negotiated | null = null;
+  private isAlive: (() => boolean) | null = null;
   private announcement: {
     readonly capabilities: AgentCapabilities | null | undefined;
   } | null = null;
@@ -49,6 +50,7 @@ export class PicaAcpPooledListener implements AcpSessionListener {
   /** Hands the session to the listener of the next job and repeats what the adapter negotiated. */
   public attach(listener: AcpSessionListener): void {
     this.current = listener;
+    if (this.isAlive) listener.connected?.(this.isAlive);
     if (this.negotiated)
       listener.initialized?.(
         this.negotiated.canSteer,
@@ -61,6 +63,12 @@ export class PicaAcpPooledListener implements AcpSessionListener {
   public detach(): void {
     this.current = null;
   }
+
+  /** The probe belongs to the native process across all its rounds. */
+  public readonly connected = (isAlive: () => boolean): void => {
+    this.isAlive = isAlive;
+    this.current?.connected?.(isAlive);
+  };
 
   /** Keeps the negotiated steering contract for later jobs. */
   public readonly initialized = (
@@ -94,6 +102,7 @@ export class PicaAcpPooledListener implements AcpSessionListener {
 
   /** Tells the job that holds the session that the connection ended. */
   public readonly closed = (): void => {
+    this.isAlive = () => false;
     this.current?.closed();
   };
 

@@ -2,9 +2,6 @@ import { globSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import ts from "typescript";
-import { z } from "zod";
-
 import {
   BACKEND_COVERAGE_EXCLUDES,
   BACKEND_COVERAGE_SECTIONS,
@@ -16,8 +13,17 @@ import {
   BACKEND_TEST_RESULTS_FILE,
   BACKEND_TEST_SECTIONS,
 } from "../vitest.backend.config";
+import {
+  describeCoverage,
+  formatCoverageTable,
+  summarySchema,
+  testResultsSchema,
+  toPosixPath,
+} from "./coverage-report";
 
-const METRIC_NAMES = ["statements", "branches", "functions", "lines"] as const;
+import type { CoverageEntry } from "./coverage-report";
+import type { z } from "zod";
+
 // Backend files that no test runner executes as code, each with its reason.
 // Every other file must be a source, test or declaration file.
 const NON_EXECUTABLE_BACKEND_FILES = [
@@ -34,37 +40,10 @@ const NON_EXECUTABLE_BACKEND_FILES = [
     reason: "Patch artifact for an external agent build",
   },
 ] as const;
-const metricSchema = z.object({
-  total: z.number().int().nonnegative(),
-  covered: z.number().int().nonnegative(),
-  pct: z.union([z.number(), z.literal("Unknown")]),
-});
-const summarySchema = z.record(
-  z.string(),
-  z.object({
-    statements: metricSchema,
-    branches: metricSchema,
-    functions: metricSchema,
-    lines: metricSchema,
-  }),
-);
-const testResultsSchema = z.object({
-  testResults: z.array(
-    z.object({
-      name: z.string(),
-      assertionResults: z.array(
-        z.object({
-          status: z.enum(["passed", "failed", "skipped", "todo", "pending"]),
-        }),
-      ),
-    }),
-  ),
-});
 
 type BackendCoverageSection =
   (typeof BACKEND_COVERAGE_SECTIONS)[number]["name"];
 type BackendTestSection = (typeof BACKEND_TEST_SECTIONS)[number]["name"];
-type ModuleCoverage = z.infer<typeof summarySchema>[string];
 
 interface InventoryEvidence {
   readonly files: readonly BackendFileEntry[];
@@ -91,89 +70,9 @@ export interface BackendFileEntry {
   readonly reason?: string;
 }
 
-/** One source module, including modules absent from the provider's report. */
-export interface BackendCoverageEntry {
-  readonly file: string;
+/** A coverage row with its backend package assignment. */
+export interface BackendCoverageEntry extends CoverageEntry {
   readonly section: BackendCoverageSection;
-  readonly status: "covered" | "open" | "not-applicable" | "missing";
-  readonly metrics: ModuleCoverage | null;
-  readonly reason?: string;
-}
-
-function isTypeOnlyStatement(statement: ts.Statement): boolean {
-  if (
-    ts.isInterfaceDeclaration(statement) ||
-    ts.isTypeAliasDeclaration(statement) ||
-    ts.isEmptyStatement(statement)
-  ) {
-    return true;
-  }
-  if (ts.isImportDeclaration(statement)) {
-    return statement.importClause?.isTypeOnly === true;
-  }
-  if (ts.isExportDeclaration(statement)) {
-    return (
-      statement.isTypeOnly ||
-      (statement.moduleSpecifier === undefined &&
-        statement.exportClause !== undefined &&
-        ts.isNamedExports(statement.exportClause) &&
-        statement.exportClause.elements.length === 0)
-    );
-  }
-  return false;
-}
-
-function declarationReason(file: string): string | undefined {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, "utf8"),
-    ts.ScriptTarget.Latest,
-  );
-  if (source.statements.every(isTypeOnlyStatement)) {
-    return "Type declarations only";
-  }
-  if (
-    source.statements.every(
-      (statement) =>
-        isTypeOnlyStatement(statement) ||
-        (ts.isExportDeclaration(statement) &&
-          statement.moduleSpecifier !== undefined &&
-          statement.exportClause !== undefined &&
-          ts.isNamedExports(statement.exportClause)),
-    )
-  ) {
-    return "Named re-exports with no implementation in this file";
-  }
-  return undefined;
-}
-
-function isEmptyClassStatement(statement: ts.Statement): boolean {
-  return ts.isClassDeclaration(statement) && statement.members.length === 0;
-}
-
-/** An entry without any measurement point is unmeasurable only for a source of empty classes. */
-function emptyClassReason(
-  file: string,
-  metrics: ModuleCoverage | undefined,
-): string | undefined {
-  if (!metrics || METRIC_NAMES.some((name) => metrics[name].total !== 0)) {
-    return undefined;
-  }
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(file, "utf8"),
-    ts.ScriptTarget.Latest,
-  );
-  return source.statements.every(
-    (statement) =>
-      isTypeOnlyStatement(statement) || isEmptyClassStatement(statement),
-  )
-    ? "Empty class declarations only; no measurable code"
-    : undefined;
-}
-
-function toPosixPath(file: string): string {
-  return file.split(path.sep).join("/");
 }
 
 function sectionForFile<Section extends string>(
@@ -185,21 +84,6 @@ function sectionForFile<Section extends string>(
   );
   if (!section) throw new Error(`File outside the backend test scope: ${file}`);
   return section.name;
-}
-
-function moduleStatus(
-  metrics: ModuleCoverage | undefined,
-): BackendCoverageEntry["status"] {
-  if (metrics) {
-    if (METRIC_NAMES.every((name) => metrics[name].total === 0))
-      return "missing";
-    return METRIC_NAMES.every(
-      (name) => metrics[name].covered === metrics[name].total,
-    )
-      ? "covered"
-      : "open";
-  }
-  return "missing";
 }
 
 function writeTable(directory: string, name: string, table: string): void {
@@ -345,42 +229,17 @@ export function buildBackendCoverageInventory(
   summary: unknown,
 ): BackendCoverageEntry[] {
   const parsedSummary = summarySchema.parse(summary);
-  return collectBackendCoverageSources(root).map((file) => {
-    const absolutePath = path.resolve(root, file);
-    const metrics = parsedSummary[absolutePath];
-    const section = sectionForFile(file, BACKEND_COVERAGE_SECTIONS);
-    const reason =
-      declarationReason(absolutePath) ??
-      emptyClassReason(absolutePath, metrics);
-    return {
-      file,
-      section,
-      status: reason ? "not-applicable" : moduleStatus(metrics),
-      metrics: metrics ?? null,
-      ...(reason ? { reason } : {}),
-    };
-  });
+  return collectBackendCoverageSources(root).map((file) => ({
+    ...describeCoverage(root, file, parsedSummary),
+    section: sectionForFile(file, BACKEND_COVERAGE_SECTIONS),
+  }));
 }
 
 /** Formats all four metrics, retaining absent measurements and zero-item metrics. */
 export function formatBackendCoverageTable(
   entries: readonly BackendCoverageEntry[],
 ): string {
-  const rows = entries.map((entry) => {
-    const percentages = METRIC_NAMES.map((name) => {
-      const metric = entry.metrics?.[name];
-      if (entry.reason || !metric || metric.total === 0) return "n/a";
-      return `${metric.pct}% (${metric.covered}/${metric.total})`;
-    });
-    return [entry.file, entry.status, ...percentages, entry.reason ?? ""].join(
-      "\t",
-    );
-  });
-  return [
-    "File\tStatus\tStatements\tBranches\tFunctions\tLines\tReason",
-    ...rows,
-    "",
-  ].join("\n");
+  return formatCoverageTable(entries);
 }
 
 function writeBackendFileInventory(

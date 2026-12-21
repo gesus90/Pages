@@ -40,11 +40,8 @@ const DESCRIPTIONS: Readonly<Record<PicaBrowserTool, string>> = {
 
 /**
  * Registers the operator browser tools on the registry of a turn.
- *
  * @param registry - The registry every person's tools share.
  * @param service - Runs each call in the administrator scope of its job.
- * @param spend - Counts one call against the budget of the turn.
- *
  * @remarks
  * The tools carry the `administrator` access class, so the registry lists and
  * runs them only for a current administrator. They are a separate path next
@@ -53,7 +50,6 @@ const DESCRIPTIONS: Readonly<Record<PicaBrowserTool, string>> = {
 export function registerPicaBrowserTools(
   registry: RuntimeToolRegistry,
   service: PicaAdminService,
-  spend: () => boolean,
 ): void {
   for (const tool of Object.keys(PICA_BROWSER_SCHEMAS).filter(
     isPicaBrowserTool,
@@ -66,9 +62,7 @@ export function registerPicaBrowserTools(
       inputSchema: PICA_BROWSER_SCHEMAS[tool],
       outputSchema: PICA_TOOL_OUTCOME,
       execute: (parameters, context) =>
-        spend()
-          ? service.runBrowser(tool, parameters, context)
-          : Promise.resolve({ ok: false, result: null, error: "STEP_LIMIT" }),
+        service.runBrowser(tool, parameters, context),
     });
   }
 }
@@ -85,17 +79,14 @@ export type AgentBrowserGuard = (
 
 /**
  * Registers the own-account browser tools of an agent employee.
- *
  * @param registry - Tool registry receiving the browser tool definitions.
  * @param service - Browser execution service for own-account calls.
- * @param spend - Consumes one step budget unit before executing a tool.
  * @param guard - The toolkit's check of the access level and of a
  * consequential step; without it every call runs.
  */
 export function registerAgentBrowserTools(
   registry: RuntimeToolRegistry,
   service: AgentBrowserService,
-  spend: () => boolean,
   guard?: AgentBrowserGuard,
 ): void {
   for (const tool of Object.keys(PICA_BROWSER_SCHEMAS).filter(
@@ -126,9 +117,7 @@ export function registerAgentBrowserTools(
       execute: async (parameters, context) => {
         const held = guard ? await guard(tool, parameters, context) : null;
         if (held) return held;
-        return spend()
-          ? await service.run(tool, parameters, context)
-          : { ok: false, result: null, error: "STEP_LIMIT" };
+        return service.run(tool, parameters, context);
       },
     });
   }

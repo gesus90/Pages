@@ -18,8 +18,8 @@ export type PicaHostFileAttach = (
 /** What the tools need from the registry of one turn. */
 export interface PicaHostFileToolsInput {
   readonly attach: PicaHostFileAttach;
-  /** Checks the turn again and spends one call of its budget; `false` when the budget is gone. */
-  readonly admit: (context: RuntimeExecutionContext) => Promise<boolean>;
+  /** Rechecks authorization and cancellation before dispatch. */
+  readonly admit: (context: RuntimeExecutionContext) => Promise<void>;
 }
 
 const FILE_PATH = z.string().trim().min(1).max(1_000);
@@ -43,8 +43,7 @@ async function run(
   context: RuntimeExecutionContext,
   upload: { readonly target: AgentHostFileTarget; readonly file: string },
 ): Promise<PicaToolOutcome> {
-  if (!(await input.admit(context)))
-    return { ok: false, result: null, error: "STEP_LIMIT" };
+  await input.admit(context);
   const outcome = await input.attach(upload.target, upload.file);
   context.signal.throwIfAborted();
   return {
