@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { AgentError } from "@/backend/error/AgentErrors";
 import { AgentOperationError } from "@/backend/error/AgentOperationError";
+import { translatePlanError } from "@/backend/service/agents/AgentPlanOperationErrors";
+import { releasableWorkspaceLocks } from "@/definition/AgentPlanRunRelease";
 import { canRunPlan } from "@/definition/AgentPlanTeam";
 import { PICA_MOBILE_ERROR_CODE } from "@/definition/PicaMobileProtocol";
 
@@ -13,9 +15,15 @@ import type { AgentErrorCode } from "@/backend/error/AgentErrors";
 import type { AgentPlanCommandOperations } from "@/backend/service/agents/AgentPlanCommandOperations";
 import type { AgentPlanOverviewService } from "@/backend/service/agents/AgentPlanOverview";
 import type { AgentPlanService } from "@/backend/service/agents/AgentPlanService";
+import type { AgentPlanRun } from "@/definition/AgentPlan";
 import type { AgentPlanControl } from "@/definition/AgentPlanControl";
 import type { AgentPlanCommandOperation } from "@/definition/AgentPlanOperations";
-import type { PicaMobilePlanRunControlPayload } from "@/definition/PicaMobilePlanControl";
+import type { AgentPlanWorkspaceLock } from "@/definition/AgentPlanWorkspaceLock";
+import type {
+  PicaMobilePlanRunActionPayload,
+  PicaMobilePlanRunControlPayload,
+  PicaMobilePlanRunReleasePayload,
+} from "@/definition/PicaMobilePlanControl";
 import type {
   PicaMobileErrorCode,
   PicaMobilePlanRunAction,
@@ -31,7 +39,10 @@ export interface PicaMobilePlanControlServices {
   readonly authService: Pick<AuthService, "getAuthenticatedUser">;
   readonly agentPlanOverviewService: Pick<AgentPlanOverviewService, "readPlan">;
   readonly agentPlanService: Pick<AgentPlanService, "view" | "run" | "control">;
-  readonly agentPlanCommands: Pick<AgentPlanCommandOperations, "write">;
+  readonly agentPlanCommands: Pick<
+    AgentPlanCommandOperations,
+    "write" | "isRecorded"
+  >;
 }
 
 type Refusal = Extract<PicaMobilePlanControlOutcome, { kind: "refused" }>;
@@ -75,8 +86,29 @@ const OPERATION_REFUSALS: Readonly<
   INVALID_REQUEST: PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
 };
 
-function refuse(code: PicaMobileErrorCode, message: string): Refusal {
-  return { kind: "refused", code, message };
+function refuse(
+  code: PicaMobileErrorCode,
+  message: string,
+  reason?: string,
+): Refusal {
+  return {
+    kind: "refused",
+    code,
+    message,
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+/** The run changed since the revision the client named, so it reads the run again. */
+function refuseChanged(
+  message: string,
+  currentRevision: number | undefined,
+  reason?: string,
+): Refusal {
+  return {
+    ...refuse(PICA_MOBILE_ERROR_CODE.CONFLICT, message, reason),
+    ...(currentRevision === undefined ? {} : { currentRevision }),
+  };
 }
 
 const NOT_FOUND = refuse(
@@ -118,7 +150,7 @@ function translateCommandError(error: unknown): Refusal | null {
 async function refuseOtherRun(
   services: PicaMobilePlanControlServices,
   userId: string,
-  request: PicaMobilePlanRunControlPayload,
+  request: Pick<PicaMobilePlanRunControlPayload, "planId" | "runId">,
 ): Promise<Refusal> {
   try {
     const run = await services.agentPlanService.run(userId, request.runId);
@@ -143,7 +175,7 @@ async function refuseOtherRun(
 async function checkRequest(
   services: PicaMobilePlanControlServices,
   userId: string,
-  request: PicaMobilePlanRunControlPayload,
+  request: PicaMobilePlanRunActionPayload,
 ): Promise<Refusal | null> {
   const plan = await services.agentPlanOverviewService.readPlan(
     userId,
@@ -168,13 +200,10 @@ async function checkRequest(
   }
 
   if (own.revision !== request.expectedRevision) {
-    return {
-      ...refuse(
-        PICA_MOBILE_ERROR_CODE.CONFLICT,
-        "The run changed since the named revision; read it again.",
-      ),
-      ...(own.revision === undefined ? {} : { currentRevision: own.revision }),
-    };
+    return refuseChanged(
+      "The run changed since the named revision; read it again.",
+      own.revision,
+    );
   }
 
   const control = await services.agentPlanService.control(
@@ -190,6 +219,220 @@ async function checkRequest(
     PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
     `The run is ${toPicaMobileRunStatus(own.run.status)}; "${request.action}" does not fit its state now.`,
   );
+}
+
+/**
+ * Refuses a reservation Pages does not offer for the run now.
+ * @returns `null` when the reservation is one of those the run offers;
+ * otherwise a changed offer is a `conflict`, a holder that still runs or a run
+ * that holds its workspace itself an `invalid_request` and a holder the
+ * account may not release `forbidden`.
+ */
+function refuseUnofferedTarget(
+  run: AgentPlanRun,
+  revision: number | undefined,
+  locks: readonly AgentPlanWorkspaceLock[],
+  target: PicaMobilePlanRunReleasePayload["target"],
+): Refusal | null {
+  const matches = (lock: AgentPlanWorkspaceLock): boolean =>
+    lock.planId === target.planId && lock.runId === target.runId;
+
+  if (releasableWorkspaceLocks(run, locks).some(matches)) return null;
+
+  const held = locks.find(matches);
+
+  if (held === undefined) {
+    return refuseChanged(
+      "The reservation is no longer held; read the run again.",
+      revision,
+      "release_target_changed",
+    );
+  }
+
+  if (held.reason !== "active" && !held.canRelease) {
+    return refuse(
+      PICA_MOBILE_ERROR_CODE.FORBIDDEN,
+      "The account may not release this reservation.",
+      "plan_access_denied",
+    );
+  }
+
+  const isOtherHolder = held.reason === "active" && held.runId !== run.id;
+
+  return refuse(
+    PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
+    isOtherHolder
+      ? "The run that holds this reservation is still active."
+      : "The run itself holds the workspace.",
+    isOtherHolder ? "holder_active" : "own_run_active",
+  );
+}
+
+/**
+ * Checks a release in the order visibility, revision and offer.
+ * @returns The refusal, or `null` when the run offers the reservation now.
+ */
+async function checkRelease(
+  services: PicaMobilePlanControlServices,
+  userId: string,
+  request: PicaMobilePlanRunReleasePayload,
+): Promise<Refusal | null> {
+  const plan = await services.agentPlanOverviewService.readPlan(
+    userId,
+    request.planId,
+  );
+
+  if (plan.kind === "gone") return NOT_FOUND;
+
+  const own = plan.run;
+
+  if (own === null || own.run.id !== request.runId) {
+    return refuseOtherRun(services, userId, request);
+  }
+
+  if (own.revision !== request.expectedRevision) {
+    return refuseChanged(
+      "The run changed since the named revision; read it again.",
+      own.revision,
+    );
+  }
+
+  const control = await services.agentPlanService.control(
+    userId,
+    request.planId,
+  );
+
+  return refuseUnofferedTarget(
+    own.run,
+    own.revision,
+    control.workspaceLocks ?? [],
+    request.target,
+  );
+}
+
+/**
+ * Releases the reservation of an ended run through the regular release of the plan page.
+ * @remarks
+ * A repetition of an operation Pages already recorded skips the checks of the
+ * offer, which the release itself made untrue, and answers its first outcome
+ * after the rights to the holder plan were read again. The release neither
+ * starts nor stops a run.
+ */
+async function releaseReservation(
+  services: PicaMobilePlanControlServices,
+  userId: string,
+  request: PicaMobilePlanRunReleasePayload,
+): Promise<Refusal | null> {
+  const isRecorded = (): Promise<boolean> =>
+    services.agentPlanCommands.isRecorded(userId, request.operationId);
+
+  if (!(await isRecorded())) {
+    const refusal = await checkRelease(services, userId, request);
+
+    // A twin of this request may have committed after the first look and made the offer untrue.
+    if (refusal !== null && !(await isRecorded())) return refusal;
+  }
+
+  await services.agentPlanCommands.write(
+    userId,
+    "plans.workspace_locks.release",
+    {
+      operationId: request.operationId,
+      planId: request.target.planId,
+      runId: request.target.runId,
+    },
+  );
+
+  return null;
+}
+
+/** The reason an agent API refusal names, when it names one. */
+function operationReason(error: AgentOperationError): string | undefined {
+  const { details } = error;
+
+  return details !== undefined &&
+    "reason" in details &&
+    typeof details.reason === "string"
+    ? details.reason
+    : undefined;
+}
+
+/**
+ * Translates a refusal of the release; `null` for a failure of Pages itself.
+ * @remarks
+ * The reason is the Pages code of the plan page, such as
+ * `plan_recovery_cleanup_unconfirmed` for a process whose end is not proven.
+ * A conflict without a reason is an `operationId` that named another request.
+ */
+function translateReleaseError(error: unknown): Refusal | null {
+  const translated = translatePlanError(error);
+
+  if (!(translated instanceof AgentOperationError)) return null;
+
+  const reason = operationReason(translated);
+
+  switch (translated.code) {
+    case "FORBIDDEN":
+      return refuse(
+        PICA_MOBILE_ERROR_CODE.FORBIDDEN,
+        "The account may not release this reservation.",
+        "plan_access_denied",
+      );
+    case "NOT_FOUND":
+      return NOT_FOUND;
+    case "CONFLICT":
+      return reason === undefined
+        ? refuse(
+            PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
+            "The operationId already named another request.",
+            "operation_id_reused",
+          )
+        : refuseChanged(
+            "The release conflicts with the run.",
+            undefined,
+            reason,
+          );
+    case "INVALID_REQUEST":
+      return refuse(
+        PICA_MOBILE_ERROR_CODE.INVALID_REQUEST,
+        "The plan service refused the release.",
+        reason ?? "plan_run_unavailable",
+      );
+    case "AMBIGUOUS":
+    case "PAYLOAD_TOO_LARGE":
+    case "CONFIRMATION_REQUIRED":
+      return null;
+  }
+}
+
+/** Applies pause, resume or stop to the run after the plan page offers it. */
+async function applyRunAction(
+  services: PicaMobilePlanControlServices,
+  userId: string,
+  request: PicaMobilePlanRunActionPayload,
+): Promise<Refusal | null> {
+  const refusal = await checkRequest(services, userId, request);
+
+  if (refusal !== null) return refusal;
+
+  await services.agentPlanCommands.write(userId, OPERATIONS[request.action], {
+    operationId: randomUUID(),
+    planId: request.planId,
+    runId: request.runId,
+  });
+
+  return null;
+}
+
+/** Applies one checked request; `null` when it was done. */
+function applyRequest(
+  services: PicaMobilePlanControlServices,
+  userId: string,
+  request: PicaMobilePlanRunControlPayload,
+): Promise<Refusal | null> {
+  return request.action === "release"
+    ? releaseReservation(services, userId, request)
+    : applyRunAction(services, userId, request);
 }
 
 /** Reads the run as it is after the action, for `plan_run_controlled`. */
@@ -215,6 +458,7 @@ async function readControlled(
       planId: request.planId,
       runId: entry.run.id,
       action: request.action,
+      ...(request.action === "release" ? { released: request.target } : {}),
       status: toPicaMobileRunStatus(entry.run.status),
       canResume: entry.canResume,
       revision: entry.revision ?? 0,
@@ -234,8 +478,14 @@ async function readControlled(
  * revision other than the run's current one is a `conflict`, an action
  * that does not fit the state `invalid_request`. A refused request changes
  * nothing. Starting a plan is no action of this contract.
+ * `release` frees one reservation of an ended run that the run offers in its
+ * flow, through the regular release of the plan page with its rights check,
+ * its cleanup check and its journal under the `operationId`; it never starts
+ * or stops a run and never forces a release.
  */
 export class PagesPicaMobilePlanControl implements PicaMobilePlanControl {
+  /** Announces `plans.control.release.v1`. */
+  public readonly supportsRelease = true;
   private readonly resolveServices: ServicesResolver;
 
   /**
@@ -265,21 +515,14 @@ export class PagesPicaMobilePlanControl implements PicaMobilePlanControl {
     }
 
     try {
-      const refusal = await checkRequest(services, user.id, request);
+      const refusal = await applyRequest(services, user.id, request);
 
       if (refusal !== null) return refusal;
-
-      await services.agentPlanCommands.write(
-        user.id,
-        OPERATIONS[request.action],
-        {
-          operationId: randomUUID(),
-          planId: request.planId,
-          runId: request.runId,
-        },
-      );
     } catch (error: unknown) {
-      const refusal = translateCommandError(error);
+      const refusal =
+        request.action === "release"
+          ? translateReleaseError(error)
+          : translateCommandError(error);
 
       if (refusal === null) throw error;
 

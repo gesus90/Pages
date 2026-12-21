@@ -125,6 +125,8 @@ export interface PicaMobileRejection {
   readonly supportedVersions?: readonly number[];
   readonly retryAfterSeconds?: number;
   readonly currentRevision?: number;
+  /** `plans.control.release.v1`: the Pages code of a refused release. */
+  readonly reason?: string;
   /** `plans.edit.v1`: the Pages code of the refusal and the plan as it is now. */
   readonly planEdit?: PicaMobilePlanEditErrorDetails;
 }
@@ -332,7 +334,7 @@ function parsePlanRunControlPayload(
       }
     : reject(
         PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
-        'The payload of "plan_run_control" needs only a "planId" and a "runId" of 1 to 200 characters, an "action" of "pause", "resume" or "stop" and an integer "expectedRevision" of at least 0.',
+        'The payload of "plan_run_control" needs only a "planId" and a "runId" of 1 to 200 characters, an "action" of "pause", "resume", "stop" or "release" and an integer "expectedRevision" of at least 0. A "release" also needs an "operationId" and a "target" with a "planId" and a "runId".',
         requestId,
       );
 }
@@ -549,6 +551,7 @@ export function encodePicaMobileError(rejection: PicaMobileRejection): string {
     ...(rejection.currentRevision === undefined
       ? {}
       : { currentRevision: rejection.currentRevision }),
+    ...(rejection.reason === undefined ? {} : { reason: rejection.reason }),
     ...rejection.planEdit,
   };
 

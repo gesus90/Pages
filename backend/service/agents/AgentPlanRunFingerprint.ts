@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { planRunWait } from "@/definition/AgentPlanRunWait";
+
 import { failureReason } from "./AgentPlanRunTransitions";
 
 import type { AgentPlanRun, AgentPlanStepResult } from "@/definition/AgentPlan";
@@ -11,6 +13,17 @@ export type PlanStepProjection = (
   step: AgentPlanStepResult,
   run: AgentPlanRun,
 ) => unknown;
+
+/** The stored start and end of a loop or an iteration, only for a reader that tracks details. */
+function timeState(
+  record: {
+    readonly startedAt: string | null;
+    readonly endedAt: string | null;
+  },
+  detail: PlanStepProjection | undefined,
+): (string | null)[] {
+  return detail ? [record.startedAt, record.endedAt] : [];
+}
 
 function stepState(step: AgentPlanStepResult): unknown[] {
   return [
@@ -33,7 +46,12 @@ function stepState(step: AgentPlanStepResult): unknown[] {
  * Results, outputs, sessions and progress records are no part of it, so a
  * write that only records progress keeps it. Nested states count as much as
  * the outer ones: a new iteration or a member that starts inside a running
- * loop changes the text although no outer step changes.
+ * loop changes the text although no outer step changes. A reader that tracks
+ * details also tracks what the run waits for, so the start, a change and the
+ * end of the wait change it; a run that does not wait adds nothing. It also
+ * tracks the start and the end time of every loop and iteration: a time that
+ * is stored after the state changed, as the end of the last iteration or of
+ * the loop, changes it again, so a reader learns of it.
  */
 export function planRunVisibleState(
   run: AgentPlanRun,
@@ -44,6 +62,7 @@ export function planRunVisibleState(
     if (detail) fields.push(detail(step, run));
     return fields;
   };
+  const wait = detail ? planRunWait(run) : undefined;
   return JSON.stringify([
     run.status,
     run.endedAt ?? null,
@@ -55,12 +74,15 @@ export function planRunVisibleState(
       loop.status,
       loop.completion,
       loop.count?.effective ?? null,
+      ...timeState(loop, detail),
       loop.iterations.map((iteration) => [
         iteration.number,
         iteration.status,
+        ...timeState(iteration, detail),
         iteration.nodes.map(visibleStep),
       ]),
     ]),
+    ...(wait ? [wait] : []),
   ]);
 }
 

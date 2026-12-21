@@ -15,7 +15,8 @@ const COMPONENT = "PicaMobilePlanRunObserver";
  * because it runs while the write that just committed still holds it. It
  * compares everything a plan row or the flow of `plans.flow.v1` shows: the
  * state of the run, of every step, of every loop and of each of its
- * iterations and their nodes, attempt details, the failure and the end.
+ * iterations and their nodes, attempt details, the times of loops and
+ * iterations, the failure and the end.
  * Each connection compares its own requested fields. A change only inside
  * a running loop therefore tells the listeners as well; a progress record
  * that changes none of it tells nobody. A failing listener is logged and

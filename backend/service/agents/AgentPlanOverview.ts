@@ -1,8 +1,11 @@
+import { planRunWait, visiblePlanRunWait } from "@/definition/AgentPlanRunWait";
+
 import { activeStages, describePlanRun } from "./AgentPlanActiveRuns";
-import { planResumeKind } from "./AgentPlanControl";
+import { canIdentifyPlanRun, planResumeKind } from "./AgentPlanControl";
 import { isPlanHistoryReadFailure } from "./AgentPlanControlAccess";
 import { planRunStateKey } from "./AgentPlanRunFingerprint";
 import { readAuthorizedPlanRun } from "./AgentPlanRunReader";
+import { readPlanRunRelease } from "./AgentPlanRunReleases";
 import { failureReason } from "./AgentPlanRunTransitions";
 import { readPlanSnapshot } from "./AgentPlanSnapshot";
 
@@ -74,6 +77,12 @@ export interface AgentPlanOverviewEntry {
 export type AgentPlanOverviewPlan =
   | { readonly kind: "gone" }
   | { readonly kind: "ok"; readonly run: AgentPlanActiveRun | null };
+
+/** What a read of one plan adds to the run. */
+export interface AgentPlanReadOptions {
+  /** Adds the reservations of ended runs the person may release; only for the latest own run. */
+  readonly withRelease?: boolean;
+}
 
 /** The outcome of the last check of one run. */
 export interface AgentPlanCheckedRun {
@@ -272,6 +281,7 @@ export class AgentPlanOverviewService {
    * @param planId - The plan.
    * @param runId - The run to read, whoever started it; absent, the latest own
    * run of the plan.
+   * @param options - What the read adds to the latest own run.
    * @returns The run, active or ended, or why there is none. A run of somebody
    * else is read only and never resumable; it is `gone` unless the person may
    * read everything the run used.
@@ -281,6 +291,7 @@ export class AgentPlanOverviewService {
     userId: string,
     planId: string,
     runId?: string,
+    options: AgentPlanReadOptions = {},
   ): Promise<AgentPlanOverviewPlan> {
     if (runId !== undefined) {
       return this.readTeamRun(userId, planId, runId);
@@ -312,7 +323,17 @@ export class AgentPlanOverviewService {
       this.plans.control(userId, id),
     );
 
-    return { kind: "ok", run: { ...described, revision: latest.revision } };
+    return {
+      kind: "ok",
+      run: {
+        ...described,
+        revision: latest.revision,
+        ...(await this.readerWait(userId, run)),
+        ...(options.withRelease === true
+          ? await this.readerRelease(userId, run)
+          : {}),
+      },
+    };
   }
 
   /** A run of a plan the person may read, as the run view of the web shows it. */
@@ -349,7 +370,49 @@ export class AgentPlanOverviewService {
       run.userId === userId ? (id) => this.plans.control(userId, id) : null,
     );
 
-    return { kind: "ok", run: described };
+    return {
+      kind: "ok",
+      run: { ...described, ...(await this.readerWait(userId, run)) },
+    };
+  }
+
+  /**
+   * What the run waits for as the reader may see it, with the rights of the plan page.
+   * @remarks
+   * The plan is read only for a run that waits.
+   */
+  private async readerWait(
+    userId: string,
+    run: AgentPlanRun,
+  ): Promise<Pick<AgentPlanActiveRun, "wait">> {
+    const wait = planRunWait(run);
+
+    if (wait === undefined) {
+      return {};
+    }
+
+    const plan = await this.dependencies.access.require(userId, run.planId);
+    const visible = visiblePlanRunWait(
+      wait,
+      canIdentifyPlanRun(plan, run, userId),
+    );
+
+    return visible === undefined ? {} : { wait: visible };
+  }
+
+  /** The reservations the person may release for their own run, with the rights of the plan page. */
+  private async readerRelease(
+    userId: string,
+    run: AgentPlanRun,
+  ): Promise<Pick<AgentPlanActiveRun, "release">> {
+    const release = await readPlanRunRelease(
+      this.dependencies,
+      this.plans,
+      userId,
+      run,
+    );
+
+    return release === undefined ? {} : { release };
   }
 
   /** The authorized view of a run; `null` when the person may not read it. */

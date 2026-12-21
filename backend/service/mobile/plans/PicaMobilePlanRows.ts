@@ -45,6 +45,7 @@ const ROW_FIELDS: readonly PicaMobilePlanRowField[] = [
   "total",
   "error",
   "at",
+  "startedAt",
   "state",
   "agent",
   "attention",
@@ -103,6 +104,7 @@ function runFields(
   now: number,
 ): Omit<PicaMobilePlanRow, "id" | "name" | "projectId" | "projectName"> {
   const at = toIsoTime(run.at);
+  const startedAt = toIsoTime(run.startedAt);
   const attention = toAttention(run, now);
 
   return {
@@ -127,6 +129,7 @@ function runFields(
           },
         }),
     ...(at === undefined ? {} : { at }),
+    ...(startedAt === undefined ? {} : { startedAt }),
     ...(options.withState ? { state: run.state } : {}),
   };
 }
@@ -263,6 +266,7 @@ function diffRow(
     total: changedValue(previous.total, next.total),
     error: changedValue(previous.error, next.error),
     at: changedValue(previous.at, next.at),
+    startedAt: changedValue(previous.startedAt, next.startedAt),
     state: changedValue(previous.state, next.state),
     agent: changedValue(previous.agent, next.agent),
     attention: changedValue(previous.attention, next.attention),

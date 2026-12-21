@@ -22,7 +22,8 @@ async function isSpeechAvailable(
 
 // `plans.control.v1`, `plans.edit.v1` and `plans.team.v1` are named only
 // while the plans provider offers run control, plan editing and reading the
-// runs of a team.
+// runs of a team; `plans.control.release.v1` also needs the step details,
+// whose flow carries the reservations to release.
 function planCapabilities(
   plans: PicaMobileConnectionOptions["plans"],
 ): readonly PicaMobileCapability[] {
@@ -39,6 +40,10 @@ function planCapabilities(
     ...(plans.control === undefined
       ? []
       : [PICA_MOBILE_CAPABILITY.PLANS_CONTROL_V1]),
+    ...(plans.control?.supportsRelease === true &&
+    plans.supportsFlowDetails === true
+      ? [PICA_MOBILE_CAPABILITY.PLANS_CONTROL_RELEASE_V1]
+      : []),
     ...(plans.edit === undefined ? [] : [PICA_MOBILE_CAPABILITY.PLANS_EDIT_V1]),
     ...(plans.edit?.supportsModels === true
       ? [PICA_MOBILE_CAPABILITY.PLANS_EDIT_MODELS_V1]

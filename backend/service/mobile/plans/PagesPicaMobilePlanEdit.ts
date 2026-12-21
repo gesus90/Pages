@@ -48,7 +48,7 @@ export interface PicaMobilePlanEditServices {
   readonly authService: Pick<AuthService, "getAuthenticatedUser">;
   readonly agentPlanService: Pick<
     AgentPlanService,
-    "view" | "control" | "sources" | "save"
+    "view" | "control" | "controlRun" | "sources" | "save"
   >;
   readonly agentPlanCommands: Pick<
     AgentPlanCommandOperations,
@@ -561,21 +561,62 @@ async function saveStack(
   });
 }
 
-function toStarted(
+/**
+ * Names the run a start went through, in the state Pages has stored for it now.
+ * @remarks
+ * The run is stored together with the receipt of its start command, so it
+ * exists when the receipt is answered, and it may have moved on or ended since.
+ * The receipt names no state, so the run is read to answer with what Pages
+ * confirms. The checks are those the command service makes for the run of a
+ * command.
+ */
+async function readStartedRun(
+  context: EditContext,
+  planId: string,
+  runId: string,
+): Promise<PicaMobilePlanStartedPayload> {
+  const run = await context.services.agentPlanService.controlRun(
+    context.userId,
+    runId,
+  );
+
+  if (
+    run.id !== runId ||
+    run.planId !== planId ||
+    run.userId !== context.userId
+  ) {
+    throw new AgentOperationError("NOT_FOUND");
+  }
+
+  return {
+    planId,
+    runId,
+    status: toPicaMobileRunStatus(run.status),
+    planRevision: run.continuation?.planRevision ?? run.planRevision,
+  };
+}
+
+async function toStarted(
+  context: EditContext,
   planId: string,
   result: AgentPlanCommandResult | AgentPlanTemplateCommandResult,
-): PicaMobilePlanStartedPayload {
+): Promise<PicaMobilePlanStartedPayload> {
   const runId = "runId" in result ? result.runId : undefined;
   const status = "status" in result ? result.status : undefined;
 
   if (
     !("revision" in result) ||
     runId === undefined ||
-    status === undefined ||
     status === "idle" ||
     status === "deleted"
   ) {
     throw new Error("The start of the plan answered without its run.");
+  }
+
+  // A start through the run queue answers with the receipt of its command, which
+  // names the run but not its state, as does the repetition of such a start.
+  if (status === undefined) {
+    return readStartedRun(context, planId, runId);
   }
 
   return {
@@ -591,7 +632,9 @@ function toStarted(
  * @remarks
  * The command service keeps the operation, so a repetition with the same
  * `operationId` returns the run it started, and a start while an own run is
- * open returns that run. An `operationId` that named another request is
+ * open returns that run. The answer names the state Pages has stored for that
+ * run when it is sent, also when the command service acknowledged the start
+ * with its receipt only. An `operationId` that named another request is
  * refused with `invalid_request` and `operation_id_reused`.
  */
 async function startPlan(
@@ -628,7 +671,7 @@ async function startPlan(
 
     return answered({
       type: "plan_started",
-      payload: toStarted(plan.id, result),
+      payload: await toStarted(context, plan.id, result),
     });
   } catch (error: unknown) {
     // Play skips the revision, so only a reused operation conflicts here.

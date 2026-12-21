@@ -1,10 +1,16 @@
 import { summarizePlanRun } from "@/backend/service/agents/AgentPlanOverview";
 import { inPlanSequence } from "@/definition/AgentPlanSequence";
-import { PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS } from "@/definition/PicaMobileProtocol";
+import {
+  PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS,
+  PICA_MOBILE_MAXIMUM_RELEASE_TARGETS,
+} from "@/definition/PicaMobileProtocol";
 
-import { toPicaMobileFlowStatus } from "../PicaMobileRunMapping";
+import {
+  toPicaMobileFlowStatus,
+  toPicaMobileRunStatus,
+} from "../PicaMobileRunMapping";
 import { planFlowDetail } from "./PicaMobilePlanFlowDetail";
-import { truncatePlanText } from "./PicaMobilePlanRows";
+import { toIsoTime, truncatePlanText } from "./PicaMobilePlanRows";
 
 import type { AgentPlanActiveRun } from "@/backend/service/agents/AgentPlanActiveRuns";
 import type {
@@ -12,7 +18,10 @@ import type {
   AgentPlanStructureKind,
   AgentPlanStructureNode,
 } from "@/backend/service/agents/AgentPlanRunStructure";
-import type { AgentPlanStepResult } from "@/definition/AgentPlan";
+import type {
+  AgentPlanStepResult,
+  AgentPlanStepStatus,
+} from "@/definition/AgentPlan";
 import type {
   AgentPlanLoopIteration,
   AgentPlanLoopRun,
@@ -28,7 +37,9 @@ import type {
   PicaMobileFlowNode,
   PicaMobileFlowNodeKind,
   PicaMobileFlowStage,
+  PicaMobileReleaseTarget,
   PicaMobileRunFlow,
+  PicaMobileRunWait,
 } from "@/definition/PicaMobileProtocol";
 import type { PicaMobilePlanReadOptions } from "./PicaMobilePlansProvider";
 
@@ -48,6 +59,20 @@ const FLOW_KIND: Readonly<
   jump: "jump",
   signal: "signal",
 };
+
+/** States in which a loop or an iteration has not ended. */
+const OPEN_STATUSES: ReadonlySet<AgentPlanStepStatus> = new Set([
+  "waiting",
+  "running",
+  "paused",
+]);
+
+/** What a loop or an iteration records of its own time. */
+interface RecordedTimes {
+  readonly status: AgentPlanStepStatus;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+}
 
 /** The stage of some nodes; none for a step without a node. */
 function toStage(nodes: readonly PicaMobileFlowNode[]): PicaMobileFlowStage[] {
@@ -80,6 +105,29 @@ function detailFields(
   return detail ? { detail } : {};
 }
 
+/**
+ * The stored start and end of a loop or an iteration, only in a flow with details.
+ * @remarks
+ * A time that is no instant is left out, never estimated. A record that has
+ * not ended has no end, whatever an earlier pass stored.
+ */
+function timeFields(
+  record: RecordedTimes | undefined,
+  details: AgentPlanActiveRun | undefined,
+): Pick<PicaMobileFlowLoop, "startedAt" | "endedAt"> {
+  if (record === undefined || details === undefined) return {};
+
+  const startedAt = toIsoTime(record.startedAt ?? "");
+  const endedAt = OPEN_STATUSES.has(record.status)
+    ? undefined
+    : toIsoTime(record.endedAt ?? "");
+
+  return {
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(endedAt === undefined ? {} : { endedAt }),
+  };
+}
+
 function toIteration(
   iteration: AgentPlanLoopIteration,
   order: readonly string[],
@@ -90,6 +138,7 @@ function toIteration(
     id: iteration.id,
     number: iteration.number,
     status: toPicaMobileFlowStatus(iteration),
+    ...timeFields(iteration, details),
     nodes: inPlanSequence(iteration.nodes, order).map((node) => ({
       id: node.id,
       status: toPicaMobileFlowStatus(node),
@@ -140,6 +189,7 @@ function toLoop(
     ...(record === undefined || record.completion === null
       ? {}
       : { completion: record.completion }),
+    ...timeFields(record, details),
     stages: stages.flatMap((entries) =>
       toStage(entries.map((entry) => innerNode(entry, newest))),
     ),
@@ -193,11 +243,77 @@ function outerNode(
 }
 
 /**
+ * What the run waits for, only in a flow with details.
+ * @remarks
+ * The entry carries the wait the reader may see. A time that is no instant is left out.
+ */
+function waitFields(
+  entry: AgentPlanActiveRun,
+  details: AgentPlanActiveRun | undefined,
+): Pick<PicaMobileRunFlow, "wait"> {
+  const { wait } = entry;
+
+  if (details === undefined || wait === undefined) return {};
+
+  const since = wait.since === undefined ? undefined : toIsoTime(wait.since);
+  const mapped: PicaMobileRunWait = {
+    kind: wait.kind,
+    ...(wait.reason === undefined ? {} : { reason: wait.reason }),
+    ...(since === undefined ? {} : { since }),
+  };
+
+  return { wait: mapped };
+}
+
+/**
+ * The reservations the account may release, only in a flow with details.
+ * @remarks
+ * The entry carries them only when the read asked for them. Pages names at
+ * most {@link PICA_MOBILE_MAXIMUM_RELEASE_TARGETS}, oldest first, and leaves
+ * out a reservation whose time is no instant; without any, `block` says why.
+ */
+function releaseFields(
+  entry: AgentPlanActiveRun,
+  details: AgentPlanActiveRun | undefined,
+): Pick<PicaMobileRunFlow, "release"> {
+  const { release } = entry;
+
+  if (details === undefined || release === undefined) return {};
+
+  const targets = release.targets.flatMap(
+    (target): PicaMobileReleaseTarget[] => {
+      const since = toIsoTime(target.since);
+
+      return since === undefined
+        ? []
+        : [
+            {
+              planId: target.planId,
+              planName: truncatePlanText(target.planName),
+              runId: target.runId,
+              status: toPicaMobileRunStatus(target.status),
+              since,
+            },
+          ];
+    },
+  );
+
+  return {
+    release: {
+      targets: targets.slice(0, PICA_MOBILE_MAXIMUM_RELEASE_TARGETS),
+      ...(targets.length > 0 ? {} : { block: release.block ?? "none" }),
+    },
+  };
+}
+
+/**
  * Maps a run onto the flow of `plans.flow.v1`.
  * @param entry - The authorized run with the structure of its executed revision.
  * @param options - Whether to include the recorded attempts of agents and scripts.
  * @returns Every node of the flow from Start to End with its state, loops with
- * the iterations that actually started, progress, failure and revision.
+ * the iterations that actually started, progress, failure and revision, and
+ * with details the stored start and end of every loop and iteration, what the
+ * run waits for and which reservations it may release.
  * @remarks
  * A loop lists no iteration that did not start, and
  * a node the run recorded nothing for has no state. `progress` comes from
@@ -236,6 +352,8 @@ export function toPlanFlow(
                 : truncatePlanText(failure.stepName),
           },
         }),
+    ...waitFields(entry, details),
+    ...releaseFields(entry, details),
     stages: entry.structure.flatMap((nodes) =>
       toStage(nodes.map((node) => outerNode(node, results, loops, details))),
     ),

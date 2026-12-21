@@ -2,7 +2,7 @@
 
 Pages stellt für die App Pica Mobile einen WebSocket-Endpunkt bereit. Dieses Dokument ist der Vertrag zwischen Pages und der App: Es beschreibt, wie ein Administrator den Endpunkt einrichtet, wie eine Verbindung aufgebaut wird und welche Nachrichten in Version 1 des Formats gelten.
 
-Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, alle sichtbaren Projekte mit Ticketzahlen, unfertige Läufe des Teams, eigene Tickets, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.flow.details.v1` (Versuche, Modelle, Zeiten und sichere Fehlerhinweise je Schritt, siehe [Schrittdetails](#erweiterung-plansflowdetailsv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.edit.models.v1` (Modell und Reasoning je Agent-Knoten, siehe [Erweiterung plans.edit.models.v1](#erweiterung-planseditmodelsv1)), `plans.team.v1` (einen Lauf eines lesbaren Plans lesen, auch wenn eine andere Person ihn gestartet hat, nur lesend; siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
+Version 1 spricht `ws://` ohne TLS. Anmeldedaten und Sitzungstoken sind im Netzwerk lesbar, solange kein `wss://` zur Verfügung steht; der Endpunkt gehört deshalb nur in ein vertrauenswürdiges Netz (siehe [Sicherheit](#sicherheit)). Version 1 enthält Authentifizierung, Verbindungsbestätigung, Heartbeat und strukturierte Fehler sowie die Erweiterungen `dashboard.v1` (Profil, eigene aktive Läufe, alle sichtbaren Projekte mit Ticketzahlen, unfertige Läufe des Teams, eigene Tickets, Avatar; siehe [Erweiterung dashboard.v1](#erweiterung-dashboardv1)) `notifications.v1` (Android-Push über FCM zu eigenen Plan-Läufen; siehe [Erweiterung notifications.v1](#erweiterung-notificationsv1-android-fcm)), `plans.v1` (kompakte Liste der Agent-Pläne des Kontos mit Änderungen, die Pages von sich aus sendet; siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` (vollständige, eingefrorene Ablaufstruktur eines Laufs mit Start, Ende, Entscheidungen, Schleifen, Iterationen und Zuständen auf Anfrage; siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.flow.details.v1` (Versuche, Modelle, Zeiten und sichere Fehlerhinweise je Schritt, siehe [Schrittdetails](#erweiterung-plansflowdetailsv1)), `plans.control.v1` (Pausieren, Fortsetzen und Stoppen eigener Läufe über denselben Dienst wie die Planseite, ohne Starten; siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.control.release.v1` (die reservierten Arbeitsplätze beendeter Läufe, die das Konto regulär freigeben darf, und die Aktion `release`; siehe [Arbeitsplatz freigeben](#arbeitsplatz-freigeben)), `plans.edit.v1` (einen Plan auch ohne eigenen Lauf lesen, Tickets für seinen Stapel suchen, den Stapel ausdrücklich speichern und den Plan starten; siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.edit.models.v1` (Modell und Reasoning je Agent-Knoten, siehe [Erweiterung plans.edit.models.v1](#erweiterung-planseditmodelsv1)), `plans.team.v1` (einen Lauf eines lesbaren Plans lesen, auch wenn eine andere Person ihn gestartet hat, nur lesend; siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)) `chat.v1` (Chat mit Pica in denselben Unterhaltungen wie im Web, samt Dateianhängen über HTTP am selben Port; siehe [Erweiterung chat.v1](#erweiterung-chatv1)) `chat.delete` (Löschen einer Unterhaltung; siehe [Erweiterung chat.delete](#erweiterung-chatdelete)) und `conversations.v1` (gespeicherte Unterhaltungen mit Personen, Agents und Gruppen samt Sprachnachrichten, Push, Werkzeugen und Dauer der Antworten, Wiederholen, Rückfragen, Stopp und Status der Agents; siehe [Erweiterung conversations.v1](#erweiterung-conversationsv1)), `conversations.stream.v1` (die Teile der Antworten, die Agents gerade schreiben, auf Anforderung; siehe [Live-Antworten in der App](#live-antworten-in-der-app)) und `conversations.mentions.v1` (das Erwähnungsverzeichnis der Chat-Seite je Unterhaltung; siehe [Erwähnungsverzeichnis](#erwähnungsverzeichnis-conversationsmentionsv1)).
 
 [`usage.v1`](#erweiterung-usagev1) liefert die Kontingentkarten der KI-Konten
 auf Anfrage.
@@ -137,7 +137,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 
 `sessionToken` ist bei `method: "password"` das neu ausgestellte Sitzungstoken und sonst `null`. Die App speichert das Token im sicheren Speicher des Geräts und meldet sich danach mit `method: "session"` an; das Passwort behält sie nicht.
 
-`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.flow.details.v1` nur zusammen mit `plans.flow.v1` (siehe [Schrittdetails](#erweiterung-plansflowdetailsv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.edit.v1` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist (siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.edit.models.v1` nur zusammen mit `plans.edit.v1` (siehe [Erweiterung plans.edit.models.v1](#erweiterung-planseditmodelsv1)), `plans.team.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
+`server.capabilities` nennt die Erweiterungen von Version 1, die diese Verbindung beantwortet. Pages nennt `dashboard.v1` nur, wenn es den gesamten Vertrag der Erweiterung beantwortet; `notifications.v1`, `notifications.push.fcm` und `notifications.team.v1` folgen eigenen Regeln (siehe [Capabilities](#capabilities)), `plans.v1` nennt Pages nur, wenn es `plans_sync` und `plan_get` beantwortet (siehe [Erweiterung plans.v1](#erweiterung-plansv1)), `plans.flow.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.flow.v1](#erweiterung-plansflowv1)), `plans.flow.details.v1` nur zusammen mit `plans.flow.v1` (siehe [Schrittdetails](#erweiterung-plansflowdetailsv1)), `plans.control.v1` nur zusammen mit `plans.v1` und nur, solange die Laufsteuerung verfügbar ist (siehe [Erweiterung plans.control.v1](#erweiterung-planscontrolv1)), `plans.control.release.v1` nur zusammen mit `plans.control.v1` und `plans.flow.details.v1` (siehe [Arbeitsplatz freigeben](#arbeitsplatz-freigeben)), `plans.edit.v1` nur zusammen mit `plans.v1` und nur, solange die Planbearbeitung verfügbar ist (siehe [Erweiterung plans.edit.v1](#erweiterung-planseditv1)), `plans.edit.models.v1` nur zusammen mit `plans.edit.v1` (siehe [Erweiterung plans.edit.models.v1](#erweiterung-planseditmodelsv1)), `plans.team.v1` nur zusammen mit `plans.v1` (siehe [Erweiterung plans.team.v1](#erweiterung-plansteamv1)), `chat.v1` nur, wenn es die acht Chat-Anfragen und die Datei-Endpunkte beantwortet (siehe [Erweiterung chat.v1](#erweiterung-chatv1)), `chat.delete` nur zusammen mit `chat.v1` und nur, wenn es `chat_delete` beantwortet (siehe [Erweiterung chat.delete](#erweiterung-chatdelete)). Ein Pages ohne das Feld kennt die Erweiterungen nicht; ein Client behandelt ein fehlendes Feld wie eine leere Liste und fragt dann weder ein Dashboard ab noch registriert er sich für Push.
 
 **`pong`** antwortet auf `ping`:
 
@@ -164,7 +164,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 }
 ```
 
-`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`), `currentRevision` (bei `conflict` von `plan_run_control` und von `plans.edit.v1`), `reason` (bei `invalid_request` von `plans.edit.v1`: der Pages-Code der Ablehnung) und `plan` (bei `conflict` und `plan_locked` von `plans.edit.v1`: der Plan, wie er jetzt ist). Bei einem Konflikt mit [plans.edit.models.v1](#erweiterung-planseditmodelsv1) kommen `changedBy` und `changedAt` hinzu.
+`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`), `currentRevision` (bei `conflict` von `plan_run_control` und von `plans.edit.v1`), `reason` (bei `invalid_request` von `plans.edit.v1` und bei einer abgelehnten `release` von `plans.control.release.v1`, soweit sie einen Grund nennt: der Pages-Code der Ablehnung) und `plan` (bei `conflict` und `plan_locked` von `plans.edit.v1`: der Plan, wie er jetzt ist). Bei einem Konflikt mit [plans.edit.models.v1](#erweiterung-planseditmodelsv1) kommen `changedBy` und `changedAt` hinzu.
 
 ### Fehlercodes
 
@@ -514,8 +514,11 @@ Die App fragt im Vordergrund weiterhin alle 10 Sekunden mit `plans_sync` ab. Das
 | `done`, `total`            | erfolgreich erledigte und alle Schritte des Laufs (ganze Zahlen ≥ 0), ohne Start, Ende, Entscheidungen und übersprungene Schritte; fehlen bei `idle` |
 | `error`                    | `{ "code": <Text oder null>, "step": <Text oder null> }`; nur vorhanden, wenn ein Schritt oder der Lauf fehlgeschlagen ist                           |
 | `at`                       | ISO-8601-Zeit: Ende des Laufs, sonst sein Start; fehlt bei `idle`                                                                                    |
+| `startedAt`                | Zusatz: ISO-8601-Zeit des Starts des eigenen Laufs in UTC, auch bei beendetem Lauf; fehlt bei `idle` und bei einer ungültigen Zeit (siehe unten)     |
 | `agent`                    | Zusatz: Anzeigename des Agents im laufenden Schritt (der erste laufende Agent-Schritt), höchstens 200 Zeichen; fehlt, wenn kein Agent-Schritt läuft  |
 | `attention`                | Zusatz: `failed`, `interrupted`, `blocked` oder `closeout_open`; nur beim beendeten eigenen Lauf, der auf die Person wartet (siehe unten)            |
+
+**`startedAt`.** Die Zeile eines Laufs nennt zusätzlich zu `at` den gespeicherten Start des Laufs als ISO-8601-Zeit in UTC, immer mit `plans.v1` und ohne eigene Capability; eine App, die das Feld nicht kennt, ignoriert es. `at` behält seine Bedeutung (Ende, sonst Start); `startedAt` nennt auch bei einem beendeten Lauf seinen Start, sodass die App die Dauer als `at` minus `startedAt` berechnen kann. Bei `idle` fehlt das Feld. Eine unbekannte oder ungültige gespeicherte Zeit lässt es weg, Pages schätzt sie nie. Es folgt den Regeln jedes anderen Feldes: Beginnt ein neuer Lauf des Plans (Neustart oder Fortsetzung als neuer, verknüpfter Lauf), enthält die Änderungszeile den neuen `startedAt` zusammen mit `runId`, `status` und den übrigen geänderten Feldern; `null` heißt, dass der Plan keinen lesbaren eigenen Lauf mehr hat. Solange derselbe Lauf läuft, pausiert oder endet, bleibt `startedAt` gleich und steht in keiner Änderung.
 
 **`attention`.** Der neueste eigene Lauf eines Plans ist beendet und wartet auf die Person, die ihn gestartet hat, aus denselben Gründen, aus denen die Planseite „Fortsetzen“ anbietet und das Pages-Dashboard den Lauf unter „Braucht dich“ nennt: `failed` (ein Schritt oder der Lauf ist fehlgeschlagen), `interrupted` (der Prozess ging verloren), `blocked` (ein Schritt meldete eine Blockade) und `closeout_open` (der Abschluss ist offen). Ein Lauf, den die Person selbst gestoppt hat, wartet auf niemanden und trägt kein `attention`. Wie im Web zählt nur ein Lauf, dessen Start höchstens 14 Tage zurückliegt. `status` bleibt unverändert (`failed` auch bei `closeout_open`); die App zeigt „Blockiert“ bei `attention: "blocked"`. Pages hat keinen Laufzustand `blocked`: Ein blockierter Lauf ist dort beendet, deshalb gibt es nur dieses Zusatzfeld. In einer Änderungszeile bedeutet `null`, dass `projectId`, `projectName`, `agent` oder `attention` weggefallen sind; eine Änderung, die nur neue Felder enthält, ist eine gültige Zeile (`id` und die geänderten Felder).
 
@@ -759,7 +762,7 @@ Der Schlüssel ändert sich genau dann, wenn sich etwas ändert, das `flow` zeig
 | `branch`  | bei einer Entscheidung der Ausgang ihres aktuellen Starts, `"true"` oder `"false"`                                                                                                                                                                                                                                                                                                                                                    |
 | `loop`    | nur bei `kind: "loop"`, siehe unten                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-**Schleifen.** `loop.stages` sind die Knoten einer Iteration (Mitglieder und die Stacks, die die Schleife je Iteration auslöst), nach ihrer Stufe innerhalb der Iteration gruppiert, ohne eigenen Zustand. `loop.iterations` sind die Iterationen, die die Schleife **tatsächlich gestartet** hat, älteste zuerst, je mit `id` (`<Schleifen-ID>#<Nummer>`, wie in Pages), `number` (ab 1), `status` und den Knoten mit ihrem Zustand in dieser Iteration in der Reihenfolge von `loop.stages`. Den Zustand der laufenden Iteration zeigt die letzte. Pages listet keine geschätzte oder künftige Iteration. `loop.count` ist die einmal beim Start der Schleife aufgelöste Anzahl (`limit`) mit `mode` `max` (höchstens, kann früher enden), `expected` (genau) oder `while` (`limit` ist dann nur die Obergrenze); es fehlt, bevor die Schleife gestartet ist. `loop.completion` nennt den regulären Abschluss (`count_reached`, `condition_met`, `while_false`) und fehlt sonst. `loop.iterationCount` zählt alle gestarteten Iterationen; `iterations` enthält höchstens die neuesten 100 (siehe Grenzen).
+**Schleifen.** `loop.stages` sind die Knoten einer Iteration (Mitglieder und die Stacks, die die Schleife je Iteration auslöst), nach ihrer Stufe innerhalb der Iteration gruppiert, ohne eigenen Zustand. `loop.iterations` sind die Iterationen, die die Schleife **tatsächlich gestartet** hat, älteste zuerst, je mit `id` (`<Schleifen-ID>#<Nummer>`, wie in Pages), `number` (ab 1), `status` und den Knoten mit ihrem Zustand in dieser Iteration in der Reihenfolge von `loop.stages`. Den Zustand der laufenden Iteration zeigt die letzte. Pages listet keine geschätzte oder künftige Iteration. `loop.count` ist die einmal beim Start der Schleife aufgelöste Anzahl (`limit`) mit `mode` `max` (höchstens, kann früher enden), `expected` (genau) oder `while` (`limit` ist dann nur die Obergrenze); es fehlt, bevor die Schleife gestartet ist. `loop.completion` nennt den regulären Abschluss (`count_reached`, `condition_met`, `while_false`) und fehlt sonst. `loop.iterationCount` zählt alle gestarteten Iterationen; `iterations` enthält höchstens die neuesten 100 (siehe Grenzen). Die Zeiten von Schleife und Iteration (`startedAt`, `endedAt`) gehören zu [plans.flow.details.v1](#erweiterung-plansflowdetailsv1) und stehen nur mit `details: true`.
 
 **Fortschritt.** `progress.done` und `progress.total` sind genau die Zahlen `done` und `total` der Zeile: erfolgreich erledigte und alle Knoten mit `counted: true`. Gezählt werden Agenten, Scripts, Git-Abschluss und Schleifen der äußeren Ebene; eine Schleife zählt einmal, egal wie viele Iterationen und Mitglieder sie hat. Start, Ende, Entscheidungen, Stacks, Knoten innerhalb einer Schleife und übersprungene Knoten zählen nie. Darstellung (`stages`) und Zählung (`counted`, `progress`) sind damit getrennt, und nichts wird doppelt gezählt.
 
@@ -777,7 +780,7 @@ Pages prüft bei jeder Anfrage die Sitzung und die Rechte am Plan und am Lauf wi
 
 ### Grenzen
 
-- `plan` bleibt höchstens 262144 UTF-16-Codeeinheiten lang. Wäre es länger, kürzt Pages zuerst alle Namen auf 200 Zeichen, behält dann je Schleife nur die neuesten 20, 5, 1 und schließlich keine Iteration; `iterationCount` nennt weiter alle, die App erkennt die Kürzung also an `iterations.length < iterationCount`. Passt es dann immer noch nicht, antwortet Pages mit `server_unavailable`.
+- `plan` bleibt höchstens 262144 UTF-16-Codeeinheiten lang. Wäre es länger, kürzt Pages zuerst alle Namen auf 200 Zeichen, behält dann je Schleife nur die neuesten 20, 5, 1 und schließlich keine Iteration; `iterationCount` nennt weiter alle, die App erkennt die Kürzung also an `iterations.length < iterationCount`. Passt es dann immer noch nicht, antwortet Pages mit `server_unavailable`. Mit `details: true` zählen auch die Zeiten zur Länge: Eine weggelassene Iteration nimmt ihre Zeiten mit, die Zeiten der Schleife bleiben.
 - Je Schleife listet `flow` höchstens die neuesten 100 Iterationen.
 - `dashboard` trägt kein `flow`; seine `stages` bleiben die kompakte Form von `dashboard.v1`.
 - Eine Schleife in einer Schleife gibt es in Pages nicht; `loop.stages` enthält deshalb nie eine weitere Schleife.
@@ -792,7 +795,7 @@ Pages ist über ein isoliertes Pages mit eigener Datenbank auf einem freien Loop
 Pages nennt `plans.flow.details.v1` in `connected.payload.server.capabilities` zusammen mit `plans.flow.v1`. Für Schrittdetails sendet die App in **beiden** Anfragen `flow: true` und `details: true`.
 
 - Mit `plan_get` und dem Payload `{ "planId": "p7", "flow": true, "details": true }` erhält die App den Ablauf mit Details. Die Prüfung der Leserechte gilt unverändert, auch bei Angabe einer `runId` aus [plans.team.v1](#erweiterung-plansteamv1).
-- Mit `plans_sync` und dem Payload `{ "since": null, "flow": true, "details": true }` folgt der Schlüssel `state` auch den Änderungen am Versuch. So erkennt die App eine Wiederholung innerhalb eines laufenden Schritts. Die Zeilen enthalten weiterhin nur den Schlüssel für den Vergleich mit `flow.state`. Die zuletzt angeforderte Variante gilt auch für spätere Zeilenänderungen.
+- Mit `plans_sync` und dem Payload `{ "since": null, "flow": true, "details": true }` folgt der Schlüssel `state` auch den Änderungen am Versuch und den Zeiten von Schleifen und Durchläufen. So erkennt die App eine Wiederholung innerhalb eines laufenden Schritts und eine Endzeit, die Pages erst nach dem Zustandswechsel speichert. Die Zeilen enthalten weiterhin nur den Schlüssel für den Vergleich mit `flow.state`. Die zuletzt angeforderte Variante gilt auch für spätere Zeilenänderungen.
 - Ohne `details: true` bleibt der Ablauf samt Zustandsschlüssel unverändert. Ohne `flow: true` hat `details` keine Wirkung. Ein anderer Typ als Boolean ergibt `invalid_message`.
 
 Das Feld `detail` steht am Agent- oder Script-Knoten in `flow.stages[].nodes[]` und je Durchlauf in `loop.iterations[].nodes[]`. Wartende Knoten und die Strukturvorlage `loop.stages` haben kein `detail`. Hier wartet ein laufender Agent nach dem ersten Versuch auf die automatische Wiederholung.
@@ -821,6 +824,62 @@ Das Feld `detail` steht am Agent- oder Script-Knoten in `flow.stages[].nodes[]` 
 - `model` beschreibt die aufgezeichnete Ausführung. Bestätigte Werte der Sitzung haben Vorrang. Fehlen sie, gelten die Anforderung dieses Versuchs und die eingefrorenen Ausführungsdaten. Bei Scripts oder fehlendem Modell steht `null`, beim Standard für Reasoning ist `reasoningEffort` gleich `null`.
 - `startedAt` und `endedAt` stehen nur bei bekanntem Zeitpunkt im Detail. `nextAttemptAt` erscheint nur bei einer geplanten Wiederholung im laufenden Plan. Alle drei Zeiten sind ISO-8601-Zeitpunkte in UTC.
 - `error` ist ohne aktuellen Fehler `null`. Sonst bezeichnet `class` die Fehlerklasse von Pages (`harm`, `form`, `infrastructure` oder `open`). Für bekannte Ursachen liefert Pages eine feste Meldung mit höchstens 500 UTF-16-Codeeinheiten. Bei Kürzung oder verworfenen Diagnosezusätzen gilt `truncated: true`. Ohne sicheren Meldungstext bleibt allein `class`. Freitext, Werkzeugausgaben, Dateipfade, Zugangsdaten, Tokens und Umgebungswerte werden nie als Fehlermeldung übertragen.
+
+### Zeiten von Schleifen und Durchläufen
+
+Mit `plan_get` und `flow: true`, `details: true` tragen `loop` und jede Iteration in `loop.iterations[]` zusätzlich `startedAt` und `endedAt`. Die Felder gehören zu `plans.flow.details.v1`; es gibt keine eigene Capability. Ohne `details: true` fehlen sie, der Ablauf bleibt unverändert, und eine App, die sie nicht kennt, ignoriert sie.
+
+```json
+{
+  "startedAt": "2026-12-21T07:58:00.000Z",
+  "iterationCount": 2,
+  "iterations": [
+    {
+      "id": "L#1",
+      "number": 1,
+      "status": "completed",
+      "startedAt": "2026-12-21T07:58:00.000Z",
+      "endedAt": "2026-12-21T08:10:00.000Z",
+      "nodes": []
+    },
+    {
+      "id": "L#2",
+      "number": 2,
+      "status": "running",
+      "startedAt": "2026-12-21T08:10:01.000Z",
+      "nodes": []
+    }
+  ]
+}
+```
+
+- Alle Werte sind ISO-8601-Zeitpunkte in UTC mit Millisekunden, aus den gespeicherten Zeiten übernommen; Pages schätzt nichts. Eine unbekannte oder ungültige Zeit fehlt.
+- `loop.startedAt` fehlt, solange die Schleife nicht gestartet ist (Zustand `waiting`, ohne Iterationen). `iteration.startedAt` steht ab dem Beginn der Iteration.
+- `endedAt` fehlt, solange die Schleife oder die Iteration läuft, wartet oder pausiert; die App rechnet die Laufzeit dann bis jetzt. Mit dem Ende (`completed`, `failed` oder `cancelled`) steht `endedAt`; danach bleibt die Dauer stehen.
+- Ein fortgesetzter Lauf ist ein neuer, verknüpfter Lauf mit eigenem `run.flow.startedAt`. Er listet die Iterationen, die er von seinem Vorgänger übernimmt, mit ihren alten, unveränderten Zeiten, die also vor seinem eigenen Start liegen. Eine unterbrochene Iteration, die er fortsetzt, behält ihr altes `startedAt` und hat kein `endedAt`, bis sie wieder endet. Die App wertet das aus, etwa um die Laufzeit des neuen Laufs ohne die übernommenen Iterationen zu zeigen.
+- Endet die letzte Iteration, ändert sich `flow.state` mit dem Zustand und noch einmal, wenn Pages die Endzeit der Iteration oder der Schleife erst nach dem Zustandswechsel speichert; ebenso der `state` der Zeile in `plans`. Der nächste `plan` enthält `endedAt` der Iteration und der Schleife. Die App muss dafür nichts Neues tun: Sie holt den Ablauf bei jeder Änderung von `state` neu.
+- Rechte, Kürzung langer Abläufe und die Grenze von 100 Iterationen gelten unverändert (siehe [Grenzen](#erweiterung-plansflowv1)).
+
+### Wartender Lauf
+
+Wartet ein angenommener Lauf, bevor er seinen nächsten Schritt startet, trägt `run.flow` mit `details: true` zusätzlich `wait`. Das Feld gehört zu `plans.flow.details.v1`; es gibt keine eigene Capability. Ohne `details: true` fehlt es, und eine App, die es nicht kennt, ignoriert es. Pages ohne das Feld sendet es nicht, die App zeigt dann den Zustand wie bisher.
+
+```json
+{
+  "kind": "workspace",
+  "reason": "reserved_for_resume",
+  "since": "2026-12-21T06:58:39.000Z"
+}
+```
+
+- `kind` ist `workspace` (der Arbeitsplatz ist noch nicht frei) oder `admission` (Pages startet den nächsten Schritt, sobald es Platz und Arbeitsspeicher gibt). Wartet der Lauf auf beides, gilt `workspace`.
+- `reason` nennt einen von `reserved_for_resume` (für die Fortsetzung eines beendeten Laufs reserviert), `writer_reserved` (ein anderer Lauf belegt den Arbeitsplatz), `release_pending` (der Arbeitsplatz wird gerade freigegeben), `capacity` (kein Platz für einen weiteren Agent) und `memory` (nicht genug Arbeitsspeicher). Jeden anderen aufgezeichneten Grund lässt Pages weg; die App zeigt dann den neutralen Text und nie den Code.
+- `since` ist der ISO-8601-Zeitpunkt in UTC, seit dem der Lauf auf den Arbeitsplatz wartet. Nur `workspace` trägt ihn.
+- `wait` fehlt, sobald der Lauf nicht mehr wartet, auch bei einem Lauf, der pausiert, stoppt oder beendet ist.
+
+**Rechte.** Sie entsprechen der Planseite. Dass der Lauf auf den Arbeitsplatz wartet und seit wann, sieht jedes Konto, das den Lauf lesen darf. `reason` erhält nur ein Konto, das den Plan starten darf und den Lauf selbst gestartet hat oder Administrator des Plans ist. `kind: "admission"` gibt es ausschließlich für dieses Konto; alle anderen erhalten dann kein `wait`. Ressource, Pfad und die Lauf-ID einer anderen Person überträgt Pages nie.
+
+**Aktualität.** Beginn, Wechsel und Ende des Wartens ändern `flow.state` und den Schlüssel `state` der Zeile mit `details: true`. Die App lädt den Ablauf dann neu, wie bei einem Schrittwechsel. Der Schlüssel eines Laufs, der nicht wartet, bleibt unverändert.
 
 ## Erweiterung plans.team.v1
 
@@ -923,6 +982,91 @@ Pages prüft jede Anfrage frisch in dieser Reihenfolge; eine abgelehnte Anfrage 
 ### Live-Aktualisierungen
 
 Das Ergebnis einer Aktion erreicht `plans.v1` wie jede andere Änderung eines eigenen Laufs: Jede Verbindung des Kontos, die schon `plans_sync` beantwortet bekam, erhält die geänderte Zeile von sich aus (siehe [Rechte, Sitzung, Aktualität und Fehler](#rechte-sitzung-aktualität-und-fehler)); die Verbindung, die die Aktion auslöste, liest zusätzlich sofort neu. Dasselbe gilt für eine Aktion auf der Planseite oder durch Pica.
+
+### Arbeitsplatz freigeben
+
+`plans.control.release.v1` lässt die App die Reservierung eines **beendeten** Laufs lösen, die einen Arbeitsplatz blockiert. Ein Beispiel ist ein angenommener Lauf, der mit `wait.reason` `reserved_for_resume` wartet, weil ein beendeter Lauf den Arbeitsplatz für seine Fortsetzung hält. Pages nutzt dafür die reguläre Freigabe der Planseite (den Befehl `plans.workspace_locks.release`) mit derselben Rechteprüfung, derselben Prüfung der Schreibprozesse und derselben Bereinigung. Die erzwungene Freigabe der Administratoren bleibt im Web: Pages bietet sie der App weder an noch nimmt es sie an.
+
+Pages nennt `plans.control.release.v1` in `connected.payload.server.capabilities` nur zusammen mit `plans.control.v1` und `plans.flow.details.v1`. Ohne die Fähigkeit enthält kein `run.flow` das Feld `release`, und `release` ergibt `invalid_message`; Pausieren, Fortsetzen und Stoppen bleiben unverändert bedienbar. Eine App, die die Fähigkeit nicht kennt, sieht keine Änderung.
+
+**Ziele.** Mit `flow: true` und `details: true` trägt `run.flow` des **neuesten eigenen Laufs** zusätzlich `release`. Pages liest dafür dieselben Reservierungen wie die Planseite für diesen Plan und bietet nur die an, die das Konto freigeben darf:
+
+```json
+{
+  "targets": [
+    {
+      "planId": "…",
+      "planName": "Pages Merge",
+      "runId": "…",
+      "status": "failed",
+      "since": "2026-12-21T06:12:03.000Z"
+    }
+  ]
+}
+```
+
+| Feld                 | Inhalt                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `targets[].planId`   | der Plan des Halterlaufs; das Konto darf ihn lesen                                                                                               |
+| `targets[].planName` | Name dieses Plans, damit die Person die Reservierung erkennt                                                                                     |
+| `targets[].runId`    | der beendete Lauf, dessen Reservierung die Aktion löst; nicht der Lauf, den die App zeigt, es sei denn, dieser Lauf hält die Reservierung selbst |
+| `targets[].status`   | Zustand des Halterlaufs mit den Werten von `plans.v1`                                                                                            |
+| `targets[].since`    | ISO-8601-Zeitpunkt in UTC, seit dem der Lauf den Arbeitsplatz reserviert                                                                         |
+| `block`              | fehlt, sobald `targets` Einträge hat; sonst der Grund, warum die Freigabe ausgeschaltet ist                                                      |
+
+- `targets` nennt höchstens 10 Reservierungen, die älteste zuerst. Die Reihenfolge ist stabil.
+- `block` ist `none` (keine Reservierung betrifft den Plan), `own_run_active` (der Lauf führt Schritte aus oder ist pausiert und hält seinen Arbeitsplatz selbst), `holder_active` (ein anderer Lauf hält den Arbeitsplatz noch aktiv) oder `no_right` (ein beendeter Halter ist sichtbar, aber das Konto darf ihn nicht freigeben). Die App zeigt dazu eigene Texte.
+- **Rechte.** Pages bietet eine Reservierung nur an, wenn das Konto den Halterplan lesen darf und dessen Eigentümer oder berechtigter Plan-Administrator ist. Ein Halter, den das Konto nicht lesen darf, erscheint weder in `targets` noch als Grund. Ressource, Pfad, Prozess und Bereinigungsdetails verlassen Pages nie.
+- **Zwei Ziele.** Stoppen gilt dem wartenden Lauf, Freigeben der alten Reservierung eines anderen, beendeten Laufs. Bei mehr als einem Eintrag wählt die Person das Ziel ausdrücklich; die App zeigt dazu `planName`, `status` und `since`.
+- `release` gehört nicht zu `state`. Die App liest es mit jedem `plan_get` neu und öffnet den Dialog erst mit einem frischen Stand; zeigt eine Antwort kein `release`, bleibt die Freigabe aus.
+- Ein Plan ohne eigenen Lauf hat kein `run.flow`, und ein Lauf, den `plan_get` mit `runId` liest, trägt kein `release`: Dort bietet Pages keine Freigabe an.
+
+**Aktion.**
+
+```json
+{
+  "version": 1,
+  "type": "plan_run_control",
+  "requestId": "c2",
+  "payload": {
+    "planId": "…",
+    "runId": "…",
+    "action": "release",
+    "expectedRevision": 41,
+    "operationId": "…",
+    "target": { "planId": "…", "runId": "…" }
+  }
+}
+```
+
+| Feld               | Inhalt                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `planId`, `runId`  | der Plan und sein neuester eigener Lauf, an dem die App die Freigabe zeigt                                                                             |
+| `expectedRevision` | die `revision` dieses Laufs, die die App zuletzt gesehen hat                                                                                           |
+| `operationId`      | 1 bis 200 Zeichen; bleibt für jede Wiederholung derselben Entscheidung gleich (verlorene Antwort, zweiter Tipp) und ist für eine neue Entscheidung neu |
+| `target`           | `planId` und `runId` genau so, wie `run.flow.release.targets` sie nannte; weitere Felder sind nicht erlaubt                                            |
+
+Pages antwortet erst, nachdem die Freigabe gespeichert ist, mit `plan_run_controlled`: `action` ist `release`, `released` nennt `planId` und `runId` der gelösten Reservierung, `status`, `canResume` und `revision` beschreiben den Lauf, an dem die App die Freigabe zeigte. Die App zeigt Erfolg erst mit dieser Antwort. Die Freigabe startet und stoppt keinen Lauf: Ein bereits angenommener Lauf läuft weiter, Pages legt keinen zweiten an, und der wartende Lauf beginnt, sobald der Arbeitsplatz frei ist. Die Verbindung liest danach wie bei jeder Steuerung sofort neu, und der Beginn des Laufs erreicht `plans.v1` wie jede andere Änderung.
+
+**Prüfung.** Pages prüft jede Anfrage frisch in der Reihenfolge Sichtbarkeit, Revision und Angebot und liest die Rechte am Halterplan beim Freigeben erneut:
+
+| `code`            | `reason`                                        | Wann                                                                                                                                              |
+| ----------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`       | –                                               | wie bei den anderen Aktionen, oder der Halterplan ist dem Konto inzwischen verborgen                                                              |
+| `forbidden`       | –                                               | der Lauf gehört einer anderen Person                                                                                                              |
+| `forbidden`       | `plan_access_denied`                            | das Konto darf die Reservierung nicht (mehr) freigeben, zum Beispiel weil es nicht mehr Eigentümer oder Administrator des Halterplans ist         |
+| `conflict`        | –                                               | `expectedRevision` ist nicht die aktuelle `revision`; `currentRevision` nennt sie                                                                 |
+| `conflict`        | `release_target_changed`                        | die Reservierung gibt es nicht mehr oder Pages bietet sie für diesen Lauf nicht mehr an (veraltete Auswahl); `currentRevision` nennt die aktuelle |
+| `invalid_request` | `holder_active`                                 | der Halterlauf läuft wieder oder noch                                                                                                             |
+| `invalid_request` | `own_run_active`                                | der Lauf, an dem die Freigabe gezeigt wird, hält seinen Arbeitsplatz selbst                                                                       |
+| `invalid_request` | `plan_recovery_cleanup_unconfirmed`             | ein Schreibprozess oder eine Sitzung des Halters ist nicht nachweislich beendet; Pages löst nichts                                                |
+| `invalid_request` | `plan_recovery_action_unavailable`              | der Halterlauf wurde während der Prüfung wieder aktiv                                                                                             |
+| `invalid_request` | `operation_id_reused`                           | die `operationId` gehörte zu einer anderen Anfrage                                                                                                |
+| `invalid_request` | übriger Pages-Code, etwa `plan_run_unavailable` | der Dienst der Planseite lehnt die Freigabe ab                                                                                                    |
+
+Eine abgelehnte Anfrage ändert nichts: Beim Abbrechen des Dialogs, bei jeder Ablehnung und bei einem Fehler bleibt die Reservierung bestehen. Die App zeigt den Grund, liest den Lauf mit `plan_get` neu und bietet keine erzwungene Freigabe an.
+
+**Wiederholung.** Pages merkt sich die Freigabe unter der `operationId`. Eine Wiederholung mit derselben `operationId` und demselben `target` löst nichts ein zweites Mal und beantwortet das erste Ergebnis, auch wenn der Lauf sich inzwischen geändert hat; Revision und Angebot prüft Pages dann nicht mehr, die Rechte am Halterplan aber weiterhin. Zwei gleichzeitige Anfragen derselben `operationId` ergeben ein Ergebnis. Dieselbe `operationId` mit einem anderen `target` ist `invalid_request` mit `operation_id_reused`.
 
 ## Erweiterung plans.edit.v1
 
@@ -1174,7 +1318,7 @@ Pages prüft jede Anfrage frisch in dieser Reihenfolge; eine abgelehnte Anfrage 
 }
 ```
 
-`status` ist der Zustand des Laufs mit den Werten von `plans.v1`, `planRevision` die Revision des Plans, die er ausführt.
+`status` ist der Zustand des Laufs mit den Werten von `plans.v1`, `planRevision` die Revision des Plans, die er ausführt. Beide nennen den Stand, den Pages beim Antworten für den Lauf gespeichert hat: Ein Start über die Warteschlange bestätigt genau den gespeicherten Lauf, und ein Lauf, der schon beendet ist, kommt mit seinem Endzustand (etwa `completed`) statt als Fehler.
 
 - **Wiederholung.** Dieselbe `operationId` ergibt dieselbe Antwort und nie eine zweite Aktion: einen gestarteten Lauf wieder, eine Ablehnung wieder als Ablehnung. Einen neuen Startversuch nach einer Ablehnung schickt die App mit einer neuen `operationId`.
 - **Offener Lauf.** Ist ein eigener Lauf des Plans noch offen (`running`, `pausing`, `paused` oder `stopping`), gibt `plan_start` genau diesen Lauf zurück; ein zweiter Lauf entsteht nicht. Ein offener Lauf einer anderen Person wird nie zurückgegeben, sondern abgelehnt.

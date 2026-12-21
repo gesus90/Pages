@@ -94,6 +94,7 @@ function setup(): {
   readonly auth: ReturnType<typeof vi.fn>;
   readonly view: ReturnType<typeof vi.fn>;
   readonly control: ReturnType<typeof vi.fn>;
+  readonly controlRun: ReturnType<typeof vi.fn>;
   readonly sources: ReturnType<typeof vi.fn>;
   readonly save: ReturnType<typeof vi.fn>;
   readonly write: ReturnType<typeof vi.fn>;
@@ -102,6 +103,13 @@ function setup(): {
   const auth = vi.fn(async (): Promise<unknown> => activeUser);
   const view = vi.fn(async () => planView());
   const control = vi.fn(async (): Promise<unknown> => ({ status: "idle" }));
+  const controlRun = vi.fn(async (): Promise<unknown> => ({
+    id: "run",
+    planId: "plan",
+    userId: "user",
+    status: "running",
+    planRevision: 4,
+  }));
   const sources = vi.fn(async (): Promise<unknown> => sourcesView());
   const save = vi.fn(async (): Promise<unknown> => undefined);
   const write = vi.fn(async (): Promise<unknown> => ({
@@ -113,7 +121,7 @@ function setup(): {
   const isRecorded = vi.fn(async () => false);
   const services = stub<PicaMobilePlanEditServices>({
     authService: { getAuthenticatedUser: auth },
-    agentPlanService: { view, control, sources, save },
+    agentPlanService: { view, control, controlRun, sources, save },
     agentPlanCommands: { write, isRecorded },
   });
   return {
@@ -121,6 +129,7 @@ function setup(): {
     auth,
     view,
     control,
+    controlRun,
     sources,
     save,
     write,
@@ -482,11 +491,11 @@ describe("PagesPicaMobilePlanEdit stack save", () => {
   });
 });
 
-describe("PagesPicaMobilePlanEdit start", () => {
-  function start(expectedRevision = 4): Promise<PicaMobilePlanEditOutcome> {
-    return ask(held, "plan_start", { operationId: "op", expectedRevision });
-  }
+function start(expectedRevision = 4): Promise<PicaMobilePlanEditOutcome> {
+  return ask(held, "plan_start", { operationId: "op", expectedRevision });
+}
 
+describe("PagesPicaMobilePlanEdit start", () => {
   it("refuses without the right to run", async () => {
     held.view.mockResolvedValue(planView({ rights: { canRun: false } }));
 
@@ -534,12 +543,12 @@ describe("PagesPicaMobilePlanEdit start", () => {
     });
 
     expect(payloadOf(await start())).toMatchObject({ planRevision: 9 });
+    expect(held.controlRun).not.toHaveBeenCalled();
   });
 
   it.each([
     [{ runId: "run", status: "running" }],
     [{ revision: 4, status: "running" }],
-    [{ revision: 4, runId: "run" }],
     [{ revision: 4, runId: "run", status: "idle" }],
     [{ revision: 4, runId: "run", status: "deleted" }],
   ])("fails for an acknowledgement without its run: %o", async (result) => {
@@ -559,5 +568,65 @@ describe("PagesPicaMobilePlanEdit start", () => {
     expect(await start()).toMatchObject({
       details: { reason: "plan_workspace_conflict" },
     });
+  });
+});
+
+describe("PagesPicaMobilePlanEdit start acknowledged with the receipt of the queued command", () => {
+  const receipt = {
+    planId: "plan",
+    revision: 4,
+    runId: "run",
+    action: "plans.play",
+    command: {
+      id: "command",
+      runId: "run",
+      action: "start",
+      status: "accepted",
+      acceptedAt: "2026-01-01T00:00:00Z",
+    },
+  };
+
+  beforeEach(() => {
+    held.write.mockResolvedValue(receipt);
+  });
+
+  it("answers the state Pages stored for the run", async () => {
+    expect(payloadOf(await start())).toEqual({
+      planId: "plan",
+      runId: "run",
+      status: "running",
+      planRevision: 4,
+    });
+    expect(held.controlRun).toHaveBeenCalledWith("user", "run");
+  });
+
+  it("answers a run that ended and the revision it continues", async () => {
+    held.controlRun.mockResolvedValue({
+      id: "run",
+      planId: "plan",
+      userId: "user",
+      status: "succeeded",
+      planRevision: 4,
+      continuation: { version: 1, planRevision: 6, adoptedAt: "2026" },
+    });
+
+    expect(payloadOf(await start())).toEqual({
+      planId: "plan",
+      runId: "run",
+      status: "completed",
+      planRevision: 6,
+    });
+  });
+
+  it("refuses a receipt that names a run of another plan", async () => {
+    held.controlRun.mockResolvedValue({
+      id: "run",
+      planId: "other",
+      userId: "user",
+      status: "running",
+      planRevision: 4,
+    });
+
+    expect(await start()).toMatchObject({ code: "not_found" });
   });
 });

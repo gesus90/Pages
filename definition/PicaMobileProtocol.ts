@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import type { AgentPlanBlockerClass } from "./AgentPlanRetry";
+import type { AgentPlanRunReleaseBlock } from "./AgentPlanRunRelease";
+import type { AgentPlanRunWait } from "./AgentPlanRunWait";
 import type { PicaMobileChatAnswer } from "./PicaMobileChat";
 import type { PicaMobileCalendarAnswer } from "./PicaMobileCalendar";
 import type { PicaMobileConversationAnswer } from "./PicaMobileConversations";
@@ -95,6 +97,9 @@ export const PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH = 200;
 
 /** Most iterations of one loop a `plan` lists in `flow`; older ones are only counted. */
 export const PICA_MOBILE_MAXIMUM_FLOW_ITERATIONS = 100;
+
+/** Most reservations `run.flow.release` names; they are the oldest ones, in order. */
+export const PICA_MOBILE_MAXIMUM_RELEASE_TARGETS = 10;
 
 /** Longest safe error message of a flow node, in UTF-16 code units. */
 export const PICA_MOBILE_MAXIMUM_FLOW_ERROR_LENGTH = 500;
@@ -204,7 +209,9 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * the account's notification choices and pushes about team runs; a server names it only
  * together with `notifications.v1`.
  * `plans.v1` stands for `plans_sync` and `plan_get` with their answers and
- * for the `plans` messages the server sends on its own. `chat.v1` stands for
+ * for the `plans` messages the server sends on its own; the row of a run
+ * carries `startedAt`, the ISO-8601 start of the run in UTC next to `at`, and
+ * an `idle` row has none. `chat.v1` stands for
  * the eight `chat_*` requests with their answers and for the attachment
  * endpoints on the same port; the server sends nothing of the chat on its own.
  * `chat.delete` stands for the one request `chat_delete` with its answer
@@ -233,7 +240,13 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * states, loop iterations, progress and revision in `plan`, and the `state`
  * key in the plan rows; a server names it only together with `plans.v1`.
  * `plans.flow.details.v1` adds per-attempt details and tracks their changes
- * when the client requests both `flow: true` and `details: true`.
+ * when the client requests both `flow: true` and `details: true`. The same
+ * request adds `startedAt` and `endedAt` to every `loop` and to each of its
+ * `iterations`, the stored times as ISO-8601 instants in UTC. A time that is
+ * unknown or invalid is absent, never estimated, and `endedAt` is absent while
+ * the loop or iteration has not ended. A resumed run lists the iterations it
+ * took over from its predecessor with their old times, and `flow.state` also
+ * changes when only such a time is stored.
  * `plans.team.v1` stands for the `runId` of `plan_get`: reading a run of a
  * plan the account may read whoever started it, read-only. A server names it
  * only together with `plans.v1`; a client sends `runId` only then.
@@ -243,6 +256,12 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * refused request is answered with `error` and `forbidden`, `not_found`,
  * `conflict` or `invalid_request`. A server names it only together with
  * `plans.v1` and only while the run control is available.
+ * `plans.control.release.v1` adds the action `release` to `plan_run_control`
+ * and `release` to the `run.flow` of `plan_get` with `details`: the
+ * reservations of ended runs that block a workspace and that the account may
+ * release with the regular release of the plan page, never the forced
+ * release of an administrator. A server names it only together with
+ * `plans.control.v1` and `plans.flow.details.v1`.
  * `plans.edit.v1` stands for `plan_edit_get`, `plan_ticket_search`,
  * `plan_stack_save` and `plan_start` with their answers `plan_edit`,
  * `plan_tickets`, `plan_stack_saved` and `plan_started`: reading a plan
@@ -285,6 +304,7 @@ export const PICA_MOBILE_CAPABILITY = {
   PLANS_FLOW_DETAILS_V1: "plans.flow.details.v1",
   PLANS_TEAM_V1: "plans.team.v1",
   PLANS_CONTROL_V1: "plans.control.v1",
+  PLANS_CONTROL_RELEASE_V1: "plans.control.release.v1",
   PLANS_EDIT_V1: "plans.edit.v1",
   PLANS_EDIT_MODELS_V1: "plans.edit.models.v1",
   CHAT_V1: "chat.v1",
@@ -538,6 +558,11 @@ export interface PicaMobileErrorPayload {
   readonly retryAfterSeconds?: number;
   /** Set for `conflict`: the revision the run has now; absent when Pages cannot name it. */
   readonly currentRevision?: number;
+  /**
+   * Set for `invalid_request` and `conflict` of `plan_run_control` with `release`:
+   * the Pages code of the refusal, such as `plan_recovery_cleanup_unconfirmed`.
+   */
+  readonly reason?: string;
 }
 
 /** State of a plan run; `dashboard` delivers only the active ones, `plan` every one. */
@@ -642,6 +667,10 @@ export interface PicaMobileFlowIteration {
   /** Counts from 1. */
   readonly number: number;
   readonly status: PicaMobileFlowStatus;
+  /** ISO time in UTC; only with `details`, absent when Pages stored no valid time. */
+  readonly startedAt?: string;
+  /** ISO time in UTC; only with `details`, absent while the iteration has not ended. */
+  readonly endedAt?: string;
   /** The nodes the iteration recorded, in the order of the loop's stages. */
   readonly nodes: readonly PicaMobileFlowIterationNode[];
 }
@@ -655,6 +684,10 @@ export interface PicaMobileFlowLoop {
   };
   /** Why the loop ended regularly; absent while it runs or when it failed. */
   readonly completion?: "count_reached" | "condition_met" | "while_false";
+  /** ISO time in UTC; only with `details`, absent before the loop started. */
+  readonly startedAt?: string;
+  /** ISO time in UTC; only with `details`, absent while the loop has not ended. */
+  readonly endedAt?: string;
   /** The nodes of one iteration grouped by their step; they carry no state of their own. */
   readonly stages: readonly PicaMobileFlowStage[];
   /** Every iteration the loop started so far. */
@@ -691,6 +724,53 @@ export interface PicaMobileFlowStage {
   readonly nodes: readonly PicaMobileFlowNode[];
 }
 
+/**
+ * What a waiting run waits for, in `plans.flow.details.v1`.
+ * @remarks
+ * `workspace` is the wait for the workspace write resource, `admission` the
+ * wait for the scheduler to start the next step. `reason` is one of
+ * `reserved_for_resume`, `writer_reserved`, `release_pending`, `capacity` and
+ * `memory`; every other recorded reason is left out. `since` is the ISO time
+ * the wait for the workspace began.
+ */
+export type PicaMobileRunWait = AgentPlanRunWait;
+
+/**
+ * Why a run offers no reservation to release, in `plans.control.release.v1`.
+ * @remarks
+ * `own_run_active` is the run itself executing or paused on its workspace,
+ * `holder_active` another run that still holds the workspace, `no_right` an
+ * ended holder the account may not release and `none` that no reservation
+ * concerns the plan.
+ */
+export type PicaMobileRunReleaseBlock = AgentPlanRunReleaseBlock;
+
+/**
+ * One reservation of an ended run that the account may release.
+ * @remarks
+ * `planId` and `runId` name the holding run and are the `target` of the
+ * action; `planName` and `since` let the person recognize it.
+ */
+export interface PicaMobileReleaseTarget {
+  readonly planId: string;
+  readonly planName: string;
+  readonly runId: string;
+  readonly status: PicaMobileRunStatus;
+  /** ISO time in UTC since which the run holds the reservation. */
+  readonly since: string;
+}
+
+/**
+ * The reservations the account may release for a run, in `plans.control.release.v1`.
+ * @remarks
+ * Without `targets` the release is off and `block` names why. A holder the
+ * account may not read never appears, and no forced release is offered.
+ */
+export interface PicaMobileRunRelease {
+  readonly targets: readonly PicaMobileReleaseTarget[];
+  readonly block?: PicaMobileRunReleaseBlock;
+}
+
 /** The complete structure and state of a run in `plans.flow.v1`. */
 export interface PicaMobileRunFlow {
   /** Rises with every committed write of the run; a client never replaces a newer one. */
@@ -702,6 +782,16 @@ export interface PicaMobileRunFlow {
   /** Succeeded and all counted nodes, the same numbers as `done` and `total` of the plan row. */
   readonly progress: { readonly done: number; readonly total: number };
   readonly error?: PicaMobilePlanError;
+  /**
+   * What the run waits for before its next step; only with `details` and
+   * only as far as the reader's rights allow, absent once the run no longer waits.
+   */
+  readonly wait?: PicaMobileRunWait;
+  /**
+   * The reservations the account may release; only with `details` and
+   * `plans.control.release.v1`, and only for the latest own run.
+   */
+  readonly release?: PicaMobileRunRelease;
   readonly stages: readonly PicaMobileFlowStage[];
 }
 
@@ -762,6 +852,8 @@ export interface PicaMobilePlanRow {
   readonly error?: PicaMobilePlanError;
   /** ISO-8601 time: end of the run, otherwise its start; absent for `idle`. */
   readonly at?: string;
+  /** ISO-8601 time in UTC when the own run started; absent for `idle`. */
+  readonly startedAt?: string;
   /** Key of the visible state of the run (`plans.flow.v1`); absent for `idle` and without `flow`. */
   readonly state?: string;
   /** Display name of the agent of the step that runs now; absent when no agent step runs. */
@@ -819,11 +911,21 @@ export type PicaMobilePlanPayload =
 /** What `plan_run_control` (`plans.control.v1`) does with a run; there is no start. */
 export type PicaMobilePlanRunAction = "pause" | "resume" | "stop";
 
-/** The answer to `plan_run_control`: the run as it is after the action. */
+/**
+ * The answer to `plan_run_control`: the run as it is after the action.
+ * @remarks
+ * After `release` it names the run that was looked at, and `released` the
+ * reservation Pages freed; the run itself is neither started nor stopped.
+ */
 export interface PicaMobilePlanRunControlledPayload {
   readonly planId: string;
   readonly runId: string;
-  readonly action: PicaMobilePlanRunAction;
+  readonly action: PicaMobilePlanRunAction | "release";
+  /** Only after `release`: the holding run whose reservation was freed. */
+  readonly released?: {
+    readonly planId: string;
+    readonly runId: string;
+  };
   readonly status: PicaMobileRunStatus;
   readonly canResume: boolean;
   /** Write counter of the run after the action; the `expectedRevision` of the next request. */

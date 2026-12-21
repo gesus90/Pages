@@ -111,6 +111,7 @@ describe("toPlanRow", () => {
       runId: "run-1",
       done: 1,
       total: 3,
+      startedAt: "2026-01-02T03:04:05.000Z",
     });
   });
 

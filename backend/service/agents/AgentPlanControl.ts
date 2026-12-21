@@ -55,6 +55,25 @@ export function planResumeKind(run: AgentPlanRun): AgentPlanResumeKind | null {
     : "failed";
 }
 
+/**
+ * Whether the reader may start the plan and either started the run or administers the plan.
+ * @param plan - The plan as the reader sees it.
+ * @param run - The run in question.
+ * @param userId - The reader.
+ * @returns Whether the run's identity, its reasons and its controls are the reader's to see.
+ * @remarks
+ * An administrator controls every run, also one somebody else started.
+ */
+export function canIdentifyPlanRun(
+  plan: AgentPlanView,
+  run: Pick<AgentPlanRun, "userId">,
+  userId: string,
+): boolean {
+  return (
+    canRunPlan(plan) && (run.userId === userId || isPlanAdministrator(plan))
+  );
+}
+
 /** Derives every action from durable state and current ownership; read-only never mutates. */
 export function planControl(
   plan: AgentPlanView,
@@ -78,10 +97,7 @@ export function planControl(
       continuationVersion: 0,
       frontierStepIds: [],
     };
-  // An administrator controls every run, also one somebody else started.
-  const canIdentify =
-    canRunPlan(plan) &&
-    (run.userId === context.userId || isPlanAdministrator(plan));
+  const canIdentify = canIdentifyPlanRun(plan, run, context.userId);
   const issue = continuationIssue(plan, run);
   const isActive = isActivePlanRun(run.status);
   return {

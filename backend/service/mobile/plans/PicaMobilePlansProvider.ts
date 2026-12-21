@@ -37,6 +37,11 @@ export interface PicaMobilePlanReadOptions {
   /** Includes per-attempt details only in a requested flow. */
   readonly withDetails?: boolean;
   /**
+   * Adds the reservations the account may release (`plans.control.release.v1`)
+   * to the flow of the latest own run; only together with `withDetails`.
+   */
+  readonly withRelease?: boolean;
+  /**
    * The run to read, whoever started it (`plans.team.v1`); absent, the latest
    * own run of the plan.
    */
@@ -88,11 +93,15 @@ export type PicaMobilePlanControlOutcome =
       readonly message: string;
       /** The revision the run has now; only for `conflict`. */
       readonly currentRevision?: number;
+      /** The Pages code of a refused `release`; never free text. */
+      readonly reason?: string;
     }
   | { readonly kind: "sessionEnded" };
 
 /** Pauses, resumes and stops own runs for Pica Mobile (`plans.control.v1`). */
 export interface PicaMobilePlanControl {
+  /** Releases the reservation of an ended run, which `plans.control.release.v1` announces. */
+  readonly supportsRelease?: boolean;
   /** Applies one action to one own run of the account behind the session. */
   control(
     session: PicaMobileSessionIdentity,

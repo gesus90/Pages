@@ -11,6 +11,8 @@ import { readPlanSnapshot } from "./AgentPlanSnapshot";
 
 import type { AgentPlan, AgentPlanRun } from "@/definition/AgentPlan";
 import type { AgentPlanControl } from "@/definition/AgentPlanControl";
+import type { AgentPlanRunRelease } from "@/definition/AgentPlanRunRelease";
+import type { AgentPlanRunWait } from "@/definition/AgentPlanRunWait";
 import type { AgentPlanRunStructure } from "./AgentPlanRunStructure";
 import type { AgentPlanService, PlanDependencies } from "./AgentPlanService";
 
@@ -47,6 +49,16 @@ export interface AgentPlanActiveRun {
   readonly loopProviders?: ReadonlyMap<string, string>;
   /** Whether the person may resume the run right now; `false` unless confirmed. */
   readonly canResume: boolean;
+  /**
+   * What the run waits for, cut down to what the reader may see; absent while
+   * the run does not wait and wherever the read of a single run did not set it.
+   */
+  readonly wait?: AgentPlanRunWait;
+  /**
+   * The reservations of ended runs the reader may release for this run; set
+   * only where the read asked for it and the plan page lists reservations.
+   */
+  readonly release?: AgentPlanRunRelease;
   /**
    * The write counter of the run, read before its view; absent where the
    * read did not ask for it. The view is at least as new as this number.

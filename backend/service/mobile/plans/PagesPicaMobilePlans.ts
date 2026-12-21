@@ -113,11 +113,19 @@ class PagesPicaMobilePlansReader implements PicaMobilePlansReader {
       return { kind: "sessionEnded" };
     }
 
-    const plan = await services.agentPlanOverviewService.readPlan(
-      user.id,
-      planId,
-      options.runId,
-    );
+    const plan =
+      options.withRelease === true
+        ? await services.agentPlanOverviewService.readPlan(
+            user.id,
+            planId,
+            options.runId,
+            { withRelease: true },
+          )
+        : await services.agentPlanOverviewService.readPlan(
+            user.id,
+            planId,
+            options.runId,
+          );
 
     return {
       kind: "ready",

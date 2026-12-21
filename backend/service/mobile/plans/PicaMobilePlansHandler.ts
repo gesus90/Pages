@@ -30,6 +30,7 @@ import type {
   PicaMobilePlanControl,
   PicaMobilePlanEditOutcome,
   PicaMobilePlanEditor,
+  PicaMobilePlanReadOptions,
   PicaMobilePlansProvider,
   PicaMobilePlansReader,
   PicaMobilePlansReadOptions,
@@ -301,6 +302,16 @@ export class PicaMobilePlansHandler {
       : {};
   }
 
+  /** The release of a reservation is part of the flow with details, for a client that named the capability. */
+  private releaseOptions(
+    payload: PlanMessage["payload"],
+  ): Pick<PicaMobilePlanReadOptions, "withRelease"> {
+    return this.detailOptions(payload).withDetails === true &&
+      this.provider?.control?.supportsRelease === true
+      ? { withRelease: true }
+      : {};
+  }
+
   private async answerSync(
     provider: PicaMobilePlansProvider,
     reader: PicaMobilePlansReader,
@@ -369,6 +380,7 @@ export class PicaMobilePlansHandler {
     const outcome = await reader.readPlan(session, planId, {
       withFlow: flow === true,
       ...this.detailOptions(message.payload),
+      ...this.releaseOptions(message.payload),
       ...(runId === undefined ? {} : { runId }),
     });
 
@@ -410,6 +422,21 @@ export class PicaMobilePlansHandler {
     message: ControlMessage,
   ): Promise<void> {
     const { requestId } = message;
+
+    // A client sends `release` only after `plans.control.release.v1`; a refusal beats a wrong answer.
+    if (
+      message.payload.action === "release" &&
+      control.supportsRelease !== true
+    ) {
+      this.host.reject({
+        code: PICA_MOBILE_ERROR_CODE.INVALID_MESSAGE,
+        message: 'The extension "plans.control.release.v1" is not available.',
+        requestId,
+      });
+
+      return;
+    }
+
     const outcome = await control.control(session, message.payload);
 
     if (!this.host.isOpen()) {
@@ -430,6 +457,7 @@ export class PicaMobilePlansHandler {
         ...(outcome.currentRevision === undefined
           ? {}
           : { currentRevision: outcome.currentRevision }),
+        ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
       });
 
       return;
