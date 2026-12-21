@@ -3,7 +3,10 @@ import {
   requireAgentFiles,
   readStoredAgentPayload,
 } from "@/backend/storage/AgentPayloadFileStore";
-import { readTextColumn } from "@/backend/database/RowValue";
+import {
+  readNullableTextColumn,
+  readTextColumn,
+} from "@/backend/database/RowValue";
 import { RUNNER_TOOL_PROVIDERS } from "@/definition/RunnerExecution";
 import { readPlanRun } from "@/backend/agents/AgentPlanRunInput";
 import {
@@ -41,6 +44,12 @@ type CliProgram = Extract<
   { kind: "cli" }
 >;
 
+interface HistoryTarget {
+  readonly run: ReturnType<typeof readPlanRun>;
+  readonly step: AgentPlanStepResult | undefined;
+  readonly shouldInitialize: boolean;
+}
+
 /** Durable custody of history is independent of control and result projection. */
 export class RunnerHistoryRecoveryRepository {
   private readonly database: Database;
@@ -74,6 +83,19 @@ export class RunnerHistoryRecoveryRepository {
         JSON.stringify(event),
       ),
     );
+  }
+
+  /** Checks the run and its execution or recorded attempt before accepting history custody. */
+  public async hasTarget(
+    job: RunnerJob,
+    transaction?: DatabaseTransaction,
+  ): Promise<boolean> {
+    const target = await historyTarget(
+      transaction ?? this.database,
+      job,
+      Boolean(transaction),
+    );
+    return target !== null;
   }
 
   /** Retains the complete validated packet before transport progress can be confirmed. */
@@ -127,9 +149,10 @@ export class RunnerHistoryRecoveryRepository {
     const rows = await this.database.query(
       `
       SELECT
-          event_id,
-          job_id,
-          packet_json
+          pending.event_id,
+          pending.job_id,
+          pending.packet_json,
+          CASE WHEN runs.id IS NULL THEN pending.payload_run_id END AS missing_run_id
       FROM (
           SELECT
               event_id,
@@ -138,17 +161,19 @@ export class RunnerHistoryRecoveryRepository {
               sequence,
               last_attempt_at,
               creation_order,
+              payload_run_id,
               ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY sequence, creation_order) AS job_position
           FROM runner_history_recovery
           WHERE connection_id = $connection_id
               AND restored_at IS NULL
       ) AS pending
-      WHERE job_position = 1
+      LEFT JOIN agent_plan_runs AS runs ON runs.id = pending.payload_run_id
+      WHERE pending.job_position = 1
           AND (
-              last_attempt_at IS NULL
-              OR last_attempt_at < utc_after(INTERVAL '-30 seconds')
+              pending.last_attempt_at IS NULL
+              OR pending.last_attempt_at < utc_after(INTERVAL '-30 seconds')
           )
-      ORDER BY sequence, creation_order
+      ORDER BY pending.sequence, pending.creation_order
       LIMIT 32;
     `,
       { connection_id: connectionId },
@@ -236,6 +261,11 @@ export class RunnerHistoryRecoveryRepository {
   ): Promise<void> {
     const eventId = readTextColumn(row, 0, "event_id");
     const jobId = readTextColumn(row, 1, "job_id");
+    const missingRunId = readNullableTextColumn(row, 3, "missing_run_id");
+    if (missingRunId) {
+      await this.deleteOrphanedRunHistory(connectionId, missingRunId);
+      return;
+    }
     const message = runnerMessageSchema.parse(
       JSON.parse(
         await readStoredAgentPayload(
@@ -248,6 +278,10 @@ export class RunnerHistoryRecoveryRepository {
       throw new Error("History recovery binding missing");
     const eventBinding = message.job.plan;
     rememberBinding(eventBinding);
+    if (!(await this.hasTarget(message.job))) {
+      await deleteHistoryPacket(this.database, eventId);
+      return;
+    }
     const prepared = await prepareRunnerSessionEvents(this.database, {
       binding: eventBinding,
       jobId,
@@ -255,15 +289,22 @@ export class RunnerHistoryRecoveryRepository {
       events: message.history ?? [],
     });
     await this.database.transaction(async (transaction) => {
-      const job = await this.currentJob(transaction, connectionId, jobId);
-      const hasTerminalUsage = await this.initializeAttempt(transaction, job);
+      const target = await historyTarget(transaction, message.job, true);
+      if (!target) {
+        await deleteHistoryPacket(transaction, eventId);
+        return;
+      }
+      if (target.shouldInitialize) {
+        const job = await this.currentJob(transaction, connectionId, jobId);
+        await this.initializeAttempt(transaction, job, target);
+      }
       await appendRunnerSessionEvents(transaction, {
         binding: eventBinding,
         jobId,
         launchId: message.job.launch?.id,
         events: message.history ?? [],
         prepared,
-        hasTerminalUsage,
+        hasTerminalUsage: target.step ? stepUsageReported(target.step) : false,
       });
       await transaction.execute(
         `
@@ -274,6 +315,22 @@ export class RunnerHistoryRecoveryRepository {
         { event_id: eventId },
       );
     });
+  }
+
+  private async deleteOrphanedRunHistory(
+    connectionId: string,
+    runId: string,
+  ): Promise<void> {
+    await this.database.execute(
+      `
+      DELETE FROM runner_history_recovery AS recovery
+      WHERE recovery.connection_id = $connection_id
+          AND recovery.restored_at IS NULL
+          AND recovery.payload_run_id = $run_id
+          AND NOT EXISTS (SELECT 1 FROM agent_plan_runs WHERE id = $run_id);
+    `,
+      { connection_id: connectionId, run_id: runId },
+    );
   }
 
   private async currentJob(
@@ -312,25 +369,19 @@ export class RunnerHistoryRecoveryRepository {
   private async initializeAttempt(
     transaction: DatabaseTransaction,
     job: RunnerJob,
-  ): Promise<boolean> {
+    target: HistoryTarget,
+  ): Promise<void> {
     const plan = job.plan;
     if (!plan) throw new Error("History recovery plan missing");
-    const [row] = await transaction.query(
-      "SELECT view_json FROM agent_plan_runs WHERE id = $run_id;",
-      { run_id: plan.runId },
-    );
-    const run = readPlanRun(
-      JSON.parse(readTextColumn(row ?? [], 0, "view_json")),
-    );
-    const step = attemptStep(run, plan);
+    const { run, step } = target;
     const cli = cliProgram(job);
     const tool = cli?.route.tool;
-    if (!cli || !tool || !attemptMatches(run, plan, step))
+    if (!cli || !tool || (!plan.managed && !step))
       throw new Error("History recovery attempt mismatch");
-    if (!step) throw new Error("Runner step missing");
-    const state = plan.managed
-      ? managedAttemptState(job)
-      : runnerSessionState(step);
+    const state =
+      !plan.managed && step
+        ? runnerSessionState(step)
+        : managedAttemptState(job);
     // A late packet can arrive after Stop settled the step before its first
     // session projection. Its immutable claim still owns this archive.
     await transaction.execute(
@@ -375,34 +426,82 @@ export class RunnerHistoryRecoveryRepository {
     `,
       attemptParameters(job, run, { plan, cli, tool }, state),
     );
-    return stepUsageReported(step);
   }
 }
 
-function attemptStep(
+async function deleteHistoryPacket(
+  transaction: DatabaseTransaction,
+  eventId: string,
+): Promise<void> {
+  await transaction.execute(
+    "DELETE FROM runner_history_recovery WHERE event_id = $event_id;",
+    { event_id: eventId },
+  );
+}
+
+async function historyTarget(
+  transaction: DatabaseTransaction,
+  job: RunnerJob,
+  shouldLock: boolean,
+): Promise<HistoryTarget | null> {
+  const plan = job.plan;
+  if (!plan) return null;
+  const [row] = await transaction.query(
+    `SELECT view_json FROM agent_plan_runs WHERE id = $run_id${shouldLock ? " FOR KEY SHARE" : ""};`,
+    { run_id: plan.runId },
+  );
+  if (!row) return null;
+  const run = readPlanRun(JSON.parse(readTextColumn(row, 0, "view_json")));
+  if (run.planId !== plan.planId) return null;
+  const steps = allPlanRunResults(run);
+  const step =
+    steps.find((entry) => entry.id === plan.stepId) ??
+    steps.find((entry) => entry.id === plan.ownerStepId);
+  if (ownsExecution(run, job, plan, step))
+    return { run, step, shouldInitialize: true };
+  const [attempt] = await transaction.query(
+    `
+    SELECT attempt_id
+    FROM agent_session_attempts
+    WHERE attempt_id = $attempt_id
+        AND plan_id = $plan_id
+        AND run_id = $run_id
+        AND step_id = $step_id
+        AND instance_id = $instance_id
+    ${shouldLock ? "FOR KEY SHARE" : ""};
+  `,
+    {
+      attempt_id: plan.recordingAttemptId ?? plan.attemptId,
+      plan_id: plan.planId,
+      run_id: plan.runId,
+      step_id: plan.stepId,
+      instance_id: plan.recordingInstanceId ?? job.jobId,
+    },
+  );
+  return attempt ? { run, step: undefined, shouldInitialize: false } : null;
+}
+
+function ownsExecution(
   run: ReturnType<typeof readPlanRun>,
+  job: RunnerJob,
   plan: RunnerPlanBinding,
-): AgentPlanStepResult | undefined {
+  step: AgentPlanStepResult | undefined,
+): boolean {
+  if (!plan.managed) return step?.execution?.attemptId === plan.attemptId;
   return (
-    allPlanRunResults(run).find((entry) => entry.id === plan.stepId) ??
-    allPlanRunResults(run).find((entry) => entry.id === plan.ownerStepId)
+    run.runnerJobs?.some(
+      (reference) =>
+        reference.jobId === job.jobId &&
+        reference.stepId === plan.stepId &&
+        reference.attemptId === plan.attemptId &&
+        reference.recordingAttemptId === plan.recordingAttemptId,
+    ) ?? false
   );
 }
 
 function cliProgram(job: RunnerJob): CliProgram | undefined {
   const program = job.execution?.program;
   return program?.kind === "cli" ? program : undefined;
-}
-
-function attemptMatches(
-  run: ReturnType<typeof readPlanRun>,
-  plan: RunnerPlanBinding,
-  step: AgentPlanStepResult | undefined,
-): boolean {
-  return (
-    run.planId === plan.planId &&
-    (plan.managed === true || step?.execution?.attemptId === plan.attemptId)
-  );
 }
 
 function attemptConnectionId(

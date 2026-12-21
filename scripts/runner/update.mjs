@@ -18,16 +18,45 @@ export function updateDeferral(configuration) {
     )
   )
     return "pending_receipt";
-  if (
-    configuration.jobs.some(
-      (job) =>
-        !["completed", "failed", "interrupted", "lost"].includes(job.status) ||
-        (job.outcome?.closeout !== "confirmed" &&
-          job.cancellation?.closeout !== "confirmed"),
-    )
-  )
-    return "active_jobs";
+  if (configuration.jobs.some(jobBlocksUpdate)) return "active_jobs";
   return null;
+}
+
+function jobBlocksUpdate(job) {
+  return (
+    !["completed", "failed", "interrupted", "lost"].includes(job.status) ||
+    (job.outcome?.closeout !== "confirmed" &&
+      job.cancellation?.closeout !== "confirmed")
+  );
+}
+
+/** Counts outstanding jobs and history held locally or awaiting recovery at Pages. */
+export function updateBlockerCounts(configuration) {
+  const pending = configuration.pending;
+  const pendingJob = pending?.job;
+  let pendingLength = pending?.history?.length ?? 0;
+  let openJobs = 0;
+  let pendingHistoryEvents = 0;
+  for (const job of configuration.jobs) {
+    if (jobBlocksUpdate(job)) openJobs += 1;
+    const cursor = job.historyCursor ?? 0;
+    const remaining = Math.max(0, (job.historyLength ?? 0) - cursor);
+    if (job.jobId === pendingJob?.jobId) {
+      pendingHistoryEvents += Math.max(
+        remaining,
+        pendingLength,
+        (pendingJob.historyLength ?? 0) - cursor,
+      );
+      pendingLength = 0;
+    } else {
+      pendingHistoryEvents += remaining;
+    }
+  }
+  return {
+    openJobs,
+    pendingHistoryEvents: pendingHistoryEvents + pendingLength,
+    deferredHistoryEvents: configuration.deferredHistory?.length ?? 0,
+  };
 }
 
 /** Checks digest, bounded JSON and flat module names before writing any executable file. */

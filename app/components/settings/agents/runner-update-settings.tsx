@@ -128,6 +128,42 @@ function RunnerAddressForm({
   );
 }
 
+function RunnerUpdateReceipt({
+  receipt,
+}: {
+  readonly receipt:
+    | NonNullable<RunnerSettingsResponse["states"][string]>["receipt"]
+    | undefined;
+}): React.ReactElement {
+  const { t, i18n } = useTranslation();
+  if (!receipt) {
+    return <p>{t("settings.agents.runner.updates.bootstrap")}</p>;
+  }
+  const blockers = receipt.status === "deferred" ? receipt.blockers : undefined;
+  const numberFormat = new Intl.NumberFormat(i18n.language);
+  return (
+    <p role="status">
+      {t(`settings.agents.runner.updates.status.${receipt.status}`)}
+      {receipt.reason
+        ? `: ${t(`settings.agents.runner.updates.reason.${receipt.reason}`)}`
+        : ""}
+      {blockers ? (
+        <span className="block tabular-nums">
+          {t("settings.agents.runner.updates.blockers", {
+            openJobs: numberFormat.format(blockers.openJobs),
+            pendingHistoryEvents: numberFormat.format(
+              blockers.pendingHistoryEvents,
+            ),
+            deferredHistoryEvents: numberFormat.format(
+              blockers.deferredHistoryEvents,
+            ),
+          })}
+        </span>
+      ) : null}
+    </p>
+  );
+}
+
 function RunnerUpdateControl({
   connection,
   state,
@@ -163,16 +199,7 @@ function RunnerUpdateControl({
           {t("settings.agents.runner.updates.required")}
         </p>
       ) : null}
-      {state?.receipt ? (
-        <p role="status">
-          {t(`settings.agents.runner.updates.status.${state.receipt.status}`)}
-          {state.receipt.reason
-            ? `: ${t(`settings.agents.runner.updates.reason.${state.receipt.reason}`)}`
-            : ""}
-        </p>
-      ) : (
-        <p>{t("settings.agents.runner.updates.bootstrap")}</p>
-      )}
+      <RunnerUpdateReceipt receipt={state?.receipt} />
       {state?.requested ? (
         <p role="status">{t("settings.agents.runner.updates.requested")}</p>
       ) : null}

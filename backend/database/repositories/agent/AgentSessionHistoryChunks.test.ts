@@ -562,9 +562,9 @@ it("rejects a chunk that does not follow its predecessor", async () => {
   expect(await readCorrupt(options, events, ["p", 10, 1, "l1"])).toMatchObject(
     corrupt,
   );
-  expect(await readCorrupt(options, events, ["p", 10, 2, "l2"])).toMatchObject(
-    corrupt,
-  );
+  expect(await readCorrupt(options, events, ["p", 10, 2, "l2"])).toMatchObject({
+    source: "journal",
+  });
   expect(await readCorrupt(options, events, good)).toMatchObject({
     source: "journal",
   });

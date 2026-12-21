@@ -195,7 +195,31 @@ export class RunnerPlanEventService {
 
   /** Replays durable run revocations before reconciliation releases execution. */
   public async fenceStoppedRuns(state: RunnerState): Promise<RunnerState> {
-    return this.repository.fenceStoppedRuns(state);
+    return this.repository.fenceStoppedRuns(
+      await this.retireOrphanedJobs(state),
+    );
+  }
+
+  /** Removes terminal orphaned jobs from the authoritative journal on an open channel. */
+  public async retireOrphanedJobs(state: RunnerState): Promise<RunnerState> {
+    return this.repository.retireOrphanedJobs(state);
+  }
+
+  /** Identifies a deleted run when reconciling terminal jobs no longer held in the live queue. */
+  public async isRunMissing(runId: string): Promise<boolean> {
+    return !(await this.repository.hasRun(runId));
+  }
+
+  /** A validated runner packet for a removed run or history attempt only needs a transport acknowledgement. */
+  public async isOrphanedEvent(
+    message: Extract<RunnerMessage, { type: "event" }>,
+    transaction?: DatabaseTransaction,
+  ): Promise<boolean> {
+    const binding = message.job.plan;
+    if (!binding) return false;
+    return message.history?.length
+      ? !(await this.repository.history.hasTarget(message.job, transaction))
+      : !(await this.repository.hasRun(binding.runId, transaction));
   }
 
   /** A missed host deadline becomes an explicit failed stop and retains its reservations. */
@@ -260,6 +284,7 @@ export class RunnerPlanEventService {
       return;
     }
     if (message.type === "event") {
+      if (await this.isOrphanedEvent(message, transaction)) return;
       await this.repository.append(transaction, connectionId, {
         event: message,
         digest: planContentDigest(message),
@@ -283,6 +308,11 @@ export class RunnerPlanEventService {
     message: Extract<RunnerMessage, { type: "stop-result" }>,
   ): Promise<void> {
     const job = state.jobs.find((entry) => entry.jobId === message.jobId);
+    if (
+      job?.plan &&
+      !(await this.repository.hasRun(job.plan.runId, transaction))
+    )
+      return;
     if (job?.plan?.managed)
       await this.repository.apply(transaction, job.plan.runId, (run) => ({
         run: projectManagedRunnerJob(run, {
@@ -323,6 +353,11 @@ export class RunnerPlanEventService {
     )
       return;
     const binding = job.plan;
+    if (
+      message.type !== "event" &&
+      !(await this.repository.hasRun(binding.runId, transaction))
+    )
+      return;
     logRunnerJob(connectionId, job, binding);
     await this.repository.apply(
       transaction,

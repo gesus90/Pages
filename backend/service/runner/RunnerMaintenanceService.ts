@@ -153,6 +153,12 @@ export class RunnerMaintenanceService {
           ? `${settings.address}/runner/v1/channel/${connectionId}`
           : null,
       allowInsecureLan: settings.allowInsecureLan,
+      historyAcknowledgement: receipt.historyAcknowledgementVersion
+        ? await this.repository.historyAcknowledgement(
+            connectionId,
+            record.state,
+          )
+        : undefined,
       update: shouldUpdate ? this.artifact : undefined,
     };
   }

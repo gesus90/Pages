@@ -1737,6 +1737,7 @@
           "bootstrap": "No update receipt yet. Runners installed before the update contract need the current setup once, preserving their pairing.",
           "requested": "Update requested; waiting for the authenticated channel and a safe boundary.",
           "update": "Request update / retry",
+          "blockers": "Open jobs: {{openJobs}} · Pending history events: {{pendingHistoryEvents}} · Deferred history packets: {{deferredHistoryEvents}}",
           "status": {
             "idle": "Ready",
             "deferred": "Update deferred",

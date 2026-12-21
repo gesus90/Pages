@@ -1,4 +1,4 @@
-import { readTextColumn } from "@/backend/database/RowValue";
+import { readCountColumn, readTextColumn } from "@/backend/database/RowValue";
 import {
   runnerMaintenanceSchema,
   runnerSettingsSchema,
@@ -6,10 +6,14 @@ import {
 
 import type { Database } from "@/backend/database/Database";
 import type {
+  RunnerHistoryAcknowledgement,
   RunnerSettings,
   RunnerMaintenanceReceipt,
   RunnerMaintenanceState,
 } from "@/definition/RunnerMaintenance";
+import type { RunnerState } from "@/definition/RunnerProtocol";
+
+const HISTORY_ACKNOWLEDGEMENT_LIMIT = 1024;
 
 /** Persists address choices, explicit update intent and the last authenticated update receipt. */
 export class RunnerMaintenanceRepository {
@@ -75,6 +79,41 @@ export class RunnerMaintenanceRepository {
               JSON.parse(readTextColumn(row, 1, "receipt_json")),
             )
           : null,
+    };
+  }
+
+  /** Reports which accepted packets still need recovery, bounded by the current journal sequence. */
+  public async historyAcknowledgement(
+    connectionId: string,
+    state: RunnerState,
+  ): Promise<RunnerHistoryAcknowledgement> {
+    const rows = await this.database.query(
+      `
+      SELECT receipts.sequence
+      FROM runner_history_recovery AS recovery
+      INNER JOIN runner_plan_events AS receipts ON receipts.event_id = recovery.event_id
+      WHERE recovery.connection_id = $connection_id
+          AND recovery.restored_at IS NULL
+          AND receipts.connection_id = $connection_id
+          AND receipts.session_id = $session_id
+          AND receipts.sequence <= $sequence
+      ORDER BY receipts.sequence
+      LIMIT ${HISTORY_ACKNOWLEDGEMENT_LIMIT + 1};
+    `,
+      {
+        connection_id: connectionId,
+        session_id: state.sessionId,
+        sequence: state.sequence,
+      },
+    );
+    const overflow = rows[HISTORY_ACKNOWLEDGEMENT_LIMIT];
+    return {
+      through: overflow
+        ? readCountColumn(overflow, 0, "sequence") - 1
+        : state.sequence,
+      pendingSequences: rows
+        .slice(0, HISTORY_ACKNOWLEDGEMENT_LIMIT)
+        .map((row) => readCountColumn(row, 0, "sequence")),
     };
   }
 

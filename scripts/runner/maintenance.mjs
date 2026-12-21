@@ -6,6 +6,7 @@ import {
   confirmRunnerUpdate,
   decodeRunnerPackage,
   stageRunnerUpdate,
+  updateBlockerCounts,
   updateDeferral,
 } from "./update.mjs";
 
@@ -38,9 +39,15 @@ export class RunnerMaintenance {
       sessionId: configuration.sessionId,
       runnerVersion: version,
       updateVersion: 1,
+      ...(configuration.deferredHistory?.length
+        ? { historyAcknowledgementVersion: 1 }
+        : {}),
       status,
       reason,
       targetVersion,
+      ...(status === "deferred"
+        ? { blockers: updateBlockerCounts(configuration) }
+        : {}),
     };
   }
 
@@ -49,6 +56,7 @@ export class RunnerMaintenance {
     const context = this.#context;
     if (message.sessionId !== context.configuration.sessionId)
       throw new Error("Runner maintenance session mismatch");
+    await this.#acknowledgeHistory(message.historyAcknowledgement);
     if (message.endpoint && !context.isLocal) {
       const endpoint = runnerEndpoint(message.endpoint, {
         connectionId: context.connectionId,
@@ -71,6 +79,7 @@ export class RunnerMaintenance {
         status: "deferred",
         reason: reason ?? "restart_unavailable",
         targetVersion: message.update.version,
+        blockers: updateBlockerCounts(context.configuration),
       };
       await store(join(context.directory, "update-result.json"), this.#result);
       return;
@@ -94,5 +103,24 @@ export class RunnerMaintenance {
       };
       await store(join(context.directory, "update-result.json"), this.#result);
     }
+  }
+
+  async #acknowledgeHistory(acknowledgement) {
+    const { configuration, persist } = this.#context;
+    if (!acknowledgement || !configuration.deferredHistory?.length) return;
+    const { through, pendingSequences } = acknowledgement;
+    if (
+      !Number.isSafeInteger(through) ||
+      through < 0 ||
+      !Array.isArray(pendingSequences)
+    )
+      throw new Error("Invalid runner history acknowledgement");
+    const pending = new Set(pendingSequences);
+    const retained = configuration.deferredHistory.filter(
+      (entry) => entry.sequence > through || pending.has(entry.sequence),
+    );
+    if (retained.length === configuration.deferredHistory.length) return;
+    configuration.deferredHistory = retained;
+    await persist();
   }
 }

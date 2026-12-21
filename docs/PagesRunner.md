@@ -699,7 +699,11 @@ Bestätigung erfolgt erst mit der real zurückgemeldeten aktuellen Version.
 
 Aktive, wartende und pausierte Schritte müssen zuerst regulär enden; auch
 unbestätigte Ereignisse, Closeouts und restliche Verlaufsdaten verschieben das
-Update. Die Ursache wird angezeigt. Der Updatepfad beendet keine produktive
+Update. Die Einstellungen zeigen den Grund sowie die Anzahl offener Aufträge,
+ausstehender Verlaufsereignisse und zur Wiederherstellung zurückgehaltener
+Verlaufspakete. Pages bestätigt Zustellungen für gelöschte Läufe im Journal,
+verwirft deren Verlauf und entfernt ihre beendeten Aufträge beim Abgleich.
+Der Updatepfad beendet keine produktive
 Sitzung und erzwingt keine native Fortsetzung. Er verwendet bewusst den sicheren
 Aufschub statt einer Übernahme laufender Worker. Derselbe Vertrag gilt für
 „Dieser Server“ bei einem Pages-Update: Die Erstinstallation pinnt den Code in
@@ -707,8 +711,9 @@ einem privaten Release, spätere Pages-Versionen bieten ihn über den lokalen,
 authentifizierten Kanal an. Der Installer startet einen bereits aktiven Runner
 nicht pauschal neu. Die lokale Loopback-Adresse bleibt unverändert.
 
-Unterstützt werden die aktuelle Version `1.25.5` und die vorherigen Versionen
-`1.25.4`, `1.25.3`, `1.25.2`, `1.25.1`, `1.25.0`, `1.24.1` und `1.24.0`, jeweils für ihre tatsächlich gemeldeten Fähigkeiten.
+Unterstützt werden die aktuelle Version `1.25.6` und die vorherigen Versionen
+`1.25.5`, `1.25.4`, `1.25.3`, `1.25.2`, `1.25.1`, `1.25.0`, `1.24.1` und
+`1.24.0`, jeweils für ihre tatsächlich gemeldeten Fähigkeiten.
 Antigravity-Jobs nimmt Pages erst ab Runner `1.25.5` an: Ein Runner behält das
 Worker-Skript seiner installierten Version, und das Skript älterer Versionen
 fordert mit `eagerMcpServers` jedes Pages-Werkzeug vorab an. `agy acp` verwirft

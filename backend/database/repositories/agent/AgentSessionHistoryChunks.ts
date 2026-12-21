@@ -192,7 +192,11 @@ function requirePreparedHistory(
 /** Publishes only prepared immutable chunks with their chain index in the receipt transaction. */
 export async function appendSessionHistoryChunks(
   transaction: DatabaseTransaction,
-  owner: { readonly attemptId: string; readonly launchId: string },
+  owner: {
+    readonly attemptId: string;
+    readonly launchId: string;
+    readonly firstLaunchSequence?: number;
+  },
   events: readonly AgentSessionEvent[],
   prepared: readonly PreparedSessionChunk[] = [],
 ): Promise<void> {
@@ -217,7 +221,11 @@ export async function appendSessionHistoryChunks(
   let last = row
     ? readCountColumn(row, 5, "last_sequence")
     : (events[0]?.sequence ?? 1) - 1;
-  if (row && readTextColumn(row, 0, "launch_id") !== owner.launchId)
+  if (
+    row &&
+    readTextColumn(row, 0, "launch_id") !== owner.launchId &&
+    owner.firstLaunchSequence !== last + 1
+  )
     throw new Error("Session history launch changed");
   for (const part of prepared) {
     if (part.first !== last + 1)
@@ -290,7 +298,7 @@ async function requireChunkLink(
   }
   const [previous] = await transaction.query(
     `
-    SELECT sha256, byte_offset + byte_length, last_sequence, launch_id
+    SELECT sha256, byte_offset + byte_length, last_sequence
     FROM agent_session_history_chunks
     WHERE attempt_id = $attempt_id
         AND chunk_index = $chunk_index;
@@ -301,8 +309,7 @@ async function requireChunkLink(
     !previous ||
     readTextColumn(previous, 0, "sha256") !== chunk.previous ||
     readCountColumn(previous, 1, "end_offset") !== chunk.offset ||
-    readCountColumn(previous, 2, "last_sequence") + 1 !== chunk.first ||
-    readTextColumn(previous, 3, "launch_id") !== chunk.launchId
+    readCountColumn(previous, 2, "last_sequence") + 1 !== chunk.first
   )
     throw new AgentError("plan_history_corrupt");
 }

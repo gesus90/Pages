@@ -11,11 +11,11 @@ vi.mock("./RunnerProtocol", () => ({ applyRunnerMessage: vi.fn() }));
 
 type Input = Parameters<typeof checkpointRunnerMessage>[0];
 
-const previousState = { jobs: [{ jobId: "known" }] };
+const previousState = { sessionId: "s", jobs: [{ jobId: "known" }] };
 const record = { state: previousState } as unknown as RunnerRecord;
 
 function asMessage(value: Record<string, unknown>): RunnerMessage {
-  return value as unknown as RunnerMessage;
+  return { sessionId: "s", ...value } as unknown as RunnerMessage;
 }
 
 function events(
@@ -23,6 +23,8 @@ function events(
 ): Record<string, ReturnType<typeof vi.fn>> {
   return {
     replay: vi.fn().mockResolvedValue(undefined),
+    retireOrphanedJobs: vi.fn((state: unknown) => state),
+    isOrphanedEvent: vi.fn().mockResolvedValue(false),
     fenceStoppedRuns: vi.fn().mockResolvedValue({ fenced: true }),
     prepareHistory: vi.fn().mockResolvedValue(undefined),
     apply: vi.fn().mockResolvedValue(undefined),
@@ -217,7 +219,7 @@ describe("managed closeout", () => {
     const { input } = build({ message, closeManaged });
     await checkpointRunnerMessage({
       ...input,
-      record: { state: { jobs } } as unknown as RunnerRecord,
+      record: { state: { sessionId: "s", jobs } } as unknown as RunnerRecord,
     });
   }
 

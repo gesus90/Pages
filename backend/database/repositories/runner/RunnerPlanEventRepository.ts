@@ -92,6 +92,49 @@ export class RunnerPlanEventRepository {
     requirePlanDispatchFence(run, binding);
   }
 
+  /** Checks run existence without loading its progress, holding it for a caller's transaction. */
+  public async hasRun(
+    runId: string,
+    transaction?: DatabaseTransaction,
+  ): Promise<boolean> {
+    const [row] = await (transaction ?? this.database).query(
+      `SELECT id FROM agent_plan_runs WHERE id = $run_id${transaction ? " FOR KEY SHARE" : ""};`,
+      { run_id: runId },
+    );
+    return row !== undefined;
+  }
+
+  /** Retires terminal jobs whose run was deleted while their runner stayed connected. */
+  public async retireOrphanedJobs(state: RunnerState): Promise<RunnerState> {
+    const terminal = state.jobs.filter(
+      (job) =>
+        job.plan &&
+        ["completed", "failed", "interrupted", "lost"].includes(job.status),
+    );
+    if (!terminal.length) return state;
+    const rows = await this.database.query(
+      `
+      SELECT id
+      FROM agent_plan_runs
+      WHERE id IN (SELECT jsonb_array_elements_text($run_ids::jsonb));
+    `,
+      { run_ids: JSON.stringify(terminal.map((job) => job.plan?.runId)) },
+    );
+    const retainedRuns = new Set(
+      rows.map((row) => readTextColumn(row, 0, "id")),
+    );
+    const retired = new Set(
+      terminal
+        .filter((job) => job.plan && !retainedRuns.has(job.plan.runId))
+        .map((job) => job.jobId),
+    );
+    if (!retired.size) return state;
+    return {
+      ...state,
+      jobs: state.jobs.filter((job) => !retired.has(job.jobId)),
+    };
+  }
+
   /** Reconstructs missing stop delivery after a Pages crash before the runner may dispatch. */
   public async fenceStoppedRuns(state: RunnerState): Promise<RunnerState> {
     const jobs = [];

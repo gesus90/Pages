@@ -517,7 +517,9 @@ export function runnerWireState(state: RunnerState): RunnerState {
     ...state,
     jobs: state.jobs.map((job) => {
       const publicJob = { ...job };
-      delete publicJob.outcome;
+      // Reconnecting runners still need the closeout fact to reach an update boundary.
+      if (job.outcome)
+        publicJob.outcome = { output: null, closeout: job.outcome.closeout };
       delete publicJob.nativePlan;
       if (
         job.plan?.managed &&

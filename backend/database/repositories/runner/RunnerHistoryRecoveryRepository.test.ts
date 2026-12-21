@@ -112,11 +112,19 @@ function setup(scenario: Scenario): {
         return scenario.archived === undefined
           ? []
           : [[JSON.stringify(scenario.archived)]];
-      return scenario.run === undefined ? [] : [[JSON.stringify(scenario.run)]];
+      if (sql.includes("agent_plan_runs"))
+        return scenario.run === undefined
+          ? []
+          : [[JSON.stringify(scenario.run)]];
+      return [];
     }),
   } as unknown as DatabaseTransaction;
   const database = {
-    query: vi.fn(async () => scenario.rows ?? []),
+    query: vi.fn(async (sql: string) =>
+      sql.includes("agent_plan_runs") && !sql.includes("ROW_NUMBER")
+        ? transaction.query(sql)
+        : (scenario.rows ?? []),
+    ),
     execute,
     transaction: async (work: (access: DatabaseTransaction) => Promise<void>) =>
       work(transaction),
@@ -132,7 +140,7 @@ function restoring(
   packet: string,
   scenario: Omit<Scenario, "rows"> = {},
 ): ReturnType<typeof setup> {
-  return setup({ ...scenario, rows: [["e1", "j1", packet]] });
+  return setup({ ...scenario, rows: [["e1", "j1", packet, null]] });
 }
 
 function attemptParams(
@@ -299,7 +307,7 @@ it("restores a managed attempt from the archive with recording values", async ()
   const harness = restoring(packetOf(plan, { launch: { id: "l1" } }), {
     state: { jobs: [] },
     archived,
-    run: runOf({}, [
+    run: runOf({ runnerJobs: [{ jobId: "j1", ...plan }] }, [
       {
         id: "s1",
         remote: { terminal: { usage: { inputTokens: 5 } } },
@@ -335,7 +343,7 @@ it.each([
   const plan = { ...PLAN, managed: true };
   const harness = restoring(packetOf(plan), {
     state: { jobs: [jobOf({ status, plan, historyCursor: 1 })] },
-    run: runOf({}, [{ id: "s1" }]),
+    run: runOf({ runnerJobs: [{ jobId: "j1", ...plan }] }, [{ id: "s1" }]),
   });
 
   await harness.repository.restore("c1");
@@ -375,7 +383,7 @@ it("finds the step through its owner and the connection of the job", async () =>
   });
   const harness = restoring(packetOf(plan), {
     state: { jobs: [job] },
-    run: runOf({}, [{ id: "s1" }]),
+    run: runOf({ runnerJobs: [{ jobId: "j1", ...plan }] }, [{ id: "s1" }]),
   });
 
   await harness.repository.restore("c1");
@@ -403,8 +411,8 @@ it("uses the program fallback model and no CLI program fields", async () => {
 it("blocks later packets of a failed job and records its diagnosis", async () => {
   const harness = setup({
     rows: [
-      ["e1", "j1", "{"],
-      ["e2", "j1", packetOf()],
+      ["e1", "j1", "{", null],
+      ["e2", "j1", packetOf(), null],
     ],
   });
 
@@ -424,7 +432,7 @@ it("blocks later packets of a failed job and records its diagnosis", async () =>
 
 it("reports the binding of a packet that fails after it was read", async () => {
   mocks.prepareEvents.mockRejectedValueOnce(new Error("disk"));
-  const harness = restoring(packetOf());
+  const harness = restoring(packetOf(), { run: runOf() });
 
   await harness.repository.restore("c1");
 
@@ -437,7 +445,7 @@ it("reports the binding of a packet that fails after it was read", async () => {
 
 it.each([
   ["a packet that is no event", JSON.stringify({ type: "other" })],
-  ["a packet without a plan", packetOf(undefined)],
+  ["a packet without a plan", packetOf(null)],
 ])("fails %s", async (...parts) => {
   const harness = restoring(String(parts[1]));
 
@@ -452,7 +460,7 @@ it.each([
   ["a state that is null", { state: null }],
   ["a missing job", { state: { jobs: [] } }],
   ["a job without a plan", { state: { jobs: [jobOf({ plan: undefined })] } }],
-  ["a missing run", { state: { jobs: [jobOf()] } }],
+  ["a missing run", { state: { jobs: [jobOf()] }, run: undefined }, true],
   [
     "a job without a CLI program",
     {
@@ -476,6 +484,7 @@ it.each([
   [
     "another plan",
     { state: { jobs: [jobOf()] }, run: runOf({ planId: "other" }) },
+    true,
   ],
   [
     "another attempt",
@@ -483,6 +492,7 @@ it.each([
       state: { jobs: [jobOf()] },
       run: runOf({}, [{ id: "s1", execution: { attemptId: "zz" } }]),
     },
+    true,
   ],
   [
     "a missing step of a managed job",
@@ -490,10 +500,13 @@ it.each([
       state: { jobs: [jobOf({ plan: { ...PLAN, managed: true } })] },
       run: runOf({}, []),
     },
+    true,
   ],
-])("fails for %s", async (...parts) => {
-  const harness = restoring(packetOf(), parts[1]);
+])("handles %s", async (...parts) => {
+  const harness = restoring(packetOf(), { run: runOf(), ...parts[1] });
+  const isDiscarded = parts[2];
 
-  expect(await harness.repository.restore("c1")).toBe(0);
+  expect(await harness.repository.restore("c1")).toBe(isDiscarded ? 1 : 0);
   expect(harness.execute).toHaveBeenCalledTimes(1);
+  expect(mocks.report).toHaveBeenCalledTimes(isDiscarded ? 0 : 1);
 });

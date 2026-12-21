@@ -329,7 +329,10 @@ describe("wire state", () => {
       state([managed, running, unmanaged, planless]),
     );
 
-    expect(wire.jobs[0]).not.toHaveProperty("outcome");
+    expect(wire.jobs[0]?.outcome).toEqual({
+      output: null,
+      closeout: result().closeout,
+    });
     expect(wire.jobs[0]).not.toHaveProperty("nativePlan");
     expect(wire.jobs[0]).not.toHaveProperty("execution");
     expect(wire.jobs[1]?.execution).toBeDefined();
@@ -346,8 +349,9 @@ describe("wire state", () => {
       communicationVersion: 1,
       planControlVersion: 1,
     });
-    expect(
-      reply.type === "reconcile" && reply.state.jobs[0],
-    ).not.toHaveProperty("outcome");
+    expect(reply.type === "reconcile" && reply.state.jobs[0]?.outcome).toEqual({
+      output: null,
+      closeout: result().closeout,
+    });
   });
 });

@@ -93,6 +93,8 @@ interface RepositoryDouble {
   readonly changeRun: MockFunction;
   readonly requireDispatchFence: MockFunction;
   readonly fenceStoppedRuns: MockFunction;
+  readonly retireOrphanedJobs: MockFunction;
+  readonly hasRun: MockFunction;
 }
 
 interface Doubles {
@@ -112,6 +114,7 @@ function createService(
     pendingCount: vi.fn(async () => 5),
     prepare: vi.fn(async () => undefined),
     retain: vi.fn(async () => undefined),
+    hasTarget: vi.fn(async () => true),
   };
   const repository = {
     history,
@@ -130,6 +133,8 @@ function createService(
     ),
     requireDispatchFence: vi.fn(async () => undefined),
     fenceStoppedRuns: vi.fn(async (state: unknown) => state),
+    retireOrphanedJobs: vi.fn(async (state: unknown) => state),
+    hasRun: vi.fn(async () => true),
   };
   const plans = { require: vi.fn() };
   const runs = { find: vi.fn(), resources: vi.fn(async () => "resources") };

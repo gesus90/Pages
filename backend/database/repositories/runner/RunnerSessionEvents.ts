@@ -214,6 +214,10 @@ export async function appendRunnerSessionEvents(
       {
         attemptId: input.binding.attemptId,
         launchId: input.launchId,
+        firstLaunchSequence:
+          input.binding.managed && input.binding.recordingAttemptId
+            ? (input.binding.historyBase ?? 0) + 1
+            : undefined,
       },
       input.prepared?.events ?? [],
       input.prepared?.chunks ?? [],

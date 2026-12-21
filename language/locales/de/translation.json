@@ -1737,6 +1737,7 @@
           "bootstrap": "Noch keine Aktualisierungsbestätigung. Runner vor dem Updatevertrag benötigen einmal das aktuelle Setup; ihre Kopplung bleibt erhalten.",
           "requested": "Aktualisierung angefordert; wartet auf den authentifizierten Kanal und einen sicheren Zeitpunkt.",
           "update": "Aktualisierung anfordern / erneut versuchen",
+          "blockers": "Offene Aufträge: {{openJobs}} · Ausstehende Verlaufsereignisse: {{pendingHistoryEvents}} · Zurückgehaltene Verlaufspakete: {{deferredHistoryEvents}}",
           "status": {
             "idle": "Bereit",
             "deferred": "Aktualisierung aufgeschoben",
