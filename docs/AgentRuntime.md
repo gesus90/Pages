@@ -8,6 +8,7 @@ boundaries; moving the text does not constitute a new provider test.
 
 - [Agent Tool & Runtime Manager](#agent-tool--runtime-manager)
 - [Single updates from the Tools tab](#single-updates-from-the-tools-tab)
+- [Automatic daily updates](#automatic-daily-updates)
 - [Native ACP resource scheduling](#native-acp-resource-scheduling)
 - [Limited worker units](#limited-worker-units)
 - [OpenCode plan nodes with a Console / Zen key](#opencode-plan-nodes-with-a-console--zen-key)
@@ -72,7 +73,9 @@ reviewed. Compatible adopted system tools remain untouched by automatic updates.
 Admins can also trigger an update or release search explicitly. Compatible
 release metadata is searched server-wide once per day in the background and
 persisted in `tools/update-search.json` under `tools/locks/update_search.lock`;
-the daily search never installs or activates anything.
+the daily search never installs or activates anything. Only the separate
+[automatic daily updates](#automatic-daily-updates), which are off by default,
+install what a search found.
 
 New calls resolve a CLI in one order: the activated managed generation
 (`tools/<tool>/active.json`, or `tools/pairs/<cli>.json` for a CLI and its
@@ -289,6 +292,57 @@ system paths, the Pages service process and separate remote runners are not
 switched. A running session or script keeps the program it started; the
 previous generation stays for rollback and is removed by maintenance only when
 it is neither current nor previous and no session uses the tool.
+
+## Automatic daily updates
+
+The card "Automatische Updates" in **Settings → Tools** holds one switch and
+one time for all Pages-managed tools. It is off by default and saves every
+change at once. Only active system administrators in admin mode change or read
+it. "Updates suchen", "Alle aktualisieren" and every single action work as
+before while it is on.
+
+**The daily run.** At the set time, in the server's time zone, the process that
+also searches for releases waits for the tool inventory, searches again and
+updates every managed tool with a newer checked release, one combination after
+the other. External, disabled and missing tools stay as they are. An error in
+one combination does not stop the others; its previous generation stays active
+and the next attempt follows on the next day. A combination that another update
+changes at that moment is skipped. Every update uses the same rights check,
+lock, verification and re-binding as a click.
+
+**Whose rights.** The run acts for the account that saved the setting last and
+reads its rights again each time. It needs an active administrator account; the
+admin mode is only required to change the setting, not for the run. When the
+account is no active administrator any more, nothing is updated and the card
+asks an administrator to turn the updates on again. Log events of these runs carry
+`origin: automatic`.
+
+**Missed times.** After a restart, Pages makes up for the latest missed time
+once, however many days were missed. A time before the setting was saved does
+not count, so changing the time to an earlier one starts nothing on the same
+day; a later one still counts today. The date of a run is saved before it
+starts, so neither a crash nor a clock change repeats it. An update whose
+process ended in between is reported as interrupted.
+
+**Waiting for agents.** When runs use a CLI or its adapter, only this
+combination waits, and only for the runs that were active at that moment.
+Agents that start later use the current generation and do not extend the wait.
+Once the remembered runs ended, Pages switches the combination; runs in
+progress keep the generation they started with. Runs count from every Pages
+process: the leases of this process and the durable ACP reservations. A
+reservation with an unconfirmed cleanup does not count, because nothing
+announces its end. After a restart, Pages pins all tools for leftover
+reservations and releases the pin as soon as recovery proved their end. Both
+rows of a waiting combination show "Wartet auf Agent"; a click on
+"Aktualisieren" or "Alle aktualisieren" starts it at once and ends the wait.
+Switching the automatic updates off ends every wait.
+
+**Kept state.** `tools/automatic-updates.json` holds the setting, the account
+and time of the last change, the date of the last begun run, the waiting
+updates with their remembered runs and the result of the last run. It is
+replaced atomically with mode `0600`, and
+`tools/locks/automatic_updates.lock` guards each change across processes. An
+unreadable or invalid file counts as switched off.
 
 ## Native ACP resource scheduling
 

@@ -244,6 +244,8 @@ export class CliSessionExecution implements PlanSessionRunner {
         })
       : undefined;
     let hasVerified = false;
+    const isReserved = (): boolean =>
+      this.dependencies.resources?.isReserved(input.instanceId) === true;
     const assets = sessionAssetWorkspace(input);
     try {
       input = await prepareSessionAssets(input, assets);
@@ -262,6 +264,7 @@ export class CliSessionExecution implements PlanSessionRunner {
             tools,
             input.instanceId,
             assetSession(session, assets),
+            isReserved,
           )
         : assetSession(session, assets);
     } catch (error: unknown) {
@@ -269,6 +272,8 @@ export class CliSessionExecution implements PlanSessionRunner {
 
       if (!(error instanceof AcpCleanupUnconfirmedError))
         tools?.supervisor.release(input.instanceId);
+      else if (isReserved())
+        tools?.supervisor.retain(input.instanceId, isReserved);
       await cleanupSessionAssets(assets, error);
       const provider = nativeAcpProvider(input.agent.connection.provider);
       if (hasVerified && provider !== null)

@@ -17,6 +17,7 @@ import path from "node:path";
 import { readStableVersion } from "@/definition/AgentToolVersion";
 import { isAgentToolId } from "@/definition/AgentTools";
 
+import { parseAgentToolAutomaticState } from "./AgentToolAutomaticState";
 import {
   agentToolDefinition,
   agentToolPair,
@@ -31,6 +32,7 @@ import type {
   AgentToolOperationView,
   AgentToolTerminalEntry,
 } from "@/definition/AgentTools";
+import type { AgentToolAutomaticState } from "./AgentToolAutomaticState";
 import type {
   AgentToolActivationEntry,
   AgentToolLocation,
@@ -173,6 +175,8 @@ function parseUpdateSearchSnapshot(
 export class AgentToolFiles implements AgentToolStorage {
   public readonly root: string;
   private readonly updateLock: AgentToolUpdateLock;
+  /** Kept states already reported as unusable; the automatic updates read theirs again and again. */
+  private readonly unusable = new Set<string>();
 
   public constructor(root: string) {
     this.root = path.resolve(root);
@@ -290,12 +294,12 @@ export class AgentToolFiles implements AgentToolStorage {
     };
   }
 
-  /** Takes the cross-process lock of a combination or the shared update search. */
+  /** Takes the cross-process lock of a combination, the shared update search or the automatic updates. */
   public lock(key: AgentToolLockKey): Promise<() => Promise<void>> {
     return this.updateLock.acquire(key);
   }
 
-  /** Whether a live process holds the lock of a combination or the shared update search. */
+  /** Whether a live process holds the lock of a combination, the shared update search or the automatic updates. */
   public isLocked(key: AgentToolLockKey): Promise<boolean> {
     return this.updateLock.isHeld(key);
   }
@@ -317,23 +321,11 @@ export class AgentToolFiles implements AgentToolStorage {
 
   /** Reads the kept result of the last update search, or `null` when it is missing or unreadable. */
   public async readUpdateSearch(): Promise<AgentToolUpdateSearchSnapshot | null> {
-    try {
-      const input = await this.readJson(
-        path.join(this.root, "update-search.json"),
-      );
-      if (input === null) return null;
-      const snapshot = parseUpdateSearchSnapshot(input);
-      if (snapshot === null)
-        console.warn("[pages] Kept agent tool update search state is invalid.");
-      return snapshot;
-    } catch (error: unknown) {
-      const code =
-        error instanceof Error && "code" in error ? error.code : null;
-      console.warn(
-        `[pages] Kept agent tool update search state cannot be read (${String(code ?? "invalid")}).`,
-      );
-      return null;
-    }
+    return this.readKept(
+      "update-search.json",
+      "update search",
+      parseUpdateSearchSnapshot,
+    );
   }
 
   /** Keeps the result of the last update search across restarts, replaced in one rename. */
@@ -341,6 +333,22 @@ export class AgentToolFiles implements AgentToolStorage {
     snapshot: AgentToolUpdateSearchSnapshot,
   ): Promise<void> {
     await this.writeJson(path.join(this.root, "update-search.json"), snapshot);
+  }
+
+  /** Reads the setting and progress of the automatic updates, or `null` when they are missing or unreadable. */
+  public async readAutomaticUpdates(): Promise<AgentToolAutomaticState | null> {
+    return this.readKept(
+      "automatic-updates.json",
+      "automatic update",
+      parseAgentToolAutomaticState,
+    );
+  }
+
+  /** Keeps the setting and progress of the automatic updates across restarts, replaced in one rename. */
+  public async writeAutomaticUpdates(
+    state: AgentToolAutomaticState,
+  ): Promise<void> {
+    await this.writeJson(path.join(this.root, "automatic-updates.json"), state);
   }
 
   /** Resolves the retained generation without publishing it before its health check. */
@@ -586,6 +594,31 @@ export class AgentToolFiles implements AgentToolStorage {
       previous: input.previous,
       approvedTarget,
     };
+  }
+
+  // A kept state that is missing, damaged or unreadable never stops the tools; its owner starts anew.
+  private async readKept<T>(
+    name: string,
+    label: string,
+    parse: (input: unknown) => T | null,
+  ): Promise<T | null> {
+    let problem = "is invalid";
+    try {
+      const input = await this.readJson(path.join(this.root, name));
+      const kept = input === null ? null : parse(input);
+      if (input === null || kept !== null) {
+        this.unusable.delete(name);
+        return kept;
+      }
+    } catch (error: unknown) {
+      const code =
+        error instanceof Error && "code" in error ? error.code : null;
+      problem = `cannot be read (${String(code ?? "invalid")})`;
+    }
+    if (!this.unusable.has(name))
+      console.warn(`[pages] Kept agent tool ${label} state ${problem}.`);
+    this.unusable.add(name);
+    return null;
   }
 
   private async readJson(file: string): Promise<unknown> {

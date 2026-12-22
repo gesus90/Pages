@@ -26,7 +26,7 @@ interface LockOwner {
 }
 
 function lockErrorTarget(key: AgentToolLockKey): AgentToolId | "workspace" {
-  return key === "update_search" ? "workspace" : key;
+  return isAgentToolId(key) ? key : "workspace";
 }
 
 function missing(error: unknown): boolean {
@@ -85,7 +85,7 @@ export class AgentToolUpdateLock {
   }
 
   /**
-   * Takes the lock of a combination or the shared update search.
+   * Takes the lock of a combination, the shared update search or the automatic updates.
    * @returns The release of the lock.
    * @throws {AgentToolReadinessError} `update_running` while another live process holds it.
    */

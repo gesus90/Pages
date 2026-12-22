@@ -18,7 +18,7 @@ export class AgentToolStartupService {
     readonly manager: AgentToolManagerService;
     readonly connections: Pick<AgentConnectionRepository, "list">;
     readonly runtime: Pick<AgentCliRuntime, "check">;
-    readonly resources: Pick<AcpResourceScheduler, "snapshot">;
+    readonly resources: Pick<AcpResourceScheduler, "snapshot" | "isReserved">;
   };
 
   private starting: Promise<void> | null = null;
@@ -43,8 +43,14 @@ export class AgentToolStartupService {
 
   private async run(scope: AgentToolInventoryScope): Promise<void> {
     const { manager, connections, runtime, resources } = this.dependencies;
-    for (const lease of resources.snapshot().active)
-      manager.supervisor.reserve(lease.instanceId, AGENT_TOOL_IDS);
+    // Which tools a leftover used is unknown, so it pins all of them, but only
+    // until the recovery proves its end; a waiting update would never start otherwise.
+    for (const { instanceId } of resources.snapshot().active)
+      manager.supervisor.retain(
+        instanceId,
+        () => resources.isReserved(instanceId),
+        AGENT_TOOL_IDS,
+      );
     const active = (await connections.list()).filter(
       (connection) =>
         connection.isActive && !isApiProvider(connection.provider),

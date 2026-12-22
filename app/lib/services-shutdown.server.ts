@@ -53,6 +53,10 @@ export function registerShutdownHandler(
         work: () => agents.agentToolManagerService.shutdown(),
       },
       {
+        step: "tool_automatic_updates",
+        work: () => agents.agentToolAutomaticUpdates.shutdown(),
+      },
+      {
         step: "tool_startup",
         work: () => agents.agentToolStartupService.shutdown(),
       },

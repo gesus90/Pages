@@ -8446,7 +8446,8 @@
       "missing_dependency": "Abhängigkeit fehlt",
       "unsupported": "Nicht unterstützt",
       "failed": "Fehlgeschlagen",
-      "disabled": "Deaktiviert"
+      "disabled": "Deaktiviert",
+      "waiting": "Wartet auf Agent"
     },
     "actions": {
       "install": "Installieren",
@@ -8539,6 +8540,20 @@
     },
     "actionsFor": "Aktionen für {{tool}}",
     "retry": "Erneut versuchen",
+    "automatic": {
+      "title": "Automatische Updates",
+      "dailyAt": "Täglich um",
+      "timeZone": "Uhrzeit in der Zeitzone des Servers: {{timeZone}}",
+      "status": {
+        "scheduled": "Nächste Prüfung {{date}}",
+        "running": "Update {{current}} von {{total}} wird installiert",
+        "waiting_one": "{{count}} Update wartet auf laufende Agents",
+        "waiting_other": "{{count}} Updates warten auf laufende Agents",
+        "failed_one": "{{count}} Update fehlgeschlagen, nächster Versuch {{date}}",
+        "failed_other": "{{count}} Updates fehlgeschlagen, nächster Versuch {{date}}",
+        "skipped": "Übersprungen: Ein Administrator muss die Updates neu einschalten"
+      }
+    },
     "lastSearched": "Zuletzt gesucht {{date}}",
     "updateAll": "Alle aktualisieren ({{count}})",
     "toolCount_one": "{{count}} Tool",

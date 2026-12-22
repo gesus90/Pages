@@ -150,10 +150,14 @@ function isActionDisabled(
 }
 
 // A failed operation is repeated first, then an update, then the installation of a missing tool.
-function primaryActionOf(tool: AgentToolView): PrimaryAction | null {
+// While an update waits, starting it at once is the repetition and keeps its own name.
+function primaryActionOf(
+  tool: AgentToolView,
+  isWaiting: boolean,
+): PrimaryAction | null {
   const { operation } = tool;
   if (operation?.state === "running") return null;
-  if (operation?.state === "failed" && operation.retryAction)
+  if (!isWaiting && operation?.state === "failed" && operation.retryAction)
     return {
       intent: operation.retryAction,
       labelKey: "agentTools.retry",
@@ -321,15 +325,18 @@ function ActionConfirmation({
 export function AgentToolActions({
   tool,
   isPending,
+  isWaiting,
   onSubmit,
 }: {
   readonly tool: AgentToolView;
   readonly isPending: boolean;
+  /** An automatic update of the tool or its partner waits for running agents. */
+  readonly isWaiting: boolean;
   readonly onSubmit: (intent: AgentToolIntent) => void;
 }): React.ReactElement {
   const { t } = useTranslation();
   const [confirming, setConfirming] = useState<AgentToolIntent | null>(null);
-  const primary = primaryActionOf(tool);
+  const primary = primaryActionOf(tool, isWaiting);
 
   function handleSelect(intent: AgentToolIntent): void {
     if (CONFIRMED_ACTIONS.includes(intent)) {
@@ -345,7 +352,7 @@ export function AgentToolActions({
   }
 
   return (
-    <div className="relative flex items-center justify-end gap-2">
+    <div className="relative col-start-3 row-start-1 flex items-center justify-end gap-2 @2xl:col-start-auto @2xl:row-start-auto">
       {primary ? (
         <Button
           size="xs"

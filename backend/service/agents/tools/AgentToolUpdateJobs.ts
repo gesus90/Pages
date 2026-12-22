@@ -33,6 +33,13 @@ interface UpdateFacts {
   readonly operations: readonly (AgentToolOperationView | null)[];
 }
 
+/** How an awaited update of one tool and its partner ended. */
+export interface AgentToolUpdateResult {
+  /** `skipped` when it was refused before it began, or another update of the pair runs. */
+  readonly outcome: "updated" | "skipped" | "failed";
+  readonly diagnostic: AgentToolDiagnostic | null;
+}
+
 interface UpdateJobDependencies {
   readonly manager: Pick<AgentToolManagerService, "start" | "acceptUpdate">;
   readonly rebind: Pick<AgentToolRebindService, "manage">;
@@ -172,7 +179,11 @@ export function requireUpdateTarget(
  */
 export class AgentToolUpdateJobs {
   private readonly dependencies: UpdateJobDependencies;
-  private readonly running = new Map<AgentToolId, Promise<void>>();
+  private readonly running = new Map<
+    AgentToolId,
+    Promise<AgentToolDiagnostic | null>
+  >();
+  private manualStart: ((id: AgentToolId) => Promise<void>) | null = null;
 
   public constructor(dependencies: UpdateJobDependencies) {
     this.dependencies = dependencies;
@@ -190,17 +201,39 @@ export class AgentToolUpdateJobs {
     id: AgentToolId,
     expectedTarget: string | null,
   ): Promise<void> {
-    requireAgentAdministrator(actor);
-    const { manager } = this.dependencies;
-    await manager.start();
-    const key = agentToolCombination(id).cli.id;
-    if (this.running.has(key))
-      throw new AgentToolReadinessError(id, "updating", "update_running");
-    manager.acceptUpdate(id, expectedTarget);
-    const job = this.run(actor, id).finally(() => {
-      this.running.delete(key);
-    });
-    this.running.set(key, job);
+    await this.accept(actor, id, expectedTarget);
+    await this.manualStart?.(id);
+  }
+
+  /**
+   * Runs an update like {@link start} and waits for its result.
+   * @param actor - The account the update acts for, checked for administrator rights.
+   * @param id - The tool to update together with its partner.
+   * @param expectedTarget - The target the update was chosen for.
+   * @returns The result; a refusal or a failed update does not reject.
+   */
+  public async complete(
+    actor: AccountAccess,
+    id: AgentToolId,
+    expectedTarget: string | null,
+  ): Promise<AgentToolUpdateResult> {
+    try {
+      const { result } = await this.accept(actor, id, expectedTarget);
+      const diagnostic = await result;
+      if (diagnostic === null) return { outcome: "updated", diagnostic };
+      return {
+        outcome: diagnostic === "update_running" ? "skipped" : "failed",
+        diagnostic,
+      };
+    } catch (error: unknown) {
+      if (!(error instanceof AgentToolReadinessError)) throw error;
+      return { outcome: "skipped", diagnostic: error.diagnostic };
+    }
+  }
+
+  /** Reports every accepted update a person started, before its click is answered. */
+  public onManualStart(listener: (id: AgentToolId) => Promise<void>): void {
+    this.manualStart = listener;
   }
 
   /** Waits for running updates; the manager's shutdown ends their children. */
@@ -208,13 +241,39 @@ export class AgentToolUpdateJobs {
     await Promise.allSettled([...this.running.values()]);
   }
 
-  private async run(actor: AccountAccess, id: AgentToolId): Promise<void> {
+  // Wrapped, because awaiting the acceptance would otherwise wait for the result, too.
+  private async accept(
+    actor: AccountAccess,
+    id: AgentToolId,
+    expectedTarget: string | null,
+  ): Promise<{ readonly result: Promise<AgentToolDiagnostic | null> }> {
+    requireAgentAdministrator(actor);
+    const { manager } = this.dependencies;
+    await manager.start();
+    const key = agentToolCombination(id).cli.id;
+    if (this.running.has(key))
+      throw new AgentToolReadinessError(id, "updating", "update_running");
+    manager.acceptUpdate(id, expectedTarget);
+    const result = this.run(actor, id).finally(() => {
+      this.running.delete(key);
+    });
+    this.running.set(key, result);
+    return { result };
+  }
+
+  /** Returns why the update failed, or `null` when it succeeded. */
+  private async run(
+    actor: AccountAccess,
+    id: AgentToolId,
+  ): Promise<AgentToolDiagnostic | null> {
     try {
       await this.dependencies.rebind.manage(actor, id, "update");
+      return null;
     } catch (error: unknown) {
       // The operation log of the row already names the failed phase and its repetition.
-      if (!(error instanceof AgentToolReadinessError))
-        logCaughtError("AgentToolUpdateJobs", error);
+      if (error instanceof AgentToolReadinessError) return error.diagnostic;
+      logCaughtError("AgentToolUpdateJobs", error);
+      return "execution_failed";
     }
   }
 }

@@ -68,6 +68,15 @@ export type AgentToolAction =
 /** The page-wide action that reads release metadata of every fixed source. */
 export const AGENT_TOOL_CHECK_UPDATES = "check_updates";
 
+/** The page-wide action that switches the daily automatic updates and sets their time. */
+export const AGENT_TOOL_AUTOMATIC_UPDATES = "automatic_updates";
+
+/** The form fields of {@link AGENT_TOOL_AUTOMATIC_UPDATES}. */
+export const AGENT_TOOL_AUTOMATIC_FIELDS = {
+  enabled: "enabled",
+  time: "time",
+} as const;
+
 /** The form field that binds an update click to the target the page showed. */
 export const AGENT_TOOL_UPDATE_TARGET_FIELD = "target";
 
@@ -224,6 +233,43 @@ export interface AgentToolView {
     readonly connectionId: string;
     readonly isReady: boolean;
   }[];
+}
+
+/**
+ * What the automatic updates do now; the page shows exactly one of these.
+ * @remarks
+ * Counts name tools, not pairs of a CLI and its adapter. `skipped` means that
+ * the account that switched the updates on is no active administrator any more.
+ */
+export type AgentToolAutomaticStatus =
+  | { readonly kind: "scheduled" }
+  | {
+      readonly kind: "running";
+      readonly current: number;
+      readonly total: number;
+    }
+  | { readonly kind: "failed"; readonly count: number }
+  | { readonly kind: "waiting"; readonly count: number }
+  | { readonly kind: "skipped" };
+
+/** The server-wide daily automatic updates, as the Tools page shows them. */
+export interface AgentToolAutomaticUpdatesView {
+  readonly enabled: boolean;
+  /** The daily time `HH:MM` in `timeZone`. */
+  readonly time: string;
+  /** The IANA time zone of the server. */
+  readonly timeZone: string;
+  readonly nextCheckAt: string | null;
+  readonly status: AgentToolAutomaticStatus;
+  /** Every tool of a pair whose update waits for the agents that ran when it was due. */
+  readonly waitingTools: readonly AgentToolId[];
+}
+
+const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
+
+/** Whether an input is a time of day `HH:MM` on the 24-hour clock. */
+export function isAgentToolUpdateTime(input: unknown): input is string {
+  return typeof input === "string" && TIME_OF_DAY.test(input);
 }
 
 /** Validates an external identifier without accepting commands or package names. */

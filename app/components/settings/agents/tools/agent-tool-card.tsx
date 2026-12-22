@@ -106,8 +106,13 @@ export function agentToolFormData(
   return form;
 }
 
-// A running or failed operation outranks the health of the installation it changes.
-function rowStatusOf(tool: AgentToolView, isPending: boolean): RowStatus {
+// A running or failed operation outranks the health of the installation it changes;
+// an update that waits for its next attempt outranks the failure of the last one.
+function rowStatusOf(
+  tool: AgentToolView,
+  isPending: boolean,
+  isWaiting: boolean,
+): RowStatus {
   const { operation } = tool;
   if (isPending) return { tone: "busy", labelKey: "agentTools.working" };
   if (operation?.state === "running")
@@ -117,6 +122,8 @@ function rowStatusOf(tool: AgentToolView, isPending: boolean): RowStatus {
         RUNNING_LABEL[operation.action] ??
         `agentTools.actions.${operation.action}`,
     };
+  if (isWaiting)
+    return { tone: "muted", labelKey: "agentTools.status.waiting" };
   if (operation?.state === "failed")
     return { tone: "destructive", labelKey: "agentTools.status.failed" };
   if (isAgentToolSwitchable(tool) && !tool.enabled)
@@ -165,28 +172,32 @@ function nameLine(
   t: TFunction,
   tool: AgentToolView,
   result: ToolActionResult | undefined,
-): { readonly text: string; readonly isProblem: boolean } {
+): {
+  readonly text: string;
+  readonly kind: "phase" | "problem" | "source";
+} {
   const { operation } = tool;
   if (operation?.state === "running")
     return {
       text: t(`agentTools.operation.phase.${operation.phase}`),
-      isProblem: false,
+      kind: "phase",
     };
   if (result && !result.ok)
     return {
       text: t(
         `agentTools.diagnostic.${result.diagnostic ?? "execution_failed"}`,
       ),
-      isProblem: true,
+      kind: "problem",
     };
   const sourceKey =
     tool.source ?? (tool.installed === null ? "unchecked" : "none");
   return {
     text: t(`agentTools.source.${sourceKey}`),
-    isProblem: false,
+    kind: "source",
   };
 }
 
+// In a narrow list the name wraps instead of being cut off, and the origin makes room for it.
 function ToolName({
   tool,
   result,
@@ -198,14 +209,17 @@ function ToolName({
   const line = nameLine(t, tool, result);
   return (
     <div className="pointer-events-none relative min-w-0">
-      <p className="truncate text-sm font-semibold text-foreground">
+      <p className="text-sm font-semibold break-words text-foreground @2xl:truncate">
         {t(`agentTools.names.${tool.id}`)}
       </p>
       <p
         aria-live="polite"
         className={cn(
-          "truncate text-xs",
-          line.isProblem ? "text-destructive" : "text-muted-foreground",
+          "text-xs @2xl:truncate",
+          line.kind === "problem"
+            ? "text-destructive"
+            : "text-muted-foreground",
+          line.kind === "source" && "hidden @2xl:block",
         )}
       >
         {line.text}
@@ -243,7 +257,7 @@ function ToolFacts({
   const { formatDateTime } = useRegionFormatter();
   const entry = tool.terminalEntry;
   return (
-    <dl className="grid grid-cols-2 gap-x-10 text-sm">
+    <dl className="grid gap-x-10 text-sm @2xl:grid-cols-2">
       <Fact
         label={t("agentTools.executable")}
         title={tool.executable ?? undefined}
@@ -331,12 +345,17 @@ function ToolProblems({
  * @remarks
  * The whole row opens and closes its facts; only the action buttons and the
  * menu do not. Its fetcher is keyed by the tool, so an update that "Alle
- * aktualisieren" started shows here as well.
+ * aktualisieren" started shows here as well. In a list below 672 px, version
+ * and status stand on a second line of their own, so the name and the menu
+ * stay visible.
  */
 export function AgentToolCard({
   tool,
+  isWaiting,
 }: {
   readonly tool: AgentToolView;
+  /** An automatic update of the tool or its partner waits for running agents. */
+  readonly isWaiting: boolean;
 }): React.ReactElement {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
@@ -355,7 +374,7 @@ export function AgentToolCard({
 
   return (
     <li className="border-t border-border">
-      <div className="relative grid h-12 grid-cols-[0.875rem_minmax(0,1fr)_9rem_12rem_10rem] items-center gap-3 px-4">
+      <div className="relative grid grid-cols-[0.875rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 @2xl:h-12 @2xl:grid-cols-[0.875rem_minmax(0,1fr)_9rem_12rem_10rem] @2xl:py-0">
         <button
           type="button"
           aria-expanded={isExpanded}
@@ -372,11 +391,14 @@ export function AgentToolCard({
           )}
         />
         <ToolName tool={tool} result={fetcher.data} />
-        <AgentToolVersion tool={tool} />
-        <ToolStatus status={rowStatusOf(tool, isPending)} />
+        <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-start gap-x-4 @2xl:contents">
+          <AgentToolVersion tool={tool} />
+          <ToolStatus status={rowStatusOf(tool, isPending, isWaiting)} />
+        </div>
         <AgentToolActions
           tool={tool}
           isPending={isPending}
+          isWaiting={isWaiting}
           onSubmit={handleSubmit}
         />
       </div>

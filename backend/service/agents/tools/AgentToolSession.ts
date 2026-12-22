@@ -85,11 +85,19 @@ export function observeAgentToolSession(
   };
 }
 
-/** Pins the tool generation until the existing native closeout confirms absence of children. */
+/**
+ * Pins the tool generation until the existing native closeout confirms absence of children.
+ * @param manager - The manager whose supervisor holds the pin.
+ * @param instanceId - The run the session belongs to.
+ * @param session - The started native session.
+ * @param isReserved - Whether the run still owns a durable reservation; after
+ * an unconfirmed closeout the pin then ends together with it.
+ */
 export function superviseAgentToolSession(
   manager: AgentToolManagerService,
   instanceId: string,
   session: PlanSession,
+  isReserved?: () => boolean,
 ): PlanSession {
   return {
     turn: session.turn,
@@ -107,6 +115,8 @@ export function superviseAgentToolSession(
     close: async () => {
       const closed = await session.close();
       if (closed.isConfirmed) manager.supervisor.release(instanceId);
+      else if (isReserved?.())
+        manager.supervisor.retain(instanceId, isReserved);
       return closed;
     },
   };

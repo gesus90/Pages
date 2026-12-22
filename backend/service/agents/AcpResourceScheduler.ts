@@ -322,6 +322,16 @@ export class AcpResourceScheduler {
     return this.snapshot();
   }
 
+  /** Whether this process still counts a reservation of the run, also an unconfirmed one. */
+  public isReserved(instanceId: string): boolean {
+    return this.active.has(instanceId);
+  }
+
+  /** The durable reservations of all service processes, as a separate engine adds them. */
+  public reservations(): Promise<readonly AcpResourceRecord[]> {
+    return this.store.list();
+  }
+
   /** Returns secret-free global diagnostics; callers must require administrative access. */
   public snapshot(): AcpResourceSnapshot {
     return schedulerSnapshot({

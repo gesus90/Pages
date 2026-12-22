@@ -3,6 +3,8 @@ import path from "node:path";
 import { ClaudeMonthlyBudget } from "@/backend/service/agents/sessions/ClaudeMonthlyBudget";
 import { ClaudeMonthlyBudgetRepository } from "@/backend/database/repositories/agent/ClaudeMonthlyBudgetRepository";
 import { canProcessRuns } from "@/backend/runtime/RunsMode";
+import { AgentToolAutomaticUpdates } from "@/backend/service/agents/tools/AgentToolAutomaticUpdates";
+import { AgentToolFiles } from "@/backend/service/agents/tools/AgentToolFiles";
 import { AgentToolStartupService } from "@/backend/service/agents/tools/AgentToolStartupService";
 import { AgentToolRebindService } from "@/backend/service/agents/tools/AgentToolRebindService";
 import { AgentToolUpdateJobs } from "@/backend/service/agents/tools/AgentToolUpdateJobs";
@@ -97,7 +99,9 @@ export interface AgentApplicationServices
   readonly agentToolRebindService: AgentToolRebindService;
   /** Starts single tool updates bound to the target the Tools page showed. */
   readonly agentToolUpdateJobs: AgentToolUpdateJobs;
-  /** Searches compatible tool releases server-wide once per day in the background. */
+  /** The setting of the daily automatic updates and the run it leads to. */
+  readonly agentToolAutomaticUpdates: AgentToolAutomaticUpdates;
+  /** Searches compatible tool releases once per day and starts the automatic updates at their time. */
   readonly agentToolUpdateScheduler: AgentToolUpdateScheduler;
   readonly acpResourceScheduler: AcpResourceScheduler;
   readonly agentAssignmentService: AgentAssignmentService;
@@ -424,6 +428,7 @@ export function createAgentServices(
       runtime,
       resources: acpResourceScheduler,
       checks: executions.agentCheckService,
+      authorization: new AuthorizationRepository(database),
     }),
     agentConnectionAccess: access,
     ...createAssignments(database, repository),
@@ -463,8 +468,10 @@ function createToolServices(input: {
   readonly runtime: AgentCliRuntime;
   readonly resources: AcpResourceScheduler;
   readonly checks: AgentCheckService;
+  readonly authorization: Pick<AuthorizationRepository, "snapshot">;
 }): Pick<
   AgentApplicationServices,
+  | "agentToolAutomaticUpdates"
   | "agentToolStartupService"
   | "agentToolRebindService"
   | "agentToolUpdateJobs"
@@ -472,7 +479,19 @@ function createToolServices(input: {
 > {
   const { manager, connections, runtime, resources, checks } = input;
   const rebind = new AgentToolRebindService({ manager, connections, checks });
+  const jobs = new AgentToolUpdateJobs({ manager, rebind });
+  const automatic = new AgentToolAutomaticUpdates({
+    files: new AgentToolFiles(manager.directory),
+    manager,
+    jobs,
+    resources,
+    account: async (userId) => {
+      const { accounts } = await input.authorization.snapshot();
+      return accounts.find((account) => account.userId === userId) ?? null;
+    },
+  });
   return {
+    agentToolAutomaticUpdates: automatic,
     agentToolStartupService: new AgentToolStartupService({
       manager,
       connections,
@@ -480,9 +499,10 @@ function createToolServices(input: {
       resources,
     }),
     agentToolRebindService: rebind,
-    agentToolUpdateJobs: new AgentToolUpdateJobs({ manager, rebind }),
+    agentToolUpdateJobs: jobs,
     agentToolUpdateScheduler: new AgentToolUpdateScheduler(
       manager.updateSearch,
+      { automatic },
     ),
   };
 }

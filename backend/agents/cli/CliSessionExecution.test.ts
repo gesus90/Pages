@@ -442,7 +442,12 @@ describe("tools", () => {
       OBSERVER,
     );
     expect(session).toBe("supervised");
-    expect(h.superviseTools).toHaveBeenCalledWith(tools, "instance-1", WRAPPED);
+    expect(h.superviseTools).toHaveBeenCalledWith(
+      tools,
+      "instance-1",
+      WRAPPED,
+      expect.any(Function),
+    );
     expect(tools.recordAuthentication).toHaveBeenCalledWith(
       "connection-1",
       "codex_cli",

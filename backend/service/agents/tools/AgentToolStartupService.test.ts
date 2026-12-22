@@ -14,21 +14,21 @@ function connection(
 
 interface Doubles {
   readonly service: AgentToolStartupService;
-  readonly reserve: ReturnType<typeof vi.fn>;
+  readonly retain: ReturnType<typeof vi.fn>;
   readonly start: ReturnType<typeof vi.fn>;
   readonly recordAuthentication: ReturnType<typeof vi.fn>;
   readonly check: ReturnType<typeof vi.fn>;
 }
 
 function build(connections: readonly AgentConnectionRecord[]): Doubles {
-  const reserve = vi.fn();
+  const retain = vi.fn();
   const start = vi.fn().mockResolvedValue(undefined);
   const whenInventoryReady = vi.fn().mockResolvedValue(undefined);
   const recordAuthentication = vi.fn();
   const check = vi.fn().mockResolvedValue({ ok: true });
   const service = new AgentToolStartupService({
     manager: {
-      supervisor: { reserve },
+      supervisor: { retain },
       start,
       whenInventoryReady,
       recordAuthentication,
@@ -39,7 +39,7 @@ function build(connections: readonly AgentConnectionRecord[]): Doubles {
       snapshot: () => ({ active: [{ instanceId: "a" }, { instanceId: "b" }] }),
     },
   } as unknown as ConstructorParameters<typeof AgentToolStartupService>[0]);
-  return { service, reserve, start, recordAuthentication, check };
+  return { service, retain, start, recordAuthentication, check };
 }
 
 beforeEach(() => {
@@ -52,13 +52,13 @@ afterEach(() => {
 
 describe("AgentToolStartupService", () => {
   it("pins active leases, starts the active CLI providers and checks sign-ins", async () => {
-    const { service, reserve, start, recordAuthentication, check } = build([
+    const { service, retain, start, recordAuthentication, check } = build([
       connection("1", "codex_cli"),
       connection("2", "openai"),
       connection("3", "claude_code", false),
     ]);
     await service.start("all");
-    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(retain).toHaveBeenCalledTimes(2);
     expect(start).toHaveBeenCalledWith(["codex_cli"], "all");
     expect(check).toHaveBeenCalledTimes(1);
     expect(recordAuthentication).toHaveBeenCalledWith("1", "codex_cli", true);

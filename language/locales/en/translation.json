@@ -8446,7 +8446,8 @@
       "missing_dependency": "Missing dependency",
       "unsupported": "Unsupported",
       "failed": "Failed",
-      "disabled": "Disabled"
+      "disabled": "Disabled",
+      "waiting": "Waiting for agent"
     },
     "actions": {
       "install": "Install",
@@ -8539,6 +8540,20 @@
     },
     "actionsFor": "Actions for {{tool}}",
     "retry": "Try again",
+    "automatic": {
+      "title": "Automatic updates",
+      "dailyAt": "Daily at",
+      "timeZone": "Time in the server's time zone: {{timeZone}}",
+      "status": {
+        "scheduled": "Next check {{date}}",
+        "running": "Installing update {{current}} of {{total}}",
+        "waiting_one": "{{count}} update is waiting for running agents",
+        "waiting_other": "{{count}} updates are waiting for running agents",
+        "failed_one": "{{count}} update failed, next attempt {{date}}",
+        "failed_other": "{{count}} updates failed, next attempt {{date}}",
+        "skipped": "Skipped: an administrator must turn updates on again"
+      }
+    },
     "lastSearched": "Last searched {{date}}",
     "updateAll": "Update all ({{count}})",
     "toolCount_one": "{{count}} tool",

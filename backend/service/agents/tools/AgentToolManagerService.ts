@@ -401,6 +401,14 @@ export class AgentToolManagerService {
     }
   }
 
+  /** The sessions and processes of this Pages process that use a tool now. */
+  public activities(id: AgentToolId): readonly AgentToolActivity[] {
+    return mergeAgentToolActivities(
+      this.supervisor.activities(id),
+      this.dependencies.activities?.(id) ?? [],
+    );
+  }
+
   /** Cancels bounded installer/probe children through the existing runner before server exit. */
   public async shutdown(): Promise<void> {
     this.shutdownController.abort();
@@ -621,13 +629,6 @@ export class AgentToolManagerService {
         health: this.dependencies.health,
         signal: this.shutdownController.signal,
       }),
-    );
-  }
-
-  private activities(id: AgentToolId): readonly AgentToolActivity[] {
-    return mergeAgentToolActivities(
-      this.supervisor.activities(id),
-      this.dependencies.activities?.(id) ?? [],
     );
   }
 

@@ -14,14 +14,29 @@ import {
 } from "@/backend/error/AgentErrors";
 import { AgentToolReadinessError } from "@/backend/service/agents/tools/AgentToolReadinessError";
 import {
+  AGENT_TOOL_AUTOMATIC_FIELDS,
+  AGENT_TOOL_AUTOMATIC_UPDATES,
   AGENT_TOOL_CHECK_UPDATES,
   AGENT_TOOL_UPDATE_TARGET_FIELD,
   isAgentToolAction,
   isAgentToolId,
+  isAgentToolUpdateTime,
 } from "@/definition/AgentTools";
 
+import type { AgentToolAutomaticSetting } from "@/backend/service/agents/tools/AgentToolAutomaticUpdates";
 import type { AgentToolsData } from "./settings-agent-tools";
 import type { Route } from "./+types/settings-agent-tools-server";
+
+function readAutomaticSetting(form: FormData): AgentToolAutomaticSetting {
+  const enabled = form.get(AGENT_TOOL_AUTOMATIC_FIELDS.enabled);
+  const time = form.get(AGENT_TOOL_AUTOMATIC_FIELDS.time);
+  if (
+    (enabled !== "true" && enabled !== "false") ||
+    !isAgentToolUpdateTime(time)
+  )
+    throw new AgentError("configuration_invalid");
+  return { enabled: enabled === "true", time };
+}
 
 /** Every status read also enforces fresh persisted system administrator rights. */
 export async function loader({
@@ -38,6 +53,7 @@ export async function loader({
     return routeData(
       {
         tools: services.agentToolManagerService.list(actor),
+        automatic: await services.agentToolAutomaticUpdates.view(actor),
         audience: {
           userId: actor.userId,
           authorizationVersion: await readAuthorizationVersion(
@@ -82,6 +98,13 @@ export async function action({
     const intent = form.get("intent");
     if (intent === AGENT_TOOL_CHECK_UPDATES) {
       await services.agentToolManagerService.checkUpdates(actor);
+      return Response.json({ ok: true }, { headers: AGENT_NO_STORE });
+    }
+    if (intent === AGENT_TOOL_AUTOMATIC_UPDATES) {
+      await services.agentToolAutomaticUpdates.configure(
+        actor,
+        readAutomaticSetting(form),
+      );
       return Response.json({ ok: true }, { headers: AGENT_NO_STORE });
     }
     if (!isAgentToolId(id)) throw new AgentError("configuration_invalid");

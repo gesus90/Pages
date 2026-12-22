@@ -66,7 +66,8 @@ export interface AgentToolPairLocations {
 export type AgentToolReleaseFailure = "unreachable" | "failed" | "incompatible";
 
 /** One cross-process lock scope below the tools directory. */
-export type AgentToolLockKey = AgentToolId | "update_search";
+export type AgentToolLockKey =
+  AgentToolId | "update_search" | "automatic_updates";
 
 /** What one update search found for one tool, persisted across restarts. */
 export interface AgentToolReleaseRecord {
