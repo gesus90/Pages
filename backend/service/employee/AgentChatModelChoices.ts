@@ -50,7 +50,12 @@ export function isChatModelChoice(
   );
 }
 
-function toChoice(model: PageAgentModel): AgentChatModelChoice {
+/**
+ * A model of the catalog as a choice lists it, with its names for the match
+ * of a typed model name.
+ * @param model - A model of the shared catalog on its connection.
+ */
+export function chatModelChoiceOf(model: PageAgentModel): AgentChatModelChoice {
   return {
     connectionId: model.connectionId ?? "",
     model: model.model,
@@ -87,7 +92,7 @@ export class AgentChatModelChoices {
     const models = await this.dependencies.models.models(employee.userId);
     return models
       .filter((model) => isChatModelChoice(model, employee))
-      .map(toChoice);
+      .map(chatModelChoiceOf);
   }
 
   /**

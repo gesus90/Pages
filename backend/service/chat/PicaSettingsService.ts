@@ -1,3 +1,4 @@
+import { accountForChannel } from "@/backend/auth/McpActorContext";
 import { SerialQueue } from "@/backend/concurrency/SerialQueue";
 import {
   AgentAccessDeniedError,
@@ -35,6 +36,7 @@ import type {
 import type { AgentModelSelection } from "@/definition/AgentModelSelection";
 import type { PageAgentModel } from "@/definition/PageAgent";
 import type { AgentViewer } from "@/backend/auth/AgentProfilePolicy";
+import type { ActorChannel } from "@/backend/auth/McpActorContext";
 import type { AgentExecutionErrorCode } from "@/backend/error/AgentExecutionErrors";
 import type { ModelConsumerRefusal } from "@/definition/AgentModelConsumers";
 
@@ -163,13 +165,18 @@ export class PicaSettingsService {
    * The form receives all models of the administrator's connections; its
    * choice lists only those Pica's central rule accepts. A saved invalid
    * choice keeps its value and is reported through `error`; saving and
-   * starting check the choice here again, whatever a client sends.
+   * starting check the choice here again, whatever a client sends. On the
+   * `mcp` channel an administrator need not switch the browser to the
+   * administrator mode, as for the other administration of the MCP API.
    */
-  public async administration(userId: string): Promise<{
+  public async administration(
+    userId: string,
+    channel: ActorChannel = "ui",
+  ): Promise<{
     readonly settings: PicaAdministration;
     readonly models: readonly PageAgentModel[];
   }> {
-    const viewer = await this.viewer(userId);
+    const viewer = await this.viewer(userId, channel);
     requireAgentAdministrator(viewer.actor);
     const settings = await this.read();
     const models = await connectionModels(
@@ -208,7 +215,12 @@ export class PicaSettingsService {
     };
   }
 
-  /** Saves activation and routing together; switching identity stops the old work before returning. */
+  /**
+   * Saves activation and routing together; switching identity stops the old work before returning.
+   * @remarks
+   * The channel decides how the administrator right of a person reads, as in
+   * {@link administration}; the server wiring alone chooses it.
+   */
   public async save(
     userId: string,
     input: {
@@ -216,8 +228,9 @@ export class PicaSettingsService {
       readonly selection: AgentModelSelection | null;
       readonly revision: number;
     },
+    channel: ActorChannel = "ui",
   ): Promise<void> {
-    const viewer = await this.viewer(userId);
+    const viewer = await this.viewer(userId, channel);
     requireAgentAdministrator(viewer.actor);
     await this.read();
     await this.writes.run(async () => {
@@ -304,7 +317,10 @@ export class PicaSettingsService {
     }
   }
 
-  private async viewer(userId: string): Promise<AgentViewer> {
+  private async viewer(
+    userId: string,
+    channel: ActorChannel = "ui",
+  ): Promise<AgentViewer> {
     const [snapshot, groupIds] = await Promise.all([
       this.dependencies.authorization.snapshot(),
       this.dependencies.groups.findIdsByMember(userId),
@@ -313,7 +329,7 @@ export class PicaSettingsService {
       (account) => account.userId === userId,
     );
     if (!actor?.isActive) throw new AgentExecutionError("accessDenied");
-    return { actor, groupIds };
+    return { actor: accountForChannel(actor, channel), groupIds };
   }
 
   private async adoptLegacy(stored: PicaSettings): Promise<PicaSettings> {

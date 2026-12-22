@@ -25,10 +25,19 @@ import type {
   ApiProviderId,
 } from "@/definition/AgentConnection";
 import type { AccountAccess } from "@/definition/Authorization";
-import type { AgentOperationRegistry } from "./AgentOperationRegistry";
+import type {
+  AgentOperationRegistry,
+  AgentReadKind,
+} from "./AgentOperationRegistry";
 
 /** How long a check of a Z.AI Coding Plan connection waits for Z.AI to answer. */
 const ZAI_CODING_PLAN_CHECK_TIMEOUT_MS = 20_000;
+
+/** The read lock of each check; requests of one kind for a connection share one check. */
+const READ_KINDS: Readonly<Record<AgentCheckKind, AgentReadKind>> = {
+  auth: "check:auth",
+  model: "check:model",
+};
 
 /** CLI checks also use a shared deadline across version, status and optional generation. */
 export interface AgentCliChecker {
@@ -63,6 +72,20 @@ function cliCheckTimeout(
   return kind === "model" ? 45_000 : 25_000;
 }
 
+/** Whether a failed CLI check says that the stored sign-in no longer works. */
+function isSignInRejected(
+  connection: AgentConnectionRecord,
+  outcome: ProviderCheckOutcome,
+): boolean {
+  if (outcome.ok) return false;
+  return (
+    outcome.errorCode === "cli_not_logged_in" ||
+    outcome.errorCode === "cli_auth_failed" ||
+    (connection.provider === "opencode" &&
+      outcome.errorCode === "provider_auth_failed")
+  );
+}
+
 /** Executes only explicit checks and persists their bounded, secret-free results. */
 export class AgentCheckService {
   private readonly dependencies: CheckDependencies;
@@ -73,14 +96,27 @@ export class AgentCheckService {
     this.timeout = dependencies.timeout ?? AbortSignal.timeout;
   }
 
-  /** Rejects competing work and requires a saved API test model before any network call. */
+  /**
+   * Runs one explicit check, also while agent runs use the connection.
+   * @param actor - The administrator who asked for the check.
+   * @param id - The connection.
+   * @param kind - The access check or the model test.
+   * @returns The stored result of the check.
+   * @throws {AgentBusyError} While a login or a mutation of the connection runs.
+   * @remarks
+   * The check only reads, so it holds the read lock of the connection: it
+   * keeps a login or key replacement away until it settled. A second request
+   * of the same kind during a running check receives the result of that
+   * check. An API check requires a saved test model before any network call.
+   */
   public async run(
     actor: AccountAccess,
     id: string,
     kind: AgentCheckKind,
   ): Promise<AgentCheckSummary> {
     requireAgentAdministrator(actor);
-    return this.dependencies.operations.run(id, "check", async () => {
+    const { operations } = this.dependencies;
+    return operations.read(id, READ_KINDS[kind], async () => {
       const connection = await requireAgentConnection(
         this.dependencies.repository,
         id,
@@ -193,6 +229,11 @@ export class AgentCheckService {
     const hasProviderChanged =
       modelProvider !== undefined &&
       modelProvider !== connection.cliAccountLabel;
+    // A check beside agent runs must not end them: their sessions are bound to
+    // the sign-in and may be renewing it at this moment. The result of the
+    // check still reports the failure; a check without agent runs signs out.
+    const hasAgentRuns =
+      this.dependencies.operations.activeExecutions(connection.id) > 0;
     if (
       outcome.ok &&
       (connection.cliLoggedInAt === null || hasProviderChanged)
@@ -205,13 +246,7 @@ export class AgentCheckService {
         },
         actor.userId,
       );
-    } else if (
-      !outcome.ok &&
-      (outcome.errorCode === "cli_not_logged_in" ||
-        outcome.errorCode === "cli_auth_failed" ||
-        (connection.provider === "opencode" &&
-          outcome.errorCode === "provider_auth_failed"))
-    ) {
+    } else if (isSignInRejected(connection, outcome) && !hasAgentRuns) {
       // The rejected OpenCode key stays stored for its explicit provider, so the label keeps naming it.
       await this.dependencies.repository.setCliAccount(
         connection.id,

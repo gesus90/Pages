@@ -1129,6 +1129,13 @@
         "codex_monthly_cost_limit": "Monthly Codex cost limit reached.",
         "claude_monthly_cost_limit": "The agent account reached its monthly Claude plan budget."
       },
+      "busy": {
+        "login": "A login is running for this connection. Finish or cancel it; the operation is possible after that.",
+        "write": "This connection is being changed right now (write operation). Try again in a moment.",
+        "read": "A check or catalog refresh is running for this connection. Login, logout and changes to the access are possible after it.",
+        "executions_one": "{{count}} agent run is using this connection right now. Login, logout and changes to the access are possible after it has ended.",
+        "executions_other": "{{count}} agent runs are using this connection right now. Login, logout and changes to the access are possible after they have ended."
+      },
       "description": "Manage named API and CLI connections and their usage scopes. Permitted models are available directly in Agent Plans.",
       "adminModeRequired": "The agent settings are only available in the admin mode. Your account is currently in the role mode.",
       "apiTitle": "API",
@@ -11025,5 +11032,25 @@
       "unreadable": "Git state unreadable",
       "preparationMismatch": "After the preparation: {{observed}}"
     }
+  },
+  "agentModelTools": {
+    "refusal": {
+      "person_required": "This tool acts with the rights of the person who started the round. Nobody started this round, as with a scheduled task or a message of an agent. Nothing was changed.",
+      "forbidden_chat": "{{person}} may not steer the agents of this chat. Only the creator of the group and the members that person allowed may. Nothing was changed.",
+      "forbidden_pica": "{{person}} is not signed in as an agent administrator in administrator mode. Only agent administrators read and change the model of Pica. Nothing was changed.",
+      "not_found": "This chat does not exist, or {{person}} does not take part in it. Nothing was changed.",
+      "invalid_request": "The input is invalid. Nothing was changed.",
+      "unknown_agent": "No agent “{{agent}}” takes part in this chat. Agents of this chat: {{agents}}. Nothing was changed.",
+      "ambiguous_agent": "Several agents of this chat are called “{{agent}}”: {{agents}}. Name the ID or the username. Nothing was changed.",
+      "unknown_model": "No model of the choice is called “{{model}}”. Nothing was changed.",
+      "ambiguous_model": "Several models match “{{model}}”: {{models}}. Name the model ID and, for the same model on several connections, the connection. Nothing was changed.",
+      "unknown_reasoning": "“{{reasoning}}” is not a reasoning level of {{model}}. Possible: {{efforts}}. Nothing was changed.",
+      "no_reasoning": "{{model}} offers no reasoning level to choose. Leave the level out. Nothing was changed.",
+      "model_not_allowed": "This model or reasoning level is not available. Possible levels of {{model}}: {{efforts}}. Nothing was changed.",
+      "pica_model_refused": "Pica cannot use {{model}} this way ({{cause}}). Possible reasoning levels: {{efforts}}. Nothing was changed.",
+      "pica_disabled": "Pica is switched off. The model can only be changed once Pica is switched on in the settings. Nothing was changed.",
+      "profile_conflict": "The Pica settings were changed in the meantime. Read them again and retry. Nothing was changed."
+    },
+    "noneOffered": "none"
   }
 }

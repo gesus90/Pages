@@ -3,11 +3,14 @@ import { AgentChatAccess } from "@/backend/service/employee/AgentChatAccess";
 import { AgentChatCommandService } from "@/backend/service/employee/AgentChatCommandService";
 import { AgentChatControlService } from "@/backend/service/employee/AgentChatControlService";
 import { AgentChatModelChoices } from "@/backend/service/employee/AgentChatModelChoices";
+import { AgentModelToolService } from "@/backend/service/employee/AgentModelToolService";
 import { ChatGroupMembershipService } from "@/backend/service/employee/ChatGroupMembershipService";
 
 import type { Database } from "@/backend/database/Database";
 import type { EmployeeStore } from "@/backend/database/repositories/employee/EmployeeStore";
 import type { UserRepository } from "@/backend/database/repositories/UserRepository";
+import type { UserSettingsRepository } from "@/backend/database/repositories/UserSettingsRepository";
+import type { PicaSettingsService } from "@/backend/service/chat/PicaSettingsService";
 import type { ConversationAgentReplies } from "@/backend/service/conversation/ConversationAgentReplies";
 import type { ConversationService } from "@/backend/service/conversation/ConversationService";
 import type { AgentChatSessionLifecycle } from "@/backend/service/employee/AgentChatSessionLifecycle";
@@ -21,6 +24,8 @@ export interface AgentChatControlServices {
   readonly agentChatCommandService: AgentChatCommandService;
   /** Removing members, dissolving groups and who steers their agents. */
   readonly chatGroupMembershipService: ChatGroupMembershipService;
+  /** The tools with which an administrator agent changes the model of an agent in a chat and of Pica. */
+  readonly agentModelToolService: AgentModelToolService;
 }
 
 /** What the control is built from. */
@@ -28,6 +33,10 @@ export interface AgentChatControlInput {
   readonly database: Database;
   readonly store: EmployeeStore;
   readonly users: UserRepository;
+  /** The interface language of a person, for the reasons the model tools give. */
+  readonly languages: Pick<UserSettingsRepository, "findByUserId">;
+  /** The system-wide model of Pica, which the model tools read and save. */
+  readonly pica: Pick<PicaSettingsService, "administration" | "save">;
   readonly models: AgentEmployeeModels;
   readonly lifecycle: AgentChatSessionLifecycle;
   readonly conversationService: ConversationService;
@@ -71,6 +80,13 @@ export function createAgentChatControl(
       users,
       access,
       control,
+    }),
+    agentModelToolService: new AgentModelToolService({
+      users,
+      languages: input.languages,
+      access,
+      control,
+      pica: input.pica,
     }),
     chatGroupMembershipService: new ChatGroupMembershipService({
       store,

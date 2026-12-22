@@ -245,13 +245,14 @@ it("returns a failed version check without a status read", async () => {
   expect(adapter.readStatus).not.toHaveBeenCalled();
 });
 
-it("defers the check while a session uses the home and rejects API providers", async () => {
+it("runs the check beside a session of the home and rejects API providers", async () => {
   runner.hasSession.mockReturnValue(true);
   expect(await runtimeOf().check(connection(), "auth", SIGNAL)).toEqual({
-    ok: false,
-    errorCode: "check_in_progress",
-    detail: {},
+    ...OK,
+    detail: { own: "outcome", version: "1" },
   });
+  expect(adapter.readStatus).toHaveBeenCalledWith(HOME, SIGNAL);
+  expect(store.secure).toHaveBeenCalledWith("connection-1", "codex_cli");
   await expect(
     runtimeOf().check(connection({ provider: "openai" }), "auth", SIGNAL),
   ).rejects.toMatchObject({ code: "provider_invalid" });

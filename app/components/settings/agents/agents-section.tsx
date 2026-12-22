@@ -53,7 +53,6 @@ export function AgentsSection({
   catalogs = {},
   profileDirectory = { persons: [], groups: [], departments: [] },
 }: AgentsSectionProps): React.ReactElement {
-  const { t } = useTranslation();
   const {
     selection,
     confirmation,
@@ -74,9 +73,9 @@ export function AgentsSection({
   );
   return (
     <div className="min-w-0 space-y-4">
-      {actions.error && !selection ? (
+      {actions.errorMessage && !selection ? (
         <AgentAlert
-          message={t(`settings.agents.error.${actions.error}`)}
+          message={actions.errorMessage}
           details={readBlockingAgents(actions.result)}
         />
       ) : null}

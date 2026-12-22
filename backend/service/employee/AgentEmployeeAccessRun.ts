@@ -42,7 +42,7 @@ export async function employeeAccessRun(
     readonly assignment: ResolvedAgentAssignment;
     readonly chatTools: Pick<
       AgentToolkitJobInput,
-      "interactions" | "chatTasks" | "history"
+      "interactions" | "chatTasks" | "history" | "modelTools"
     >;
   },
 ): Promise<AgentEmployeeAccessRun> {

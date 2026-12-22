@@ -28,6 +28,7 @@ import type {
 import type { AgentChatQuestionService } from "@/backend/service/conversation/AgentChatQuestionService";
 import type { AgentChatHistoryService } from "@/backend/service/conversation/AgentChatHistoryService";
 import type { AgentChatTaskService } from "./AgentChatTaskService";
+import type { AgentModelToolService } from "./AgentModelToolService";
 import type { AgentChatTools } from "@/definition/AgentChat";
 import type { User } from "@/definition/User";
 import type { AgentEmployeeModels } from "./AgentEmployeeModels";
@@ -95,6 +96,12 @@ export interface AgentEmployeeSessionDependencies {
    * because the automations are wired after the sessions; `null` plans none.
    */
   readonly chatTasks?: () => Pick<AgentChatTaskService, "bind"> | null;
+  /**
+   * The tools with which an agent with administrator rights changes the model
+   * of an agent in a chat and the model of Pica. A function, because the chat
+   * control is wired after the sessions; absent or `null` offers none.
+   */
+  readonly modelTools?: () => Pick<AgentModelToolService, "bind"> | null;
   /**
    * The search over the earlier messages of the agents' chats;
    * absent offers no history tools.
@@ -306,6 +313,8 @@ export interface AgentChatScope {
     readonly chatId: string;
     /** The person who addressed the agent in a conversation, who alone answers its questions. */
     readonly askerId?: string;
+    /** The round is a scheduled one, such as a planned task: nobody's message started it. */
+    readonly isScheduled?: boolean;
   } | null;
 }
 

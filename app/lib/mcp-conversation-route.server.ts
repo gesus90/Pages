@@ -5,6 +5,10 @@ import {
 } from "@/app/lib/mcp-device-response.server";
 import { getApplicationServices } from "@/app/lib/services.server";
 import { ConversationError } from "@/backend/error/ConversationError";
+import {
+  McpAgentChatModelApi,
+  McpAgentChatModelError,
+} from "@/backend/service/mcp/conversation/McpAgentChatModelApi";
 import { McpConversationApi } from "@/backend/service/mcp/conversation/McpConversationApi";
 
 import type { ConversationErrorCode } from "@/definition/Conversation";
@@ -23,11 +27,13 @@ const STATUS_OF_CODE: Readonly<Record<ConversationErrorCode, number>> = {
 };
 
 /** The methods the conversation API serves. */
-type McpConversationMethod = "GET" | "PUT";
+type McpConversationMethod = "GET" | "PUT" | "DELETE";
 
 /** Everything a handler of the conversation API works with. */
 export interface McpConversationCall {
   readonly api: McpConversationApi;
+  /** The model of an agent in one group chat. */
+  readonly agentModels: McpAgentChatModelApi;
   readonly account: User;
   readonly request: Request;
 }
@@ -51,12 +57,22 @@ export function mcpConversationResponse(body: unknown, status = 200): Response {
   return mcpDeviceResponse(body, status);
 }
 
-/** Answers a failure with its code only, never a message of a service or a part of the request. */
+/**
+ * Answers a failure with its code, never a message of a service or a part of
+ * the request; a refused reasoning level also names the levels of the model.
+ */
 function mcpConversationFailure(error: unknown): Response {
   if (error instanceof ConversationError)
     return mcpConversationResponse(
       { error: error.code },
       STATUS_OF_CODE[error.code],
+    );
+  if (error instanceof McpAgentChatModelError)
+    return mcpConversationResponse(
+      error.reasoningEfforts === null
+        ? { error: error.code }
+        : { error: error.code, reasoningEfforts: error.reasoningEfforts },
+      error.status,
     );
   return mcpDeviceFailure(error);
 }
@@ -95,7 +111,8 @@ function handlerOf(
   method: string,
 ): McpConversationHandlers[McpConversationMethod] {
   if (method === "GET") return handlers.GET;
-  return method === "PUT" ? handlers.PUT : undefined;
+  if (method === "PUT") return handlers.PUT;
+  return method === "DELETE" ? handlers.DELETE : undefined;
 }
 
 /**
@@ -123,7 +140,10 @@ export async function runMcpConversationRoute(
     const account = await api.authenticate(
       request.headers.get("Authorization"),
     );
-    return await handler({ api, account, request });
+    const agentModels = new McpAgentChatModelApi(
+      services.agentChatControlService,
+    );
+    return await handler({ api, agentModels, account, request });
   } catch (error: unknown) {
     return mcpConversationFailure(error);
   }

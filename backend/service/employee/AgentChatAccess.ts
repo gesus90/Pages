@@ -33,7 +33,12 @@ export interface AgentChatScope {
   readonly canControl: boolean;
 }
 
-function readIdentifier(value: unknown): string {
+/**
+ * Reads the ID of an agent or a conversation a request names.
+ * @param value - The untrusted ID.
+ * @throws {AgentEmployeeError} `invalidInput` for anything but a well-formed ID.
+ */
+export function readAgentChatIdentifier(value: unknown): string {
   if (typeof value !== "string" || !IDENTIFIER.test(value))
     throw new AgentEmployeeError("invalidInput");
   return value;
@@ -49,13 +54,13 @@ export function readAgentChatTarget(input: {
   readonly agentId: unknown;
   readonly conversationId?: unknown;
 }): AgentChatControlTarget {
-  const agentId = readIdentifier(input.agentId);
+  const agentId = readAgentChatIdentifier(input.agentId);
   if (input.kind === "direct") return { kind: "direct", agentId };
   if (input.kind !== "group") throw new AgentEmployeeError("invalidInput");
   return {
     kind: "group",
     agentId,
-    conversationId: readIdentifier(input.conversationId),
+    conversationId: readAgentChatIdentifier(input.conversationId),
   };
 }
 
@@ -64,9 +69,12 @@ export function readAgentChatTarget(input: {
  * @remarks
  * In a direct chat the person who talks with the agent may always. In a group
  * the one who created it may, and every member that person allowed. An agent
- * never may: neither a command in its message nor a tool changes the model or
- * the session of an agent. Somebody outside the chat gets `notFound`, as for a
- * chat that does not exist.
+ * never may on its own account: neither a command in its message nor a tool
+ * changes the model or the session of an agent with the rights of an agent.
+ * The model tools of an agent with administrator rights ask as the person
+ * whose message started the round, so that person's right decides here.
+ * Somebody outside the chat gets `notFound`, as for a chat that does not
+ * exist.
  */
 export class AgentChatAccess {
   private readonly dependencies: AgentChatAccessDependencies;

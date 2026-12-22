@@ -3,6 +3,7 @@ import type { RuntimeExecutionContext } from "@/backend/agents/runtime/RuntimeEx
 import type { AgentChatHistory } from "@/definition/AgentChatHistory";
 import type { AgentChatInteractions } from "@/definition/AgentChatQuestion";
 import type { AgentChatTasks } from "@/definition/AgentChatTask";
+import type { AgentModelTools } from "@/definition/AgentModelTools";
 import type {
   AgentToolGroup,
   AgentToolPolicy,
@@ -51,6 +52,11 @@ export interface AgentToolkitJob {
    * bound to its agent and chat; absent offers no history tools.
    */
   readonly history?: AgentChatHistory;
+  /**
+   * The model tools of the job, bound to its agent, its chat and the person
+   * whose message started the round; absent offers none.
+   */
+  readonly modelTools?: AgentModelTools;
 }
 
 /** One tool of the toolkit, before Pages applies the policy. */

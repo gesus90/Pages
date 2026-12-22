@@ -1129,6 +1129,13 @@
         "codex_monthly_cost_limit": "Monatliches Codex-Kostenlimit erreicht.",
         "claude_monthly_cost_limit": "Das Agent-Konto hat sein Monatslimit für Claude-Planarbeit erreicht."
       },
+      "busy": {
+        "login": "Für diese Anbindung läuft gerade eine Anmeldung. Schließen Sie sie ab oder brechen Sie sie ab; danach ist der Vorgang möglich.",
+        "write": "Diese Anbindung wird gerade geändert (Schreibvorgang). Versuchen Sie es gleich noch einmal.",
+        "read": "Für diese Anbindung läuft gerade eine Prüfung oder Katalog-Aktualisierung. Anmelden, Abmelden und Änderungen am Zugang sind erst danach möglich.",
+        "executions_one": "Für diese Anbindung läuft gerade {{count}} Agent-Lauf. Anmelden, Abmelden und Änderungen am Zugang sind erst danach möglich.",
+        "executions_other": "Für diese Anbindung laufen gerade {{count}} Agent-Läufe. Anmelden, Abmelden und Änderungen am Zugang sind erst danach möglich."
+      },
       "description": "Verwalten Sie die benannten API- und CLI-Anbindungen und ihre Nutzungsfreigaben. Freigegebene Modelle stehen direkt im Agent Plan zur Verfügung.",
       "adminModeRequired": "Die Agents-Einstellungen sind nur im Admin-Modus verfügbar. Ihr Konto ist derzeit im Rollenmodus.",
       "apiTitle": "API",
@@ -11032,5 +11039,25 @@
       "unreadable": "Git-Zustand nicht lesbar",
       "preparationMismatch": "Nach der Vorbereitung: {{observed}}"
     }
+  },
+  "agentModelTools": {
+    "refusal": {
+      "person_required": "Dieses Werkzeug arbeitet mit den Rechten der Person, die die Runde ausgelöst hat. Diese Runde hat keine Person ausgelöst, etwa bei einer geplanten Aufgabe oder der Nachricht eines Agents. Es wurde nichts geändert.",
+      "forbidden_chat": "{{person}} darf die Agents dieses Chats nicht steuern. Das darf, wer die Gruppe erstellt hat, und wen diese Person dafür freigegeben hat. Es wurde nichts geändert.",
+      "forbidden_pica": "{{person}} ist nicht als Agent-Administrator im Administratormodus angemeldet. Nur Agent-Administratoren lesen und ändern das Modell von Pica. Es wurde nichts geändert.",
+      "not_found": "Diesen Chat gibt es nicht, oder {{person}} nimmt nicht daran teil. Es wurde nichts geändert.",
+      "invalid_request": "Die Angaben sind ungültig. Es wurde nichts geändert.",
+      "unknown_agent": "In diesem Chat nimmt kein Agent „{{agent}}“ teil. Agents dieses Chats: {{agents}}. Es wurde nichts geändert.",
+      "ambiguous_agent": "Mehrere Agents dieses Chats heißen „{{agent}}“: {{agents}}. Nenne die ID oder den Benutzernamen. Es wurde nichts geändert.",
+      "unknown_model": "Kein Modell der Auswahl heißt „{{model}}“. Es wurde nichts geändert.",
+      "ambiguous_model": "Mehrere Modelle passen zu „{{model}}“: {{models}}. Nenne die Modell-ID und bei gleichem Modell auf mehreren Verbindungen die Verbindung. Es wurde nichts geändert.",
+      "unknown_reasoning": "„{{reasoning}}“ ist keine Reasoning-Stufe von {{model}}. Möglich: {{efforts}}. Es wurde nichts geändert.",
+      "no_reasoning": "{{model}} bietet keine wählbare Reasoning-Stufe. Lass die Stufe weg. Es wurde nichts geändert.",
+      "model_not_allowed": "Dieses Modell oder diese Reasoning-Stufe steht nicht zur Wahl. Mögliche Stufen von {{model}}: {{efforts}}. Es wurde nichts geändert.",
+      "pica_model_refused": "Pica kann {{model}} so nicht nutzen ({{cause}}). Mögliche Reasoning-Stufen: {{efforts}}. Es wurde nichts geändert.",
+      "pica_disabled": "Pica ist ausgeschaltet. Das Modell lässt sich erst ändern, wenn Pica in den Einstellungen eingeschaltet ist. Es wurde nichts geändert.",
+      "profile_conflict": "Die Pica-Einstellungen wurden inzwischen geändert. Lies sie neu und versuche es erneut. Es wurde nichts geändert."
+    },
+    "noneOffered": "keine"
   }
 }

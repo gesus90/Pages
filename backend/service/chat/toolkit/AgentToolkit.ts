@@ -12,6 +12,7 @@ import { PICA_TOOL_OUTCOME } from "../PicaToolSchemas";
 import { registerAgentChatHistoryTools } from "./AgentChatHistoryTools";
 import { registerAgentChatInteractionTools } from "./AgentChatInteractionTools";
 import { registerAgentChatTaskTools } from "./AgentChatTaskTools";
+import { registerAgentModelTools } from "./AgentModelTools";
 import { AgentShellJobs } from "./AgentShellJobs";
 import { createAgentShellLauncher } from "./AgentShellLauncher";
 import {
@@ -29,6 +30,7 @@ import type {
 import type { AgentChatHistory } from "@/definition/AgentChatHistory";
 import type { AgentChatInteractions } from "@/definition/AgentChatQuestion";
 import type { AgentChatTasks } from "@/definition/AgentChatTask";
+import type { AgentModelTools } from "@/definition/AgentModelTools";
 import type { AgentToolPolicy } from "@/definition/AgentToolGroups";
 import type { PicaArchiveConfirmation } from "../PicaArchiveConfirmation";
 import type { PicaToolOutcome } from "../PicaToolSchemas";
@@ -74,6 +76,8 @@ export interface AgentToolkitJobInput {
   readonly chatTasks?: AgentChatTasks;
   /** The history search bound to the job's agent and chat. */
   readonly history?: AgentChatHistory;
+  /** The model tools bound to the job's agent, chat and the person who started the round. */
+  readonly modelTools?: AgentModelTools;
 }
 
 /**
@@ -96,6 +100,7 @@ export function createAgentToolkitJob(
     ...(input.interactions ? { interactions: input.interactions } : {}),
     ...(input.chatTasks ? { chatTasks: input.chatTasks } : {}),
     ...(input.history ? { history: input.history } : {}),
+    ...(input.modelTools ? { modelTools: input.modelTools } : {}),
   };
 }
 
@@ -290,6 +295,13 @@ export function registerAgentToolkitTools(
       mode: binding.job.policy.pages,
       admit,
       requireApproval: (call) => requireApproval(binding, { ...call, turn }),
+    });
+  const { modelTools } = binding.job;
+  if (modelTools)
+    registerAgentModelTools(registry, {
+      models: modelTools,
+      mode: binding.job.policy.pages,
+      admit,
     });
   for (const tool of AGENT_TOOLKIT_TOOLS) {
     if (!isBridgeToolAllowed(binding.job.policy, tool.id)) continue;

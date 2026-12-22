@@ -13,6 +13,7 @@ import type { StoredAgentEmployee } from "@/backend/database/repositories/employ
 import type { AgentChatHistory } from "@/definition/AgentChatHistory";
 import type { AgentChatInteractions } from "@/definition/AgentChatQuestion";
 import type { AgentChatTasks } from "@/definition/AgentChatTask";
+import type { AgentModelTools } from "@/definition/AgentModelTools";
 import type { User } from "@/definition/User";
 import type { ResolvedAgentAssignment } from "../agents/AgentAssignmentResolution";
 import type {
@@ -98,8 +99,34 @@ async function requireCurrentAgent(
 }
 
 /**
- * The interim messages and questions, the scheduled tasks
- * and the history search of a job, bound to its
+ * The model tools of a job, bound to its agent, its chat and the person whose
+ * message started the round: the person of a direct chat, or the person who
+ * addressed the agent in a group. A scheduled round and the message of an
+ * agent have no such person, so the tools refuse there.
+ */
+function modelToolsFor(
+  dependencies: AgentEmployeeSessionDependencies,
+  agent: User,
+  own: NonNullable<AgentChatScope["own"]>,
+): { readonly modelTools?: AgentModelTools } {
+  const models = dependencies.modelTools?.() ?? null;
+  if (!models) return {};
+  const starterId = own.kind === "direct" ? own.chatId : (own.askerId ?? null);
+  return {
+    modelTools: models.bind({
+      agentId: agent.id,
+      chat:
+        own.kind === "direct"
+          ? { kind: "direct" }
+          : { kind: "group", conversationId: own.chatId },
+      personId: own.isScheduled === true ? null : starterId,
+    }),
+  };
+}
+
+/**
+ * The interim messages and questions, the scheduled tasks,
+ * the history search and the model tools of a job, bound to its
  * chat; a run of the agent's own has no chat and offers none of them.
  */
 export function chatInteractionsFor(
@@ -110,6 +137,7 @@ export function chatInteractionsFor(
   readonly interactions?: AgentChatInteractions;
   readonly chatTasks?: AgentChatTasks;
   readonly history?: AgentChatHistory;
+  readonly modelTools?: AgentModelTools;
 } {
   const questions = dependencies.chatQuestions?.() ?? null;
   const tasks = dependencies.chatTasks?.() ?? null;
@@ -125,6 +153,7 @@ export function chatInteractionsFor(
           askerId: own.askerId ?? null,
         };
   return {
+    ...modelToolsFor(dependencies, agent, own),
     ...(questions ? { interactions: questions.bind(agent.id, bound) } : {}),
     ...(tasks ? { chatTasks: tasks.bind(agent.id, bound) } : {}),
     ...(history
@@ -276,6 +305,7 @@ export function chatScopeOf(
     conversationId:
       purpose === "conversation" ? (conversationId ?? null) : null,
   };
+  const scheduled = request.isScheduled === true ? { isScheduled: true } : {};
   if (purpose === "conversation" && conversationId !== undefined)
     return {
       scope,
@@ -284,12 +314,13 @@ export function chatScopeOf(
         kind: "group",
         chatId: conversationId,
         ...(person && person.isAgent !== true ? { askerId: person.id } : {}),
+        ...scheduled,
       },
     };
   if (purpose === "chat" && person)
     return {
       scope,
-      own: { sessionId, kind: "direct", chatId: person.id },
+      own: { sessionId, kind: "direct", chatId: person.id, ...scheduled },
     };
   return { scope, own: null };
 }

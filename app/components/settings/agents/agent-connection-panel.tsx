@@ -149,7 +149,6 @@ function PanelForm({
   readonly availability: AgentModelAvailability;
   readonly directory: AgentProfileDirectory;
 }): React.ReactElement {
-  const { t } = useTranslation();
   return (
     <form id="agent-connection-form" onSubmit={form.handleSubmit}>
       <AgentFormFields
@@ -158,9 +157,9 @@ function PanelForm({
         availability={availability}
         directory={directory}
       />
-      {form.error && !FIELD_ERRORS.has(form.error) ? (
+      {form.errorMessage && !FIELD_ERRORS.has(form.error) ? (
         <div className="mt-3">
-          <AgentAlert message={t(`settings.agents.error.${form.error}`)} />
+          <AgentAlert message={form.errorMessage} />
         </div>
       ) : null}
     </form>
@@ -212,12 +211,12 @@ function PanelFooter({
 }
 
 function PanelMessages({
-  error,
+  errorMessage,
   blockingAgents,
   hasPollError,
   shouldSaveFirst,
 }: {
-  readonly error: AgentActions["error"];
+  readonly errorMessage: AgentActions["errorMessage"];
   readonly blockingAgents: readonly string[];
   readonly hasPollError: boolean;
   readonly shouldSaveFirst: boolean;
@@ -225,10 +224,10 @@ function PanelMessages({
   const { t } = useTranslation();
   return (
     <>
-      {error ? (
+      {errorMessage ? (
         <AgentAlert
           id="agent-action-error"
-          message={t(`settings.agents.error.${error}`)}
+          message={errorMessage}
           details={blockingAgents}
         />
       ) : null}
@@ -298,7 +297,7 @@ export function AgentConnectionPanel({
           directory={directory}
         />
         <PanelMessages
-          error={actions.error}
+          errorMessage={actions.errorMessage}
           blockingAgents={readBlockingAgents(actions.result)}
           hasPollError={hasPollError}
           shouldSaveFirst={form.isDirty || !connection}

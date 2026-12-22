@@ -256,6 +256,35 @@ describe("running", () => {
     expect(() => operations.acquire("c1", "write")()).not.toThrow();
   });
 
+  it("lists beside an agent run and leaves the run alone", async () => {
+    const { refresh, operations } = refreshOf();
+    const release = operations.acquireExecution("c1");
+    await expect(refresh.run("c1")).resolves.toBe(CATALOG);
+    expect(operations.activeExecutions("c1")).toBe(1);
+    release();
+  });
+
+  it("lists once for two requests at the same time", async () => {
+    const { refresh } = refreshOf();
+    const [first, second] = await Promise.all([
+      refresh.run("c1"),
+      refresh.run("c1"),
+    ]);
+    expect(second).toBe(first);
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("is refused while a login runs", async () => {
+    const { refresh, operations } = refreshOf();
+    operations.acquire("c1", "login");
+    await expect(refresh.run("c1")).rejects.toMatchObject({
+      code: "login_in_progress",
+      reason: "login",
+    });
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
   it("swallows a listing failure after a confirmed access", async () => {
     mocks.findConnection.mockResolvedValue(null);
     await expect(refreshOf().refresh.loadAfterAccess("c1")).resolves.toBe(

@@ -5,6 +5,8 @@ import { useFetcher } from "react-router";
 import { showSuccessToast } from "@/app/components/ui/toast";
 import { GLOBAL_CONNECTION_SCOPE } from "@/definition/AgentConnectionScope";
 
+import { readActionError } from "./use-agent-actions";
+
 import type { AgentActionResult } from "@/app/lib/settings-actions/settings-agents-response.server";
 import type {
   AgentAccessKind,
@@ -314,6 +316,8 @@ export function useAgentForm(
   /** Counts successful saves so single-use inputs such as a replaced key can reset. */
   readonly savedCount: number;
   readonly error: Extract<AgentActionResult, { ok: false }>["error"] | null;
+  /** The message of a failed save, with the reason of a busy connection. */
+  readonly errorMessage: string | null;
   readonly handleSubmit: (event: FormEvent<HTMLFormElement>) => void;
 } {
   const { t } = useTranslation();
@@ -333,6 +337,7 @@ export function useAgentForm(
     onSaved,
   });
   const handleSubmit = useAgentFormSubmit(fetcher, fields, saved, connection);
+  const result = fetcher.state === "idle" ? fetcher.data : undefined;
   return {
     fields,
     setField: (key, value) =>
@@ -340,10 +345,8 @@ export function useAgentForm(
     isDirty: !isSameFields(fields, saved),
     isSaving: fetcher.state !== "idle",
     savedCount,
-    error:
-      fetcher.state === "idle" && fetcher.data?.ok === false
-        ? fetcher.data.error
-        : null,
+    error: result?.ok === false ? result.error : null,
+    errorMessage: readActionError(t, result),
     handleSubmit,
   };
 }

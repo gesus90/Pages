@@ -1,3 +1,4 @@
+import { AgentBusyError } from "@/backend/error/AgentBusyError";
 import {
   AgentAccessDeniedError,
   AgentError,
@@ -16,6 +17,7 @@ import type { AgentErrorCode } from "@/backend/error/AgentErrors";
 import type { AgentExecutionErrorCode } from "@/backend/error/AgentExecutionErrors";
 import type { DatabaseFailureCode } from "@/app/lib/database-failure.server";
 import type {
+  AgentBusyDetail,
   AgentCheckSummary,
   CliLoginView,
 } from "@/definition/AgentConnection";
@@ -45,6 +47,8 @@ export type AgentActionResult =
         | "general";
       /** Current references of a blocked deletion, so the dialog can list them. */
       readonly usages?: readonly AgentUsage[];
+      /** What a busy connection waits for, so the message can name it. */
+      readonly busy?: AgentBusyDetail;
       /** The node a refusal names, such as a skipped script that is enabled again. */
       readonly nodeId?: string;
     };
@@ -148,6 +152,7 @@ export function agentFailureResponse(error: unknown, intent = ""): Response {
       intent,
       error: code,
       ...references,
+      ...(error instanceof AgentBusyError ? { busy: error.detail } : {}),
       ...(error instanceof AgentPlanSkippedStepError
         ? { nodeId: error.nodeId }
         : {}),

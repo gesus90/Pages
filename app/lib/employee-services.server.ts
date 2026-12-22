@@ -30,6 +30,7 @@ import type { ConversationAnswerFileDependencies } from "@/backend/service/conve
 import type { AgentMediaToolDependencies } from "@/backend/service/employee/AgentMediaTool";
 import type { AgentChatQuestionService } from "@/backend/service/conversation/AgentChatQuestionService";
 import type { AgentChatTaskService } from "@/backend/service/employee/AgentChatTaskService";
+import type { AgentModelToolService } from "@/backend/service/employee/AgentModelToolService";
 import type { AgentSessionSettingsRepository } from "@/backend/database/repositories/employee/AgentSessionSettingsRepository";
 import { UserGroupRepository } from "@/backend/database/repositories/UserGroupRepository";
 import { UserRepository } from "@/backend/database/repositories/UserRepository";
@@ -189,7 +190,7 @@ export interface EmployeeServicesInput {
   readonly observer: {
     readonly picaSettingsService: Pick<
       PicaSettingsService,
-      "resolve" | "requireCurrent"
+      "resolve" | "requireCurrent" | "administration" | "save"
     >;
     readonly agentPlanExecution: PlanExecution | null;
     /** The decision model of the instance and its default rules. */
@@ -288,6 +289,8 @@ function assembleEmployeeServices(
       database: input.database,
       store,
       users: parts.users,
+      languages,
+      pica: input.observer.picaSettingsService,
       models,
       lifecycle: parts.lifecycle,
       conversationService: parts.conversations.conversationService,
@@ -354,6 +357,8 @@ export interface LateServices {
   agentChat: AgentChatTools | null;
   chatQuestions: AgentChatQuestionService | null;
   chatTasks: AgentChatTaskService | null;
+  /** The model tools of administrator agents, which need the chat control. */
+  modelTools: AgentModelToolService | null;
   contextReader: ConversationContextReader | null;
   logbook: AgentLogbookService | null;
   /** Writes the state of a chat into the Lagebuch before its session closes. */
@@ -590,6 +595,7 @@ function createEmployeeSessions(
     attachments: () => (late.library ? { library: late.library } : null),
     chatQuestions: () => late.chatQuestions,
     chatTasks: () => late.chatTasks,
+    modelTools: () => late.modelTools,
     chatHistory: new AgentChatHistoryService({
       history: new AgentChatHistoryRepository(input.database),
     }),
@@ -629,6 +635,7 @@ export function createEmployeeServices(
     agentChat: null,
     chatQuestions: null,
     chatTasks: null,
+    modelTools: null,
     contextReader: null,
     logbook: null,
     logbookClose: null,
@@ -639,10 +646,12 @@ export function createEmployeeServices(
   const sessions = createEmployeeSessions(input, base, late);
   late.sessions = sessions;
   const wired = wireEmployeeConversations(input, base, sessions, late);
-  return assembleEmployeeServices({
+  const services = assembleEmployeeServices({
     input,
     ...base,
     sessions,
     ...wired,
   });
+  late.modelTools = services.agentModelToolService;
+  return services;
 }

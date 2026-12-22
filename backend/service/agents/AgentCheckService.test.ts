@@ -101,7 +101,10 @@ const mocks = vi.hoisted(() => ({
   timeout: vi.fn(),
 }));
 
-function serviceOf(withTimeout = true): AgentCheckService {
+function serviceOf(
+  withTimeout = true,
+  operations = new AgentOperationRegistry(),
+): AgentCheckService {
   const adapter = (
     provider: ApiProviderAdapter["provider"],
   ): ApiProviderAdapter => ({
@@ -127,7 +130,7 @@ function serviceOf(withTimeout = true): AgentCheckService {
       anthropic: adapter("anthropic"),
     },
     cli: { check: mocks.cliCheck },
-    operations: new AgentOperationRegistry(),
+    operations,
     ...(withTimeout ? { timeout: mocks.timeout } : {}),
   });
 }
@@ -414,5 +417,48 @@ describe("OpenCode account state", () => {
     mocks.cliCheck.mockResolvedValue(failure("provider_unreachable"));
     await serviceOf().run(ADMIN, "c1", "auth");
     expect(mocks.setCliAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("checks beside other work", () => {
+  it("runs beside an agent run and keeps its sign-in after a rejection", async () => {
+    const operations = new AgentOperationRegistry();
+    const release = operations.acquireExecution("c1");
+    mocks.find.mockResolvedValue(
+      record({ provider: "claude_code", cliLoggedInAt: "t0" }),
+    );
+    mocks.cliCheck.mockResolvedValue({
+      ok: false,
+      errorCode: "cli_not_logged_in",
+      detail: {},
+    });
+    const check = await serviceOf(true, operations).run(ADMIN, "c1", "auth");
+    expect(check).toMatchObject({
+      status: "failed",
+      errorCode: "cli_not_logged_in",
+    });
+    expect(mocks.setCliAccount).not.toHaveBeenCalled();
+    expect(operations.activeExecutions("c1")).toBe(1);
+    release();
+  });
+
+  it("shares one check between requests of the same kind", async () => {
+    const service = serviceOf();
+    const [first, second] = await Promise.all([
+      service.run(ADMIN, "c1", "auth"),
+      service.run(ADMIN, "c1", "auth"),
+    ]);
+    expect(second).toBe(first);
+    expect(mocks.checkAccess).toHaveBeenCalledTimes(1);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("is refused while a login runs", async () => {
+    const operations = new AgentOperationRegistry();
+    operations.acquire("c1", "login");
+    await expect(
+      serviceOf(true, operations).run(ADMIN, "c1", "auth"),
+    ).rejects.toMatchObject({ code: "login_in_progress", reason: "login" });
+    expect(mocks.checkAccess).not.toHaveBeenCalled();
   });
 });

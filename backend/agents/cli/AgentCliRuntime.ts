@@ -94,7 +94,15 @@ export class AgentCliRuntime {
     );
   }
 
-  /** Version, local login status and the optional test all share the caller's deadline. */
+  /**
+   * Version, local login status and the optional test all share the caller's deadline.
+   * @remarks
+   * The check also runs beside a native session of the connection, as the
+   * catalog listing and a further session do: it reads the sign-in in the
+   * connection's home and never signs out. The caller decides what a failed
+   * check means for the stored sign-in and keeps it while agent runs use the
+   * connection, so a probe that fails for a moment never ends their sessions.
+   */
   public async check(
     connection: AgentConnectionRecord,
     kind: AgentCheckKind,
@@ -102,14 +110,6 @@ export class AgentCliRuntime {
   ): Promise<ProviderCheckOutcome> {
     if (isApiProvider(connection.provider))
       throw new AgentError("provider_invalid");
-    // Probes share the CLI's credential home. Defer them while its native
-    // session may refresh access; a transient probe must not invalidate that session.
-    if (
-      this.dependencies.runner.hasSession(
-        this.dependencies.store.paths(connection.id, connection.provider),
-      )
-    )
-      return { ok: false, errorCode: "check_in_progress", detail: {} };
     try {
       const adapter = await this.adapter(connection.provider);
       const home = await this.dependencies.store.prepare(

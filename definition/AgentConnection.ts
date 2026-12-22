@@ -11,6 +11,20 @@ export type AgentAccessKind = "api_key" | "cli_account";
 export type AgentCheckKind = "auth" | "model";
 
 /**
+ * Why a connection refuses an operation right now: a running login, a running
+ * change of the connection, a running check or catalog refresh, or agent runs
+ * that use the connection.
+ */
+export type AgentBusyReason = "login" | "write" | "read" | "executions";
+
+/** The reason of a refusal and, for agent runs, how many of them use the connection. */
+export interface AgentBusyDetail {
+  readonly reason: AgentBusyReason;
+  /** The number of running agent runs; 0 for every other reason. */
+  readonly executions: number;
+}
+
+/**
  * Provider IDs Pages no longer offers.
  * @remarks
  * Stored connections, saved model choices and finished sessions of such a

@@ -192,6 +192,11 @@ function publicRoutes(routes: RouteBuilder): RouteConfigEntry[] {
       "api/mcp/v1/conversations/:conversationId/reply-settings",
       "routes/api-mcp-v1-conversation-reply-settings.ts",
     ),
+    resource(
+      "api/mcp/v1/conversations/:conversationId/agents/:agentId/model",
+      "routes/api-mcp-v1-conversation-agent-model.ts",
+    ),
+    resource("api/mcp/v1/pica/settings", "routes/api-mcp-v1-pica-settings.ts"),
     ...mcpFileRoutes(resource),
     ...mcpAutomationRoutes(routes.resource),
     resource("health", "routes/health.ts"),

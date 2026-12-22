@@ -76,10 +76,20 @@ export class AgentCatalogRefresh {
     this.now = dependencies.now ?? Date.now;
   }
 
-  /** Uses the existing operation lock, preventing refresh/check/key replacement races. */
+  /**
+   * Refreshes the catalog of a connection, also while agent runs use it.
+   * @param id - The connection.
+   * @returns The stored catalog after the attempt.
+   * @throws {AgentBusyError} Rejects while a login or a mutation of the
+   * connection runs.
+   * @remarks
+   * The refresh only reads, so it holds the read lock of the connection: it
+   * keeps a login or key replacement away until it settled. A second request
+   * during a running refresh joins it instead of listing the models again.
+   */
   public run(id: string): Promise<AgentModelCatalog> {
     return this.track(
-      this.dependencies.operations.run(id, "check", () => this.execute(id)),
+      this.dependencies.operations.read(id, "catalog", () => this.execute(id)),
     );
   }
 
@@ -87,7 +97,7 @@ export class AgentCatalogRefresh {
    * Loads the model list right after a confirmed access.
    * @param id - A connection whose access check or sign-in just succeeded.
    * @remarks
-   * The caller already holds this connection's operation lock. A provider
+   * The caller already holds this connection's login or read lock. A provider
    * without a catalog or a failed listing never fails the access that
    * triggered it; the listing error is stored with the catalog as usual.
    */

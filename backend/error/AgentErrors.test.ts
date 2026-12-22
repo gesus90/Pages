@@ -11,6 +11,7 @@ import {
 import { AcpCleanupUnconfirmedError } from "@/backend/error/AcpCleanupUnconfirmedError";
 import { AgentAssetError } from "@/backend/error/AgentAssetError";
 import { AgentAssetReferenceError } from "@/backend/error/AgentAssetReferenceError";
+import { AgentBusyError } from "@/backend/error/AgentBusyError";
 import { AgentPlanActiveRunError } from "@/backend/error/AgentPlanActiveRunError";
 import { AgentPlanCallBlockedError } from "@/backend/error/AgentPlanCallBlockedError";
 import { PLAN_CALL_ERROR_MESSAGES } from "@/backend/error/AgentPlanCallErrorMessages";
@@ -52,6 +53,27 @@ describe("agent errors", () => {
   it("names the skipped step and denies access without details", () => {
     expect(new AgentPlanSkippedStepError("n1").nodeId).toBe("n1");
     expect(new AgentAccessDeniedError().name).toBe("AgentAccessDeniedError");
+  });
+
+  it("names what a busy connection waits for", () => {
+    const login = new AgentBusyError("login");
+    expect(login).toBeInstanceOf(AgentError);
+    expect(login.name).toBe("AgentBusyError");
+    expect(login.code).toBe("login_in_progress");
+    expect(login.detail).toEqual({ reason: "login", executions: 0 });
+    expect(login.message).toContain("login is running");
+
+    for (const reason of ["write", "read"] as const) {
+      const error = new AgentBusyError(reason);
+      expect(error.code).toBe("check_in_progress");
+      expect(error.detail).toEqual({ reason, executions: 0 });
+      expect(error.message).not.toBe(AGENT_ERROR_MESSAGES.check_in_progress);
+    }
+
+    const runs = new AgentBusyError("executions", 2);
+    expect(runs.code).toBe("check_in_progress");
+    expect(runs.detail).toEqual({ reason: "executions", executions: 2 });
+    expect(runs.message).toContain("right now: 2.");
   });
 });
 
