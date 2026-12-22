@@ -8,6 +8,7 @@ import runnerApi from "@/scripts/runner/api.mjs?raw";
 import runnerFullEnvironment from "@/scripts/runner/full-environment.mjs?raw";
 import runnerGitHub from "@/scripts/runner/github.mjs?raw";
 import runnerCli from "@/scripts/runner/cli.mjs?raw";
+import runnerCliCatalog from "@/scripts/runner/cli-catalog.mjs?raw";
 import runnerPages from "@/scripts/runner/pages.mjs?raw";
 import runnerAssetReturn from "@/scripts/runner/asset-return.mjs?raw";
 import runnerAntigravity from "@/scripts/runner/antigravity.mjs?raw";
@@ -61,6 +62,7 @@ export const setupScript = setupTemplate
   .replace("__PAGES_RUNNER_API__", () => runnerApi)
   .replace("__PAGES_RUNNER_FULL_ENVIRONMENT__", () => runnerFullEnvironment)
   .replace("__PAGES_RUNNER_CLI__", () => runnerCli)
+  .replace("__PAGES_RUNNER_CLI_CATALOG__", () => runnerCliCatalog)
   .replace("__PAGES_RUNNER_PAGES__", () => runnerPages)
   .replace("__PAGES_RUNNER_ASSET_RETURN__", () => runnerAssetReturn)
   .replace("__PAGES_RUNNER_OPENCODE__", () => runnerOpenCode)
@@ -107,6 +109,7 @@ const files = {
   "full-environment.mjs": runnerFullEnvironment,
   "github.mjs": runnerGitHub,
   "cli.mjs": runnerCli,
+  "cli-catalog.mjs": runnerCliCatalog,
   "pages.mjs": runnerPages,
   "asset-return.mjs": runnerAssetReturn,
   "antigravity.mjs": runnerAntigravity,

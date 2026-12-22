@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { readCliModels, requireCliSelection } from "./cli-catalog.mjs";
 import { pagesRequest } from "./pages.mjs";
 import { localCliEnvironment } from "./local-accounts.mjs";
 import { browserServer } from "./browser.mjs";
@@ -108,41 +110,6 @@ function inspect(tool, args, input, context = {}) {
   });
 }
 
-function modelsOf(tool, stdout) {
-  if (tool === "codex") {
-    const entries = JSON.parse(stdout).models;
-    if (!Array.isArray(entries)) return [];
-    return entries
-      .filter((entry) => entry.visibility === "list")
-      .map((entry) => ({
-        id: entry.slug,
-        name: entry.display_name ?? entry.slug,
-        reasoningEfforts: (entry.supported_reasoning_levels ?? []).map(
-          (level) => level.effort,
-        ),
-      }));
-  }
-  const reply = stdout
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line))
-    .find(
-      (message) =>
-        message.type === "control_response" &&
-        message.response?.request_id === "pages-model-catalog",
-    );
-  const entries = reply?.response?.response?.models;
-  if (reply?.response?.subtype !== "success" || !Array.isArray(entries))
-    return [];
-  return entries
-    .filter((entry) => !entry.disabled)
-    .map((entry) => ({
-      id: entry.resolvedModel ?? entry.value,
-      name: entry.displayName ?? entry.value,
-      reasoningEfforts: entry.supportedEffortLevels ?? [],
-    }));
-}
-
 function catalogArguments(tool) {
   if (tool === "codex") return ["debug", "models"];
   return [
@@ -158,20 +125,6 @@ function catalogArguments(tool) {
     "--no-session-persistence",
     "--safe-mode",
   ];
-}
-
-function validModel(model) {
-  return (
-    typeof model.id === "string" &&
-    /^[a-zA-Z0-9/~_.:+-]{1,200}$/.test(model.id) &&
-    typeof model.name === "string" &&
-    /^[^\p{Cc}]{1,200}$/u.test(model.name) &&
-    Array.isArray(model.reasoningEfforts) &&
-    model.reasoningEfforts.length <= 10 &&
-    model.reasoningEfforts.every(
-      (effort) => typeof effort === "string" && /^[a-z_]{1,40}$/.test(effort),
-    )
-  );
 }
 
 function claudeStatus(stdout) {
@@ -251,14 +204,7 @@ export async function cliInventory(context = {}) {
           input,
           context,
         );
-        if (catalog.ok)
-          entry.models = [
-            ...new Map(
-              modelsOf(tool, catalog.stdout)
-                .filter(validModel)
-                .map((model) => [model.id, model]),
-            ).values(),
-          ].slice(0, 1000);
+        if (catalog.ok) entry.models = readCliModels(tool, catalog.stdout);
       }
     } catch {
       // A failed status or picker stays unknown/empty, without leaking CLI diagnostics.
@@ -438,23 +384,10 @@ async function spawnOpenCode(command, jobId, signal, folder) {
     ...context?.environment,
     ...(context?.auth ? { OPENCODE_AUTH_CONTENT: context.auth } : {}),
   };
-  const inventory = program.linkedProvider
-    ? null
-    : await openCodeInventory(environment, { signal });
-  const model = inventory?.models.find((entry) => entry.id === program.model);
-  if (
-    !program.linkedProvider &&
-    (!inventory ||
-      inventory.acp?.status === "incompatible" ||
-      (!command.managed?.connectionId &&
-        !command.managed?.ownerId &&
-        inventory.catalogRevision !== program.route.catalogRevision) ||
-      !model ||
-      (program.reasoningEffort !== null &&
-        !model.reasoningEfforts.includes(program.reasoningEffort)) ||
-      !["read_only", "yolo", "full_environment"].includes(program.access))
-  )
-    throw new Error("CLI selection unavailable");
+  if (!program.linkedProvider) {
+    const inventory = await openCodeInventory(environment, { signal });
+    requireCliSelection(command, inventory);
+  }
   signal.throwIfAborted();
   const servers = await cliMcpServers(command, folder, jobId);
   return spawn(process.execPath, openCodeCommand(), {
@@ -478,73 +411,6 @@ async function spawnOpenCode(command, jobId, signal, folder) {
   });
 }
 
-const ANTIGRAVITY_FAILURE_CODES = new Set([
-  "antigravity_acp_unsupported",
-  "antigravity_configuration_unmanaged",
-  "provider_auth_failed",
-  "plan_model_unavailable",
-  "plan_reasoning_unsupported",
-]);
-
-function antigravitySelectionFailure(message, failureCode) {
-  return Object.assign(new Error(message), { failureCode });
-}
-
-function requireAntigravitySelection(command, inventory, inventoryError) {
-  const program = command.program;
-  if (
-    inventory?.authentication === "not_logged_in" ||
-    inventoryError?.pagesCode === "provider_auth_failed"
-  )
-    throw antigravitySelectionFailure(
-      "Runner Antigravity account login required",
-      "provider_auth_failed",
-    );
-  if (ANTIGRAVITY_FAILURE_CODES.has(inventoryError?.pagesCode))
-    throw antigravitySelectionFailure(
-      "Antigravity selection unavailable; update the runner or reconnect this execution context",
-      inventoryError.pagesCode,
-    );
-  if (inventory?.acp?.status !== "verified")
-    throw antigravitySelectionFailure(
-      "Antigravity ACP adapter unsupported or unavailable",
-      "antigravity_acp_unsupported",
-    );
-  if (inventory.authentication !== "authenticated")
-    throw antigravitySelectionFailure(
-      "Runner could not verify the Antigravity status check",
-      "cli_check_failed",
-    );
-  if (
-    !command.managed?.connectionId &&
-    !command.managed?.ownerId &&
-    inventory.catalogRevision !== program.route.catalogRevision
-  )
-    throw antigravitySelectionFailure(
-      "Antigravity catalog changed before start",
-      "plan_context_changed",
-    );
-  const model = inventory.models.find((entry) => entry.id === program.model);
-  if (!model)
-    throw antigravitySelectionFailure(
-      `Antigravity model ${program.model} unavailable`,
-      "plan_model_unavailable",
-    );
-  if (
-    program.reasoningEffort !== null &&
-    !model.reasoningEfforts.includes(program.reasoningEffort)
-  )
-    throw antigravitySelectionFailure(
-      `Antigravity reasoning effort ${program.reasoningEffort} unsupported`,
-      "plan_reasoning_unsupported",
-    );
-  if (!["read_only", "yolo", "full_environment"].includes(program.access))
-    throw antigravitySelectionFailure(
-      "Antigravity execution access unsupported",
-      "plan_context_changed",
-    );
-}
-
 async function spawnAntigravity(command, jobId, signal, folder) {
   const program = command.program;
   const environment = {
@@ -558,7 +424,7 @@ async function spawnAntigravity(command, jobId, signal, folder) {
       inventoryError = error;
     },
   });
-  requireAntigravitySelection(command, inventory, inventoryError);
+  requireCliSelection(command, inventory, inventoryError);
   signal.throwIfAborted();
   const servers = await cliMcpServers(command, folder, jobId);
   return spawn(process.execPath, antigravityCommand(), {
@@ -646,25 +512,7 @@ export async function spawnCli(command, jobId, signal, folder) {
       },
     })
   ).find((entry) => entry.tool === tool);
-  const model = inventory?.models.find((entry) => entry.id === program.model);
-  if (inventory?.authentication === "not_logged_in")
-    throw Object.assign(new Error("Runner agent account login required"), {
-      failureCode: "provider_auth_failed",
-    });
-  if (inventory?.authentication !== "authenticated")
-    throw Object.assign(
-      new Error(`Runner could not run the ${tool} status check`),
-      { failureCode: "cli_check_failed" },
-    );
-  if (
-    (!command.managed?.ownerId &&
-      inventory.catalogRevision !== program.route.catalogRevision) ||
-    !model ||
-    (program.reasoningEffort !== null &&
-      !model.reasoningEfforts.includes(program.reasoningEffort)) ||
-    !["read_only", "yolo", "full_environment"].includes(program.access)
-  )
-    throw new Error("CLI selection unavailable");
+  requireCliSelection(command, inventory);
   signal.throwIfAborted();
   const mcpArguments = await pagesArguments(command, folder, jobId);
   return spawn(

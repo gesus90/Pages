@@ -711,9 +711,20 @@ einem privaten Release, spätere Pages-Versionen bieten ihn über den lokalen,
 authentifizierten Kanal an. Der Installer startet einen bereits aktiven Runner
 nicht pauschal neu. Die lokale Loopback-Adresse bleibt unverändert.
 
-Unterstützt werden die aktuelle Version `1.25.6` und die vorherigen Versionen
-`1.25.5`, `1.25.4`, `1.25.3`, `1.25.2`, `1.25.1`, `1.25.0`, `1.24.1` und
-`1.24.0`, jeweils für ihre tatsächlich gemeldeten Fähigkeiten.
+Ab Version `1.25.7` liest der lokale Runner für Codex und Claude bei jeder
+Inventaraktualisierung `members[cli].current` aus `tools/pairs/<cli>.json`.
+Nur wenn diese Datei fehlt, nutzt er `tools/<cli>/active.json`. Er überspringt
+ungültige oder fehlende Programmverzeichnisse. Die verwalteten Verzeichnisse
+stehen für Inventar und Jobstart vor dem Suchpfad des Hosts.
+
+Lehnt der Runner eine CLI-Auswahl beim Katalogabgleich vor dem Start ab, meldet er
+`plan_model_unavailable` für ein fehlendes Modell, `plan_reasoning_unsupported`
+für eine nicht unterstützte Reasoning-Stufe und `plan_context_changed` für eine
+abweichende Katalogrevision oder eine unzulässige Zugriffsstufe.
+
+Unterstützt werden die aktuelle Version `1.25.7` und die vorherigen Versionen
+`1.25.6`, `1.25.5`, `1.25.4`, `1.25.3`, `1.25.2`, `1.25.1`, `1.25.0`, `1.24.1`
+und `1.24.0`, jeweils für ihre tatsächlich gemeldeten Fähigkeiten.
 Antigravity-Jobs nimmt Pages erst ab Runner `1.25.5` an: Ein Runner behält das
 Worker-Skript seiner installierten Version, und das Skript älterer Versionen
 fordert mit `eagerMcpServers` jedes Pages-Werkzeug vorab an. `agy acp` verwirft

@@ -87,32 +87,57 @@ export function localCliEnvironment(home) {
   };
 }
 
+async function localToolGeneration(root, id) {
+  if (id === "codex" || id === "claude") {
+    try {
+      const pair = await readFile(join(root, "pairs", `${id}.json`), "utf8");
+      // A published pair can explicitly remove a member. Never revive its old generation.
+      return JSON.parse(pair)?.members?.[id]?.current;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const pointer = await readFile(join(root, id, "active.json"), "utf8");
+  return JSON.parse(pointer)?.current;
+}
+
+async function localToolDirectory(root, id) {
+  try {
+    const name = await localToolGeneration(root, id);
+    if (
+      typeof name !== "string" ||
+      !/^[\w.-]+$/u.test(name) ||
+      [".", ".."].includes(name)
+    )
+      return null;
+    const segments = [id, "releases", name];
+    if (id !== "antigravity_acp") segments.push("node_modules", ".bin");
+    let directory = root;
+    for (const segment of segments) {
+      directory = join(directory, segment);
+      if (!(await lstat(directory)).isDirectory()) return null;
+    }
+    return directory;
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      ["ENOENT", "ENOTDIR", "EISDIR", "ENAMETOOLONG", "ELOOP"].includes(
+        error.code,
+      )
+    )
+      return null;
+    throw error;
+  }
+}
+
 /** The program folders of the active managed CLI generations, without installing or changing one. */
 export async function localToolDirectories(root) {
   if (typeof root !== "string" || !root.startsWith("/"))
     throw new Error("Local tool directory required");
   const directories = [];
   for (const id of ["codex", "claude", "opencode", "antigravity_acp"]) {
-    const pointer = await readFile(join(root, id, "active.json"), "utf8").catch(
-      (error) => {
-        if (error.code === "ENOENT") return null;
-        throw error;
-      },
-    );
-    if (!pointer) continue;
-    const name = JSON.parse(pointer).current;
-    if (
-      typeof name !== "string" ||
-      !/^[\w.-]+$/u.test(name) ||
-      [".", ".."].includes(name)
-    )
-      throw new Error("Invalid local tool generation");
-    const release = join(root, id, "releases", name);
-    directories.push(
-      id === "antigravity_acp"
-        ? release
-        : join(release, "node_modules", ".bin"),
-    );
+    const directory = await localToolDirectory(root, id);
+    if (directory) directories.push(directory);
   }
   return directories;
 }

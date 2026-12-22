@@ -378,6 +378,8 @@ async function checkedCommand(job, folder) {
   return command;
 }
 
+const STORAGE_ERROR_CODES = ["ENOSPC", "EDQUOT", "EACCES", "EROFS", "EIO"];
+
 function outputFailure(error) {
   const reasons = [
     "event_limit",
@@ -388,10 +390,9 @@ function outputFailure(error) {
   ];
   if (reasons.includes(error.reason)) return { reason: error.reason };
   if (error instanceof TypeError) return { reason: "protocol" };
-  const codes = ["ENOSPC", "EDQUOT", "EACCES", "EROFS", "EIO"];
   return {
     reason: "storage",
-    storageError: codes.includes(error.code)
+    storageError: STORAGE_ERROR_CODES.includes(error.code)
       ? error.code
       : "journal_write_failed",
   };
@@ -677,6 +678,11 @@ async function executeWorker(folder) {
       signal: controller.signal,
     });
   } catch (error) {
+    const isStorageError = STORAGE_ERROR_CODES.includes(error.code);
+    // A rejected CLI selection has a failure code and no process failure.
+    let { reason = "spawn" } = error;
+    if (controller.signal.aborted) reason = String(controller.signal.reason);
+    else if (isStorageError) reason = "storage";
     result = {
       ...(isPreparingPages
         ? {
@@ -688,14 +694,8 @@ async function executeWorker(folder) {
       exitCode: null,
       signal: null,
       ...(error.failureCode ? { failureCode: error.failureCode } : {}),
-      ...(["ENOSPC", "EDQUOT", "EACCES", "EROFS", "EIO"].includes(error.code)
-        ? { storageError: error.code }
-        : {}),
-      reason: controller.signal.aborted
-        ? String(controller.signal.reason)
-        : ["ENOSPC", "EDQUOT", "EACCES", "EROFS", "EIO"].includes(error.code)
-          ? "storage"
-          : (error.reason ?? "spawn"),
+      ...(isStorageError ? { storageError: error.code } : {}),
+      reason,
     };
   } finally {
     await controller.close();

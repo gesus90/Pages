@@ -424,6 +424,11 @@ cat > "$cli_temporary" <<'CLI'
 __PAGES_RUNNER_CLI__
 CLI
 mv -f -- "$cli_temporary" "$runner_directory/cli.mjs"
+cli_catalog_temporary=$(mktemp "$runner_directory/.cli-catalog.XXXXXX")
+cat > "$cli_catalog_temporary" <<'CLICATALOG'
+__PAGES_RUNNER_CLI_CATALOG__
+CLICATALOG
+mv -f -- "$cli_catalog_temporary" "$runner_directory/cli-catalog.mjs"
 pages_temporary=$(mktemp "$runner_directory/.pages.XXXXXX")
 cat > "$pages_temporary" <<'PAGES'
 __PAGES_RUNNER_PAGES__
