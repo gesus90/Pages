@@ -16,11 +16,14 @@ interface AntigravityQuotaProbeDependencies {
 /**
  * Asks Antigravity for the current quota groups of a connection and stores them.
  * @remarks
- * The query is the CLI's print-mode `/usage` command in the connection's own
- * sign-in context, a command that answers without a model turn, so a query
- * uses none of the quota it reads. A connection whose session is running is not asked,
- * so a running answer finishes undisturbed. The scheduling of the queries is
- * that of {@link ProviderQuotaProbe}.
+ * The query is the CLI's print-mode `/usage` command with the connection's
+ * own sign-in, a command that answers without a model turn, so a query uses
+ * none of the quota it reads. While a session of the connection is running,
+ * the query runs beside it in a private usage home, so a running answer
+ * finishes undisturbed and the card still gets current figures. The answer is
+ * stored by the probe itself, not by the request that asked, so a request
+ * that ends early does not lose it. The scheduling of the queries is that of
+ * {@link ProviderQuotaProbe}.
  */
 export class AntigravityQuotaProbe {
   private readonly dependencies: AntigravityQuotaProbeDependencies;
@@ -58,13 +61,15 @@ export class AntigravityQuotaProbe {
     const { reader, repository } = this.dependencies;
     const groups = await reader.readAntigravityUsage(connection, signal);
     const observedAt = this.now().toISOString();
+    // The card's figures come first, so a failed measurement never leaves
+    // them at an older reading.
+    await repository.replaceReading(connection.id, groups, observedAt);
     await this.dependencies.measurements.record({
       connectionId: connection.id,
       credentialRevision: connection.cliLoggedInAt,
       at: observedAt,
       reading: { provider: "antigravity", groups },
     });
-    await repository.replaceReading(connection.id, groups, observedAt);
   }
 
   private now(): Date {

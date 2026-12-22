@@ -21,8 +21,9 @@ const USAGE_HOME_DIRECTORY = "usage-homes";
 /**
  * A private home for one usage query that runs beside a native session.
  * @remarks
- * It holds nothing but a copy of the connection's login file, so the query
- * reads and writes none of the files the session works with.
+ * It holds nothing but a copy of the connection's login file and of the few
+ * settings the query reads beside it, so the query reads and writes none of
+ * the files the session works with.
  */
 export interface CliUsageHome {
   readonly home: CliHome;
@@ -45,13 +46,32 @@ function isMissing(error: unknown): boolean {
   );
 }
 
-async function readLogin(file: string): Promise<Buffer | null> {
+async function readIfPresent(file: string): Promise<Buffer | null> {
   try {
     return await readFile(file);
   } catch (error: unknown) {
     if (isMissing(error)) return null;
     throw error;
   }
+}
+
+/** Reads those of the query's settings files that the connection has. */
+async function readSettings(
+  connection: CliHome,
+  settingsFiles: readonly string[],
+): Promise<ReadonlyMap<string, Buffer>> {
+  const settings = new Map<string, Buffer>();
+  for (const name of settingsFiles) {
+    const content = await readIfPresent(path.join(connection.config, name));
+    if (content !== null) settings.set(name, content);
+  }
+  return settings;
+}
+
+/** Writes one copy, with the folders above it inside the query's home. */
+async function writeCopy(file: string, content: Buffer): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, content, { mode: 0o600, flag: "wx" });
 }
 
 /**
@@ -69,9 +89,9 @@ async function adoptRefreshedLogin(
   copy: string,
   original: Buffer,
 ): Promise<void> {
-  const refreshed = await readLogin(copy);
+  const refreshed = await readIfPresent(copy);
   if (refreshed === null || refreshed.equals(original)) return;
-  const current = await readLogin(source);
+  const current = await readIfPresent(source);
   if (current === null || !current.equals(original)) return;
   const staging = `${source}.${randomUUID()}.tmp`;
   try {
@@ -86,7 +106,11 @@ async function adoptRefreshedLogin(
 /**
  * Prepares a private home with a copy of the connection's login.
  * @param connection - The connection's own home.
- * @param credentialFile - Name of the login file inside the connection's configuration folder.
+ * @param credentialFile - Path of the login file below the connection's
+ * configuration folder, such as `auth.json` or
+ * `antigravity-acp/antigravity-oauth-token`.
+ * @param settingsFiles - Paths of further files below that folder the query
+ * reads; each is copied when it exists and never handed back.
  * @returns The home of the query and the way to end it.
  * @throws {AgentError} `cli_not_logged_in` when the connection has no login
  * file, `cli_not_executable` when the home cannot be created.
@@ -94,10 +118,12 @@ async function adoptRefreshedLogin(
 export async function prepareCliUsageHome(
   connection: CliHome,
   credentialFile: string,
+  settingsFiles: readonly string[] = [],
 ): Promise<CliUsageHome> {
   const source = path.join(connection.config, credentialFile);
-  const original = await readLogin(source);
+  const original = await readIfPresent(source);
   if (original === null) throw new AgentError("cli_not_logged_in");
+  const settings = await readSettings(connection, settingsFiles);
   const parent = pagesTempDirectory(USAGE_HOME_DIRECTORY);
   let root: string;
   try {
@@ -120,7 +146,9 @@ export async function prepareCliUsageHome(
       await mkdir(directory, { mode: 0o700 });
     for (const name of ["config", "data", "state"])
       await mkdir(path.join(home.home, name), { mode: 0o700 });
-    await writeFile(copy, original, { mode: 0o600, flag: "wx" });
+    await writeCopy(copy, original);
+    for (const [name, content] of settings)
+      await writeCopy(path.join(home.config, name), content);
   } catch (error: unknown) {
     logCaughtError("CliUsageHome", error);
     await rm(root, { recursive: true, force: true });

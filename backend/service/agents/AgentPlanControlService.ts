@@ -10,7 +10,7 @@ import { AgentPlanWorkspaceConflictError } from "@/backend/error/AgentPlanWorksp
 import { isSamePlanTarget } from "@/definition/AgentPlanTarget";
 import { AgentPlanRecoveryError } from "@/backend/error/AgentPlanRecoveryError";
 import { RemoteError } from "@/backend/error/RemoteErrors";
-import { planControl } from "./AgentPlanControl";
+import { canStopPlanRun, planControl } from "./AgentPlanControl";
 import {
   resumeBlockFromIssue,
   resumeBlockFromRecovery,
@@ -111,6 +111,16 @@ function isRunInProgress(run: AgentPlanRun): boolean {
     run.status === "pausing" ||
     run.status === "stopping"
   );
+}
+
+/** Answers a question about a holder's plan; a plan the reader may not read answers `denied`. */
+async function askHolder<T>(question: () => Promise<T>, denied: T): Promise<T> {
+  try {
+    return await question();
+  } catch (error: unknown) {
+    if (!(error instanceof AgentError)) throw error;
+    return denied;
+  }
 }
 
 /** Server-side action availability, including current graph and execution-context refusals. */
@@ -216,7 +226,7 @@ export class AgentPlanControlService {
   ): Promise<AgentPlanControl["workspaceLocks"]> {
     const locks = this.dependencies.workspaceLocks;
     if (!locks) return undefined;
-    // Both questions about one holder plan share one read of its access.
+    // Every question about one holder plan shares one read of its access.
     const holders = new Map<string, Promise<AgentPlanView>>();
     const holderOf = (run: AgentPlanRun): Promise<AgentPlanView> => {
       const known = holders.get(run.planId);
@@ -228,21 +238,22 @@ export class AgentPlanControlService {
     return locks.views(
       plan.id,
       resources,
-      async (run) => {
-        try {
-          return canReleasePlanWorkspaceLocks(await holderOf(run), userId);
-        } catch (error: unknown) {
-          if (!(error instanceof AgentError)) throw error;
-          return null;
-        }
-      },
-      async (run) => {
-        try {
-          return canForceReleasePlanWorkspaceLocks(await holderOf(run));
-        } catch (error: unknown) {
-          if (!(error instanceof AgentError)) throw error;
-          return false;
-        }
+      (run) =>
+        askHolder<boolean | null>(
+          async () => canReleasePlanWorkspaceLocks(await holderOf(run), userId),
+          null,
+        ),
+      {
+        canForceRelease: (run) =>
+          askHolder(
+            async () => canForceReleasePlanWorkspaceLocks(await holderOf(run)),
+            false,
+          ),
+        canStop: (run) =>
+          askHolder(
+            async () => canStopPlanRun(await holderOf(run), run, userId),
+            false,
+          ),
       },
     );
   }

@@ -74,6 +74,21 @@ export function canIdentifyPlanRun(
   );
 }
 
+/**
+ * Whether the reader may stop this run, also one that is not the newest of its plan.
+ * @param plan - The plan of the run as the reader sees it.
+ * @param run - The run in question.
+ * @param userId - The reader.
+ * @returns The same answer the plan's own Stop gives for its newest run.
+ */
+export function canStopPlanRun(
+  plan: AgentPlanView,
+  run: AgentPlanRun,
+  userId: string,
+): boolean {
+  return canIdentifyPlanRun(plan, run, userId) && isStoppable(run);
+}
+
 /** Derives every action from durable state and current ownership; read-only never mutates. */
 export function planControl(
   plan: AgentPlanView,

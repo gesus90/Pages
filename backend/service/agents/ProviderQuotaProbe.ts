@@ -43,9 +43,9 @@ const BUSY_CODE: AgentErrorCode = "check_in_progress";
 
 /**
  * The result of one usage query of a connection: read and stored, not asked
- * because a running session holds the sign-in (`busy`; Claude and Codex
- * queries run beside a session and never end so), not askable without
- * a sign-in (`signed_out`), or failed with a code.
+ * because a running session holds the sign-in (`busy`; Claude, Codex and
+ * Antigravity queries run beside a session and never end so), not askable
+ * without a sign-in (`signed_out`), or failed with a code.
  */
 export type QuotaProbeOutcome =
   | { readonly status: "read" }
@@ -185,7 +185,9 @@ export class ProviderQuotaProbe {
         return { status: "busy" };
       if (error instanceof AgentError && SIGNED_OUT_CODES.has(error.code))
         return { status: "signed_out" };
-      logCaughtError(this.dependencies.component, error);
+      // A failure after the provider answered, such as securing the home or
+      // storing the reading, drops that answer; it must reach the server log.
+      logCaughtError(this.dependencies.component, error, "warn");
       return {
         status: "failed",
         errorCode:

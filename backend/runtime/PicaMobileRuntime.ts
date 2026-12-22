@@ -10,6 +10,7 @@ import { PagesPicaMobileCalendar } from "@/backend/service/mobile/calendar/Pages
 import { PagesPicaMobileChat } from "@/backend/service/mobile/chat/PagesPicaMobileChat";
 import { PagesPicaMobileConversations } from "@/backend/service/mobile/conversations/PagesPicaMobileConversations";
 import { PagesPicaMobileNotifications } from "@/backend/service/mobile/notifications/PagesPicaMobileNotifications";
+import { PagesPicaMobilePicaSettings } from "@/backend/service/mobile/pica/PicaMobilePicaSettingsProvider";
 import { PagesPicaMobilePlans } from "@/backend/service/mobile/plans/PagesPicaMobilePlans";
 import { PagesPicaMobilePlanControl } from "@/backend/service/mobile/plans/PagesPicaMobilePlanControl";
 import { PagesPicaMobilePlanEdit } from "@/backend/service/mobile/plans/PagesPicaMobilePlanEdit";
@@ -74,6 +75,21 @@ function createMobileTickets(): PagesPicaMobileTickets {
     return {
       authService: services.authService,
       taskService: services.taskService,
+    };
+  });
+}
+
+/**
+ * Reads and saves the Pica settings for `pica.settings.v1` through the
+ * service of the web settings, which also stops running Pica sessions.
+ */
+function createMobilePicaSettings(): PagesPicaMobilePicaSettings {
+  return new PagesPicaMobilePicaSettings(async () => {
+    const services = await getApplicationServices();
+
+    return {
+      authService: services.authService,
+      picaSettingsService: services.picaSettingsService,
     };
   });
 }
@@ -197,6 +213,7 @@ function createGateway(
     calendar: createMobileCalendar(),
     usage: createMobileUsage(),
     tickets: createMobileTickets(),
+    picaSettings: createMobilePicaSettings(),
     serverVersion: PAGES_VERSION,
     listenAddress: runtime.getConfig().listenAddress,
     relay: createRelay(runtime.getConfig()),

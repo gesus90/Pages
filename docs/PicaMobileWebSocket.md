@@ -10,6 +10,10 @@ auf Anfrage.
 [`tickets.v1`](#erweiterung-ticketsv1) liefert ein Ticket, das das Konto lesen
 darf, samt seinen sichtbaren Teilaufgaben auf Anfrage, nur lesend.
 
+[`pica.settings.v1`](#erweiterung-picasettingsv1) lässt Agent-Administratoren
+die systemweite Pica-Einstellung (An/Aus, Modell und Reasoning) über denselben
+Dienst wie die Agent-Einstellungen im Web lesen und speichern.
+
 ## Einrichtung durch einen Administrator
 
 Einstellungen → Verbindungen zeigt Administratoren im Admin-Modus oben die Karte „Pica Mobile“:
@@ -164,7 +168,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 }
 ```
 
-`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`), `currentRevision` (bei `conflict` von `plan_run_control` und von `plans.edit.v1`), `reason` (bei `invalid_request` von `plans.edit.v1` und bei einer abgelehnten `release` von `plans.control.release.v1`, soweit sie einen Grund nennt: der Pages-Code der Ablehnung) und `plan` (bei `conflict` und `plan_locked` von `plans.edit.v1`: der Plan, wie er jetzt ist). Bei einem Konflikt mit [plans.edit.models.v1](#erweiterung-planseditmodelsv1) kommen `changedBy` und `changedAt` hinzu.
+`message` ist englischer Entwicklertext; die App zeigt eigene Texte zum `code`. Zusatzfelder: `supportedVersions` (bei `unsupported_version`), `retryAfterSeconds` (bei `too_many_attempts`), `currentRevision` (bei `conflict` von `plan_run_control`, von `plans.edit.v1` und von `pica_settings_save`), `reason` (bei `invalid_request` von `plans.edit.v1` und von `pica_settings_save` und bei einer abgelehnten `release` von `plans.control.release.v1`, soweit sie einen Grund nennt: der Pages-Code der Ablehnung) und `plan` (bei `conflict` und `plan_locked` von `plans.edit.v1`: der Plan, wie er jetzt ist). Bei einem Konflikt mit [plans.edit.models.v1](#erweiterung-planseditmodelsv1) kommen `changedBy` und `changedAt` hinzu.
 
 ### Fehlercodes
 
@@ -184,7 +188,7 @@ Pages prüft in dieser Reihenfolge: gültiges JSON-Objekt, `version` ganzzahlig 
 
 Fünf abgelehnte Nachrichten in Folge trennen die Verbindung (Code 1008, „Too many rejected messages“); eine gültige Nachricht setzt den Zähler zurück. Auch `busy` zählt als Ablehnung; die Grenzen und das Verhalten bei einem Stau beschreibt [Startanfragen und Warteschlange](#startanfragen-und-warteschlange).
 
-Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `calendar.v1`, `plans.control.v1` und `plans.edit.v1`, `conflict` von `plans.control.v1` und `plans.edit.v1` sowie `plan_locked` von `plans.edit.v1` lassen die Verbindung bestehen; ihre Bedeutung beschreiben die Abschnitte der Erweiterungen. `plan_run_control` ergibt bei einem Pages ohne `plans.control.v1` `unknown_type`.
+Die fachlichen Ablehnungen `forbidden`, `not_found` und `invalid_request` von `calendar.v1`, `plans.control.v1` und `plans.edit.v1`, `forbidden`, `conflict` und `invalid_request` von `pica.settings.v1`, `conflict` von `plans.control.v1` und `plans.edit.v1` sowie `plan_locked` von `plans.edit.v1` lassen die Verbindung bestehen; ihre Bedeutung beschreiben die Abschnitte der Erweiterungen. `plan_run_control` ergibt bei einem Pages ohne `plans.control.v1` `unknown_type`, ebenso `pica_settings_get` und `pica_settings_save` bei einem Pages, das den Dienst der Pica-Einstellungen nicht anbindet.
 
 ## Erweiterung dashboard.v1
 
@@ -1359,6 +1363,7 @@ Mit `plan_edit_get` und dem Payload `{ "planId": "…", "models": true }` erhäl
     "connectionId": "…",
     "connectionName": "Codex",
     "location": "local",
+    "provider": "codex_cli",
     "model": "example",
     "label": "Beispiel"
   },
@@ -1368,6 +1373,8 @@ Mit `plan_edit_get` und dem Payload `{ "planId": "…", "models": true }` erhäl
 ```
 
 `model` ist `null`, wenn der Knoten keine zuordenbare Auswahl hat. `reasoningEffort: null` bezeichnet den Standard der Verbindung. Ist die Verbindung, das Modell oder die gespeicherte Stufe für das Konto nicht mehr verfügbar, bleibt der gespeicherte Wert erhalten und `reasoningOffered` ist `false`. Die App zeigt den Wert mit einer Warnung. Lesen speichert nichts.
+
+`provider` nennt den Anbieter der Modellverbindung, damit die App das passende Logo zeigt. Pages nimmt ihn vom Modell im Katalog des Kontos. Bietet Pages das Modell nicht mehr an, steht hier der Anbieter, der mit dem Schritt gespeichert ist. Ist keiner bekannt, fehlt das Feld; Pages leitet ihn nie aus dem Modellnamen ab. Die Werte sind dieselben wie in [plan_models](#plan_models_get-und-plan_models).
 
 Auch `plan_stack_save` und `plan_start` akzeptieren `models: true` für die zurückgegebenen Pläne und Konflikte. Ohne dieses Feld behalten die bisherigen Anfragen ihre bisherigen Antworten. Die Ablaufdaten laufender oder beendeter Läufe bleiben unverändert.
 
@@ -1383,6 +1390,7 @@ Die App schickt `plan_models_get` mit `{ "planId": "…" }`. Pages prüft das Si
       "connectionId": "…",
       "connectionName": "Codex",
       "location": "local",
+      "provider": "codex_cli",
       "models": [
         {
           "model": "example",
@@ -1390,12 +1398,25 @@ Die App schickt `plan_models_get` mit `{ "planId": "…" }`. Pages prüft das Si
           "reasoningEfforts": ["low", "high"]
         }
       ]
+    },
+    {
+      "connectionId": "runner-…",
+      "connectionName": "Runner / claude",
+      "location": "remote",
+      "provider": "claude_code",
+      "models": [
+        {
+          "model": "example-remote",
+          "label": "Beispiel",
+          "reasoningEfforts": []
+        }
+      ]
     }
   ]
 }
 ```
 
-`location` ist `local` oder `remote`. Falls nur bestimmte Knoten die Verbindung verwenden können, enthält sie zusätzlich `nodeIds`. Dann bietet die App sie nur an diesen Knoten an. Dabei gelten das Ausführungsziel des Knotens oder Plans und die Anbieterregel seiner Gruppe. Die App übernimmt `connectionId` unverändert aus der Liste. Bei einem Runner unterscheidet der Schlüssel auch Arbeitsbereich, Werkzeug und Konto.
+`location` ist `local` oder `remote`. `provider` ist die Anbieterkennung der Verbindung aus dem Katalog: `claude_code`, `codex_cli`, `antigravity`, `opencode`, `openrouter`, `openai`, `google_ai_studio` oder `anthropic`. Eine Remote-Verbindung sendet denselben Wert wie eine lokale, etwa `claude_code`; Konto und Pfad des Runners nennt das Feld nicht. Ist kein Anbieter bekannt, fehlt das Feld. Die App zeigt dann das allgemeine Symbol. Falls nur bestimmte Knoten die Verbindung verwenden können, enthält sie zusätzlich `nodeIds`. Dann bietet die App sie nur an diesen Knoten an. Dabei gelten das Ausführungsziel des Knotens oder Plans und die Anbieterregel seiner Gruppe. Die App übernimmt `connectionId` unverändert aus der Liste. Bei einem Runner unterscheidet der Schlüssel auch Arbeitsbereich, Werkzeug und Konto.
 
 Neben dem Standard bietet die App nur die genannten `reasoningEfforts` an. Mögliche Werte sind `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` und `ultra`. Eine leere Liste erlaubt nur den Standard. `none` ist eine ausdrückliche Stufe.
 
@@ -1413,7 +1434,7 @@ Nur beim ausdrücklichen Speichern schickt die App `plan_node_save` mit der zule
 }
 ```
 
-`plan_node_saved` enthält `nodeId` und `plan` mit dem gespeicherten Stand einschließlich Modellfeldern und Revision. Eine unveränderte Auswahl erzeugt keine neue Revision. Pages prüft die Auswahl beim Speichern erneut. Bei einer Ablehnung bleibt der Plan unverändert.
+`plan_node_saved` enthält `nodeId` und `plan` mit dem gespeicherten Stand einschließlich Modellfeldern samt `provider` und Revision. Eine unveränderte Auswahl erzeugt keine neue Revision. Pages prüft die Auswahl beim Speichern erneut. Bei einer Ablehnung bleibt der Plan unverändert.
 
 - `not_found` schützt fehlende und unsichtbare Pläne gleichermaßen. `forbidden` gilt bei fehlendem Bearbeitungsrecht oder fehlendem Zugang zum Arbeitsbereich.
 - `plan_locked` liefert den aktuellen Plan, wenn ein Lauf auf `running`, `pausing`, `paused` oder `stopping` steht.
@@ -2295,6 +2316,180 @@ die Anfrage nicht entscheiden, antwortet es mit `server_unavailable`. Wie jede
 Nachricht zählt `ticket_get` zum Rate-Limit. Checklisten, Anhänge, Kommentare,
 Verknüpfungen und Änderungen am Ticket gehören nicht zu `tickets.v1`.
 
+## Erweiterung pica.settings.v1
+
+Pages nennt `pica.settings.v1` in `connected.payload.server.capabilities` auf
+dem Endpunkt von Pica Mobile nur, wenn der Dienst der Pica-Einstellungen
+angebunden ist und das angemeldete Konto Agent-Administrator ist: ein aktives
+Administratorkonto im Administratormodus, wie es die Agent-Einstellungen im Web
+verlangen. Die Erweiterung liest und speichert die systemweite Pica-Einstellung
+(An/Aus, Modell und Reasoning) über denselben Dienst wie die Karte „Pica“ der
+Agent-Einstellungen im Web; die Weboberfläche ändert sich dadurch nicht. Ohne
+angebundenen Dienst beantwortet Pages beide Anfragen mit `unknown_type`; vor der
+Anmeldung gilt `authentication_required`. Die Erweiterung ist ein reiner Zusatz:
+Ein Client, dem Pages `pica.settings.v1` nicht nennt, sendet die Anfragen nicht,
+und alle anderen Nachrichten bleiben unverändert.
+
+### pica_settings_get und pica_settings
+
+```json
+{
+  "version": 1,
+  "type": "pica_settings_get",
+  "requestId": "p1",
+  "payload": {}
+}
+```
+
+Der Payload ist leer; jedes Feld darin ergibt `invalid_message`. Die Antwort ist
+`pica_settings` mit derselben `requestId`:
+
+```json
+{
+  "version": 1,
+  "type": "pica_settings",
+  "requestId": "p1",
+  "payload": {
+    "isEnabled": true,
+    "revision": 7,
+    "selection": {
+      "connectionId": "…",
+      "connectionName": "Codex",
+      "location": "local",
+      "provider": "codex_cli",
+      "model": "example",
+      "label": "Beispiel",
+      "reasoningEffort": "high",
+      "reasoningOffered": true,
+      "isListed": true
+    },
+    "error": null,
+    "connections": [
+      {
+        "connectionId": "…",
+        "connectionName": "Codex",
+        "location": "local",
+        "provider": "codex_cli",
+        "models": [
+          {
+            "model": "example",
+            "label": "Beispiel",
+            "reasoningEfforts": ["low", "medium", "high"]
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+- `isEnabled` sagt, ob Pica systemweit eingeschaltet ist.
+- `revision` ist die Revision der gespeicherten Einstellung. Die App schickt sie
+  als `expectedRevision` mit `pica_settings_save`.
+- `connections` nennt die Verbindungen, die das Konto verwenden darf, mit den
+  Modellen, die Pica nach seiner zentralen Modellregel ausführen kann: dieselbe
+  Auswahl wie die Modellwahl der Web-Karte. Modelle, die Pica nicht ausführen
+  kann, etwa ohne Chat oder Werkzeugaufrufe, reine Sprach- und
+  Transkriptionsmodelle oder nicht freigegebene OpenCode-Modelle, fehlen; eine
+  Verbindung ohne ein solches Modell fehlt ganz. `location` ist `local` oder
+  `remote`, `provider` die Anbieterkennung der Verbindung wie `codex_cli`,
+  `claude_code`, `opencode` oder `openrouter`, `label` der Anzeigename des
+  Modells. `reasoningEfforts` nennt die Stufen, die neben dem Standard wählbar
+  sind; eine leere Liste erlaubt nur den Standard.
+- `selection` ist die gespeicherte Auswahl, `null` ohne gespeicherte Auswahl.
+  `reasoningEffort: null` bezeichnet den Standard der Verbindung. `isListed` ist
+  `true`, wenn das Modell in `connections` steht; `model` nennt dann den Wert
+  aus der Liste, ein gespeicherter Familienalias wie `sonnet` erscheint also als
+  das Modell, auf das er zeigt. Bietet Pages das Modell nicht mehr an oder kann
+  Pica es nicht ausführen, bleibt die Auswahl mit ihrem gespeicherten Wert
+  sichtbar, `isListed` und `reasoningOffered` sind `false`, und die App zeigt
+  sie mit einem Hinweis. `reasoningOffered` ist auch `false`, wenn das gelistete
+  Modell die gespeicherte Stufe nicht mehr anbietet. Sieht das Konto die
+  Verbindung nicht mehr, ist `connectionName` die Verbindungs-ID, `location`
+  ist `local` und `provider` fehlt.
+- `error` ist `null`, solange Pica mit der gespeicherten Auswahl starten kann,
+  sonst ein sicherer Code von Pages, etwa `roleMissing` (keine Auswahl),
+  `profileSelectionRequired`, `picaModelSelectionRequired`,
+  `picaModelUnsupported`, `picaZenUnsupported`, `modelUnavailable`,
+  `connectionUnavailable`, `reasoningUnsupported` oder
+  `picaCodexConfigurationUnmanaged`. Pages prüft dafür nur gespeicherte Daten
+  und fragt keinen Anbieter an.
+
+`pica_settings` enthält keine Pfade, Schlüssel, Tokens und keine Inhalte von
+Konfigurationsdateien. Die Ausführungsoptionen des Runners und der
+Übernahmevorschlag der Web-Karte gehören nicht dazu.
+
+### pica_settings_save
+
+```json
+{
+  "version": 1,
+  "type": "pica_settings_save",
+  "requestId": "p2",
+  "payload": {
+    "isEnabled": true,
+    "model": { "connectionId": "…", "model": "example" },
+    "reasoningEffort": null,
+    "expectedRevision": 7
+  }
+}
+```
+
+- Alle vier Felder sind Pflicht; ein fehlendes, ungültiges oder zusätzliches
+  Feld ergibt `invalid_message`. `connectionId` hat 1 bis 100 Zeichen, `model`
+  1 bis 500, `reasoningEffort` 1 bis 100 oder ist `null` für den Standard, und
+  `expectedRevision` ist eine ganze Zahl ab 0.
+- Mit `isEnabled: true` braucht Pages eine Auswahl: `connectionId` und `model`
+  übernimmt die App aus `connections`, `reasoningEffort` ist `null` oder eine
+  der `reasoningEfforts` dieses Modells.
+- Mit `isEnabled: false` schaltet Pages Pica aus und behält die gespeicherte
+  Auswahl. `model` darf dann `null` sein; eine mitgeschickte Auswahl und Stufe
+  übernimmt Pages nicht.
+- Pages speichert über denselben Dienst wie die Web-Karte. Er prüft Recht,
+  Revision und Auswahl erneut und beendet laufende Pica-Sitzungen und
+  -Antworten, bevor Pages antwortet, wenn Pica ausgeschaltet wird oder sich die
+  Auswahl ändert.
+
+Die Antwort ist `pica_settings` mit derselben `requestId` und dem gespeicherten
+Stand samt neuer `revision`; jedes Speichern erhöht die Revision. Eine
+Ablehnung kommt als `error` mit derselben `requestId`:
+
+- `forbidden`: Das Konto ist kein Agent-Administrator (mehr).
+- `conflict`: `expectedRevision` ist nicht mehr die gespeicherte Revision, zum
+  Beispiel nach einer Änderung im Web; `currentRevision` nennt die aktuelle. Die
+  App liest mit `pica_settings_get` neu und lässt die Person erneut
+  entscheiden.
+- `invalid_request` mit `reason`: `model_not_offered`, wenn das Modell für das
+  Konto nicht in `connections` steht oder die Verbindung nicht verfügbar ist;
+  `reasoning_not_offered`, wenn das Modell die Stufe nicht anbietet; sonst ein
+  sicherer Code wie `roleMissing` (eingeschaltet ohne `model`),
+  `picaModelUnsupported`, `picaModelSelectionRequired`, `picaZenUnsupported`
+  oder `picaCodexConfigurationUnmanaged`, wenn Pica mit der Auswahl nicht
+  starten kann.
+- `server_unavailable`: Pages kann die Anfrage gerade nicht entscheiden, zum
+  Beispiel weil der Dienst noch nicht verfügbar ist; die App versucht es
+  später erneut.
+
+Nach `forbidden`, `conflict` und `invalid_request` bleibt die Einstellung
+unverändert, und keine Pica-Sitzung wird beendet.
+
+### Rechte, Aktualität und Fehler
+
+Pages prüft bei jeder Anfrage die Sitzung und erneut, ob das Konto
+Agent-Administrator ist. Ein entzogenes Recht gilt deshalb schon bei der
+nächsten Anfrage und ergibt `forbidden`, auch auf einer Verbindung, die
+`pica.settings.v1` noch genannt hat. Einem Konto ohne dieses Recht nennt Pages
+die Erweiterung nicht; sendet es die Anfragen trotzdem, antwortet Pages mit
+`forbidden`. Endet die Sitzung, antwortet Pages mit `authentication_failed` und
+trennt die Verbindung. Pages sendet `pica_settings` nie von sich aus; eine
+Änderung im Web oder auf einem anderen Gerät sieht die App beim nächsten
+`pica_settings_get` oder als `conflict` beim Speichern. `pica_settings_get`
+läuft als reine Leseanfrage neben anderen Leseanfragen,
+`pica_settings_save` in der Reihenfolge der übrigen Nachrichten (siehe
+[Startanfragen und Warteschlange](#startanfragen-und-warteschlange)). Wie jede
+Nachricht zählen beide zum Rate-Limit, und jede Ablehnung zählt zu den fünf
+abgelehnten Nachrichten in Folge.
+
 ## Authentifizierung und Rechte
 
 Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
@@ -2303,7 +2498,7 @@ Pica Mobile führt keinen eigenen Zugang ein, sondern nutzt die Pages-Konten:
 - `method: "session"` weist eine solche Sitzung vor. Sie ist 14 Tage gültig, wie im Browser.
 - Konten, die ihr Passwort erst ändern müssen, können sich nicht verbinden (`password_change_required`), ebenso wenig wie sie Pages im Browser nutzen können.
 
-Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1` und mit `runId` der Erweiterung `plans.team.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1`, `plan_models_get` und `plan_node_save` der Erweiterung `plans.edit.models.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1`, `chat_delete` der Erweiterung `chat.delete` und `ticket_get` der Erweiterung `tickets.v1`.
+Die Verbindung gehört nach `connected` genau diesem Benutzer. Alle späteren fachlichen Nachrichten prüft der Server bei jeder Nachricht gegen die aktuellen Rechte dieses Benutzers; was die App anzeigt, entscheidet nichts. Fachliche Nachrichten sind `dashboard_get` und `avatar_get` der Erweiterung `dashboard.v1`, `notification_register`, `notification_unregister` und `notification_event_get` der Erweiterung `notifications.v1` , `plans_sync` und `plan_get` der Erweiterung `plans.v1` (auch mit `flow` der Erweiterung `plans.flow.v1` und mit `runId` der Erweiterung `plans.team.v1`), `plan_run_control` der Erweiterung `plans.control.v1`, `plan_edit_get`, `plan_ticket_search`, `plan_stack_save` und `plan_start` der Erweiterung `plans.edit.v1`, `plan_models_get` und `plan_node_save` der Erweiterung `plans.edit.models.v1` sowie die acht `chat_*`-Anfragen und die Datei-Endpunkte der Erweiterung `chat.v1`, `chat_delete` der Erweiterung `chat.delete`, `ticket_get` der Erweiterung `tickets.v1` sowie `pica_settings_get` und `pica_settings_save` der Erweiterung `pica.settings.v1`.
 
 Pages prüft die Sitzung einer Verbindung etwa jede Minute neu. Wurde sie beendet oder das Konto deaktiviert, sendet Pages `authentication_failed` und trennt mit Code 1008 („Session ended“). Schlägt nur die Prüfung selbst fehl (zum Beispiel wegen einer Störung der Datenbank), bleibt die Verbindung bestehen.
 
@@ -2336,7 +2531,7 @@ Ein Abbruch wegen verlorener Verbindung (1006) oder Pages-Neustart (1001) ist no
 
 ### Startanfragen und Warteschlange
 
-Pages bearbeitet die Nachrichten einer Verbindung in der Reihenfolge, in der sie eintreffen. Nur reine Leseanfragen laufen nebeneinander: `dashboard_get`, `avatar_get`, `usage_get`, `ticket_get`, `calendar_range`, `chat_sessions`, `conversation_participants`, `conversation_avatar_get` und `conversation_mentions`. Eine solche Anfrage beginnt, sobald alle Nachrichten beendet sind, die vor ihr eingetroffen sind (also auch die Anmeldung und jede frühere Schreibanfrage); sie wartet nicht auf andere Leseanfragen, und sie hält keine spätere Nachricht auf. Alle anderen Nachrichten (zum Beispiel `plans_sync`, `plan_get`, `conversations_list`, `conversation_stream_start`, `chat_send` und alle Schreibanfragen) laufen nacheinander. Eine langsame Leseanfrage staut deshalb die übrigen Anfragen nicht mehr über die Grenze.
+Pages bearbeitet die Nachrichten einer Verbindung in der Reihenfolge, in der sie eintreffen. Nur reine Leseanfragen laufen nebeneinander: `dashboard_get`, `avatar_get`, `usage_get`, `ticket_get`, `pica_settings_get`, `calendar_range`, `chat_sessions`, `conversation_participants`, `conversation_avatar_get` und `conversation_mentions`. Eine solche Anfrage beginnt, sobald alle Nachrichten beendet sind, die vor ihr eingetroffen sind (also auch die Anmeldung und jede frühere Schreibanfrage); sie wartet nicht auf andere Leseanfragen, und sie hält keine spätere Nachricht auf. Alle anderen Nachrichten (zum Beispiel `plans_sync`, `plan_get`, `conversations_list`, `conversation_stream_start`, `chat_send` und alle Schreibanfragen) laufen nacheinander. Eine langsame Leseanfrage staut deshalb die übrigen Anfragen nicht mehr über die Grenze.
 
 Die Antworten kommen in der Reihenfolge an, in der die Anfragen fertig werden, nicht in der Reihenfolge der Anfragen. Die App ordnet jede Antwort über die `requestId` ihrer Anfrage zu; sie wartet nicht auf eine bestimmte Reihenfolge.
 

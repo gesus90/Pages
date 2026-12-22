@@ -43,6 +43,14 @@ interface LockDependencies {
   readonly runnerCloseout?: Pick<AgentPlanRemoteExecution, "reconcileCloseout">;
 }
 
+/** The questions about a visible holder beyond its regular release. */
+interface HolderRights {
+  /** Whether the reader may force-release an ended holder. */
+  readonly canForceRelease?: (run: AgentPlanRun) => Promise<boolean>;
+  /** Whether the reader may stop the holding run itself. */
+  readonly canStop?: (run: AgentPlanRun) => Promise<boolean>;
+}
+
 /** Whether a runner claim, a remote attempt or a loop of the run still lacks a recorded closeout. */
 function hasOpenRunnerCloseout(run: AgentPlanRun): boolean {
   return hasOpenRemoteCloseout(run) || hasUnconfirmedLoopCloseout(run);
@@ -84,6 +92,33 @@ function lockReason(run: AgentPlanRun): AgentPlanWorkspaceLock["reason"] {
   if (run.status === "failed" || run.status === "work_done_closeout_open")
     return "resumable";
   return "cleanup";
+}
+
+/** The public facts of one visible holder; an active run can be neither released nor force-released. */
+function lockView(
+  run: AgentPlanRun,
+  acquiredAt: string,
+  rights: Pick<
+    AgentPlanWorkspaceLock,
+    "canRelease" | "canForceRelease" | "canStop"
+  >,
+): AgentPlanWorkspaceLock {
+  const isActive = isActivePlanRun(run.status);
+  const isResumable =
+    run.status === "failed" || run.status === "work_done_closeout_open";
+  const ageMilliseconds = Math.max(0, Date.now() - Date.parse(acquiredAt));
+  return {
+    runId: run.id,
+    planId: run.planId,
+    status: run.status,
+    acquiredAt,
+    ageMilliseconds,
+    reason: lockReason(run),
+    isOverdue: isResumable && ageMilliseconds >= PLAN_LOCK_WARNING_AGE_MS,
+    canRelease: !isActive && rights.canRelease,
+    canForceRelease: !isActive && rights.canForceRelease,
+    canStop: rights.canStop,
+  };
 }
 
 /** One release path for an explicit UI decision and automatic end/startup reconciliation. */
@@ -148,13 +183,13 @@ export class AgentPlanWorkspaceLocks {
    * @param planId - The plan whose reservations and colliding ones are listed.
    * @param resources - The write resources the plan needs.
    * @param permission - Whether the reader may release a holder; `null` hides the holder.
-   * @param canForce - Whether the reader may force-release an ended holder; absent means never.
+   * @param rights - What else the reader may do with a visible holder; an absent question means never.
    */
   public async views(
     planId: string,
     resources: readonly string[],
     permission: (run: AgentPlanRun) => Promise<boolean | null>,
-    canForce?: (run: AgentPlanRun) => Promise<boolean>,
+    rights: HolderRights = {},
   ): Promise<readonly AgentPlanWorkspaceLock[]> {
     const entries = await this.dependencies.repository.list();
     const keys = await expandedPlanWriteResources(resources);
@@ -170,22 +205,14 @@ export class AgentPlanWorkspaceLocks {
     for (const { run, acquiredAt } of grouped.values()) {
       const canRelease = await permission(run);
       if (canRelease === null) continue;
-      const canForceRelease = (await canForce?.(run)) ?? false;
-      const isActive = isActivePlanRun(run.status);
-      const isResumable =
-        run.status === "failed" || run.status === "work_done_closeout_open";
-      const ageMilliseconds = Math.max(0, Date.now() - Date.parse(acquiredAt));
-      views.push({
-        runId: run.id,
-        planId: run.planId,
-        status: run.status,
-        acquiredAt,
-        ageMilliseconds,
-        reason: lockReason(run),
-        isOverdue: isResumable && ageMilliseconds >= PLAN_LOCK_WARNING_AGE_MS,
-        canRelease: !isActive && canRelease,
-        canForceRelease: !isActive && canForceRelease,
-      });
+      views.push(
+        lockView(run, acquiredAt, {
+          canRelease,
+          canForceRelease: (await rights.canForceRelease?.(run)) ?? false,
+          // The holder's own Stop, independent of a newer run of its plan.
+          canStop: (await rights.canStop?.(run)) ?? false,
+        }),
+      );
     }
     return views;
   }

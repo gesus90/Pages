@@ -1,5 +1,8 @@
 import { SerialQueue } from "@/backend/concurrency/SerialQueue";
-import { AgentError } from "@/backend/error/AgentErrors";
+import {
+  AgentAccessDeniedError,
+  AgentError,
+} from "@/backend/error/AgentErrors";
 import { AgentExecutionError } from "@/backend/error/AgentExecutionErrors";
 import { ChatError } from "@/backend/error/ChatErrors";
 import { defaultAgentRunOptions } from "@/definition/AgentConfiguration";
@@ -133,6 +136,25 @@ export class PicaSettingsService {
       current.reasoningEffort !== expected.reasoningEffort
     )
       throw new ChatError("contextChanged");
+  }
+
+  /**
+   * Tells whether the account may read and save the settings now.
+   * @param userId - The account that asks.
+   * @returns The result of the same administrator check that
+   * {@link administration} and {@link save} make, without reading a catalog;
+   * `false` for an unknown or inactive account.
+   */
+  public async canAdminister(userId: string): Promise<boolean> {
+    try {
+      requireAgentAdministrator((await this.viewer(userId)).actor);
+      return true;
+    } catch (error: unknown) {
+      if (error instanceof AgentAccessDeniedError) return false;
+      if (error instanceof AgentExecutionError && error.code === "accessDenied")
+        return false;
+      throw error;
+    }
   }
 
   /**

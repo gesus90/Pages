@@ -8,6 +8,12 @@ import { Textarea } from "@/app/components/ui/textarea";
 import { readForcedReleaseReply } from "@/app/lib/agent-plan-forced-release-input";
 import { FORCED_RELEASE_REASON_MAX_LENGTH } from "@/definition/AgentPlanForcedRelease";
 
+import {
+  PlanHolderStop,
+  isHolderStopRefusal,
+  isRunningHolderBlocker,
+} from "./plan-holder-stop";
+
 import type { TFunction } from "i18next";
 import type { ForcedReleaseReply } from "@/app/lib/agent-plan-forced-release-input";
 import type {
@@ -130,14 +136,25 @@ export function PlanForcedReleaseEntry({
   if (!FORCEABLE_REFUSALS.has(failureCode)) return null;
   if (!entry.canForceRelease)
     return <p className="mt-1">{t("plans.workspaceLocks.forced.adminOnly")}</p>;
-  return <ForcedReleasePanel entry={entry} onReleased={onReleased} />;
+  // After this refusal the reservation itself already offers the holder's Stop.
+  const isHolderStopOffered = !isHolderStopRefusal(failureCode);
+  return (
+    <ForcedReleasePanel
+      entry={entry}
+      isHolderStopOffered={isHolderStopOffered}
+      onReleased={onReleased}
+    />
+  );
 }
 
 function ForcedReleasePanel({
   entry,
+  isHolderStopOffered,
   onReleased,
 }: {
   readonly entry: AgentPlanWorkspaceLock;
+  /** Whether the panel offers the holder's Stop while a job of the holder still runs. */
+  readonly isHolderStopOffered: boolean;
   readonly onReleased: () => void;
 }): React.ReactElement {
   const { t } = useTranslation();
@@ -181,8 +198,10 @@ function ForcedReleasePanel({
         <ForcedReleaseReady
           preview={state.preview}
           hasChanged={state.hasChanged}
+          stopEntry={isHolderStopOffered ? entry : null}
           onReleased={onReleased}
           onChanged={() => reload(true)}
+          onReload={() => reload(false)}
         />
       ) : null}
     </section>
@@ -192,13 +211,18 @@ function ForcedReleasePanel({
 function ForcedReleaseReady({
   preview,
   hasChanged,
+  stopEntry,
   onReleased,
   onChanged,
+  onReload,
 }: {
   readonly preview: ForcedReleasePreview;
   readonly hasChanged: boolean;
+  /** The reservation whose holder this panel may offer to stop; `null` when it offers no Stop. */
+  readonly stopEntry: AgentPlanWorkspaceLock | null;
   readonly onReleased: () => void;
   readonly onChanged: () => void;
+  readonly onReload: () => void;
 }): React.ReactElement {
   const { t } = useTranslation();
   return (
@@ -212,7 +236,11 @@ function ForcedReleaseReady({
       <ForcedReleaseFacts preview={preview} />
       <ForcedReleaseTable preview={preview} />
       {preview.blockers.length > 0 ? (
-        <ForcedReleaseBlockers blockers={preview.blockers} />
+        <ForcedReleaseBlocked
+          blockers={preview.blockers}
+          stopEntry={stopEntry}
+          onReload={onReload}
+        />
       ) : (
         <ForcedReleaseForm
           key={preview.previewDigest}
@@ -414,6 +442,38 @@ function ForcedReleaseBlockers({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** The limits of a blocked release, the Stop of a holder whose job still runs, and a fresh read after it. */
+function ForcedReleaseBlocked({
+  blockers,
+  stopEntry,
+  onReload,
+}: {
+  readonly blockers: readonly ForcedReleaseRefusal[];
+  readonly stopEntry: AgentPlanWorkspaceLock | null;
+  readonly onReload: () => void;
+}): React.ReactElement {
+  const { t } = useTranslation();
+  const isHolderRunning = blockers.some((blocker) =>
+    isRunningHolderBlocker(blocker.code),
+  );
+  return (
+    <>
+      <ForcedReleaseBlockers blockers={blockers} />
+      {stopEntry && isHolderRunning ? (
+        <PlanHolderStop entry={stopEntry} />
+      ) : null}
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
+        onClick={onReload}
+      >
+        {t("plans.workspaceLocks.forced.reload")}
+      </Button>
+    </>
   );
 }
 

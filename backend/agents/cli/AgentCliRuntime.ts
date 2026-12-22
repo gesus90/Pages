@@ -267,11 +267,15 @@ export class AgentCliRuntime {
    * @param signal - Deadline of the query.
    * @returns The groups and windows the adapter reported.
    * @throws {AgentError} `provider_invalid` for another provider,
-   * `cli_not_logged_in` before a confirmed login, `check_in_progress` while a
-   * native session uses the connection's home, or the CLI failure code.
+   * `cli_not_logged_in` before a confirmed login, or the CLI failure code.
    * @remarks
-   * Like every probe, the query waits while a session may refresh the
-   * sign-in, so a running answer of the connection is never disturbed.
+   * Without a native session the query runs in the connection's own context.
+   * While a session uses that context, the query runs beside it in a private
+   * usage home with a copy of the token, see
+   * {@link AntigravityCli.readUsageBeside}: the context is then only
+   * inspected, never prepared or secured, so no file of the session changes
+   * and no walk over its folders delays the query. A running answer is
+   * therefore neither a reason to skip the query nor disturbed by it.
    */
   public async readAntigravityUsage(
     connection: AgentConnectionRecord,
@@ -282,9 +286,12 @@ export class AgentCliRuntime {
     if (connection.cliLoggedInAt === null)
       throw new AgentError("cli_not_logged_in");
     const { runner, store } = this.dependencies;
-    if (runner.hasSession(store.paths(connection.id, connection.provider)))
-      throw new AgentError("check_in_progress");
     const cli = new AntigravityCli(await this.execution(connection.provider));
+    if (runner.hasSession(store.paths(connection.id, connection.provider)))
+      return cli.readUsageBeside(
+        await store.inspect(connection.id, connection.provider),
+        signal,
+      );
     const home = await store.prepare(connection.id, connection.provider);
     try {
       return await cli.readUsage(home, signal);

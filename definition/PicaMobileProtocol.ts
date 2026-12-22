@@ -10,6 +10,7 @@ import type {
   PicaMobileAvatarPayload,
   PicaMobileDashboardPayload,
 } from "./PicaMobileDashboard";
+import type { PicaMobilePicaSettingsPayload } from "./PicaMobilePicaSettings";
 import type { PicaMobileSpeechAnswer } from "./PicaMobileSpeech";
 import type { PicaMobileTicketPayload } from "./PicaMobileTickets";
 import type { PicaMobileUsagePayload } from "./PicaMobileUsage";
@@ -152,6 +153,8 @@ export const PICA_MOBILE_CLIENT_MESSAGE_TYPE = {
   CALENDAR_TARGETS: "calendar_targets",
   USAGE_GET: "usage_get",
   USAGE_REFRESH: "usage_refresh",
+  PICA_SETTINGS_GET: "pica_settings_get",
+  PICA_SETTINGS_SAVE: "pica_settings_save",
 } as const;
 
 /** Types of the messages the server sends. */
@@ -192,6 +195,7 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
   CALENDAR_TARGET_OPTIONS: "calendar_target_options",
   CALENDAR_CHANGED: "calendar_changed",
   USAGE: "usage",
+  PICA_SETTINGS: "pica_settings",
 } as const;
 
 /**
@@ -296,6 +300,12 @@ export const PICA_MOBILE_SERVER_MESSAGE_TYPE = {
  * account may read, named by its key, with its visible children, read-only.
  * A missing, deleted and hidden ticket are all answered with the same
  * `access: "gone"`.
+ * `pica.settings.v1` offers `pica_settings_get` and `pica_settings_save`
+ * with the reply `pica_settings`: the system-wide Pica switch, model and
+ * reasoning through the same service as the web settings. A server names it
+ * only while that service is available and the account is an agent
+ * administrator; every request checks the right again and is refused with
+ * `forbidden`, `conflict` or `invalid_request`.
  */
 export const PICA_MOBILE_CAPABILITY = {
   DASHBOARD_V1: "dashboard.v1",
@@ -319,6 +329,7 @@ export const PICA_MOBILE_CAPABILITY = {
   CALENDAR_V1: "calendar.v1",
   USAGE_V1: "usage.v1",
   TICKETS_V1: "tickets.v1",
+  PICA_SETTINGS_V1: "pica.settings.v1",
 } as const;
 
 /** One extension of {@link PICA_MOBILE_CAPABILITY}. */
@@ -345,7 +356,8 @@ export const PICA_MOBILE_ERROR_CODE = {
   SERVER_UNAVAILABLE: "server_unavailable",
   /**
    * `calendar.v1`, `plans.control.v1` and `plans.edit.v1`: the account may
-   * not do this with the entry, run or plan.
+   * not do this with the entry, run or plan; `pica.settings.v1`: the account
+   * is no agent administrator.
    */
   FORBIDDEN: "forbidden",
   /**
@@ -357,12 +369,14 @@ export const PICA_MOBILE_ERROR_CODE = {
    * `calendar.v1`: the request breaks a rule, such as an end before its start;
    * `plans.control.v1`: the action does not fit the state of the run;
    * `plans.edit.v1`: the stack or start breaks a rule of the plan page, with
-   * its Pages code in `reason`.
+   * its Pages code in `reason`; `pica.settings.v1`: the selection is not
+   * offered or Pica cannot run it, with the reason in `reason`.
    */
   INVALID_REQUEST: "invalid_request",
   /**
    * `plans.control.v1`: the run changed since the revision the client named;
-   * `plans.edit.v1`: the plan did, and `plan` carries it as it is now.
+   * `plans.edit.v1`: the plan did, and `plan` carries it as it is now;
+   * `pica.settings.v1`: the Pica settings did.
    */
   CONFLICT: "conflict",
   /**
@@ -556,11 +570,16 @@ export interface PicaMobileErrorPayload {
   readonly supportedVersions?: readonly number[];
   /** Set for `too_many_attempts`. */
   readonly retryAfterSeconds?: number;
-  /** Set for `conflict`: the revision the run has now; absent when Pages cannot name it. */
+  /**
+   * Set for `conflict`: the revision the run or the Pica settings have now;
+   * absent when Pages cannot name it.
+   */
   readonly currentRevision?: number;
   /**
    * Set for `invalid_request` and `conflict` of `plan_run_control` with `release`:
-   * the Pages code of the refusal, such as `plan_recovery_cleanup_unconfirmed`.
+   * the Pages code of the refusal, such as `plan_recovery_cleanup_unconfirmed`;
+   * for `invalid_request` of `pica_settings_save`: `model_not_offered`,
+   * `reasoning_not_offered` or a safe Pica code such as `roleMissing`.
    */
   readonly reason?: string;
 }
@@ -941,6 +960,7 @@ export type PicaMobileServerMessage =
   | PicaMobileEnvelope<"avatar", PicaMobileAvatarPayload>
   | PicaMobileEnvelope<"usage", PicaMobileUsagePayload>
   | PicaMobileEnvelope<"ticket", PicaMobileTicketPayload>
+  | PicaMobileEnvelope<"pica_settings", PicaMobilePicaSettingsPayload>
   | PicaMobileEnvelope<
       "notification_registered",
       PicaMobileNotificationRegisteredPayload

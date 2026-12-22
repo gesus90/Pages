@@ -51,6 +51,20 @@ function planCapabilities(
   ];
 }
 
+// `pica.settings.v1` is named only while the account is an agent administrator.
+async function isPicaSettingsAvailable(
+  picaSettings: PicaMobileConnectionOptions["picaSettings"],
+  session: PicaMobileSessionIdentity,
+): Promise<boolean> {
+  if (picaSettings === undefined) return false;
+  try {
+    return await picaSettings.isAvailable(session);
+  } catch (error: unknown) {
+    logCaughtError("PicaMobileConnection", error);
+    return false;
+  }
+}
+
 async function isUsageAvailable(
   usage: PicaMobileConnectionOptions["usage"],
 ): Promise<boolean> {
@@ -62,14 +76,32 @@ async function isUsageAvailable(
   }
 }
 
+async function notificationCapabilities(
+  notifications: PicaMobileConnectionOptions["notifications"],
+): Promise<readonly PicaMobileCapability[]> {
+  if (notifications === undefined) return [];
+  const capabilities: PicaMobileCapability[] = [
+    PICA_MOBILE_CAPABILITY.NOTIFICATIONS_V1,
+    PICA_MOBILE_CAPABILITY.NOTIFICATIONS_TEAM_V1,
+  ];
+  try {
+    if (await notifications.isPushAvailable()) {
+      capabilities.push(PICA_MOBILE_CAPABILITY.NOTIFICATIONS_PUSH_FCM);
+    }
+  } catch (error: unknown) {
+    logCaughtError("PicaMobileConnection", error);
+  }
+  return capabilities;
+}
+
 /**
  * Reads the extensions a connection answers, for its `connected` message.
  * @param options - The providers of the connection; each one that is present
  * adds its extension.
  * @param session - The account and session the connection authenticated
- * with; `speech.v1` depends on them.
- * @returns The extensions; a push or speech recognition that cannot be
- * decided is not announced.
+ * with; `speech.v1` and `pica.settings.v1` depend on them.
+ * @returns The extensions; a push, speech recognition or administrator
+ * right that cannot be decided is not announced.
  */
 export async function readPicaMobileCapabilities(
   options: Pick<
@@ -84,6 +116,7 @@ export async function readPicaMobileCapabilities(
     | "answers"
     | "usage"
     | "tickets"
+    | "picaSettings"
   >,
   session: PicaMobileSessionIdentity,
 ): Promise<readonly PicaMobileCapability[]> {
@@ -131,22 +164,10 @@ export async function readPicaMobileCapabilities(
     capabilities.push(PICA_MOBILE_CAPABILITY.TICKETS_V1);
   }
 
-  if (notifications === undefined) {
-    return capabilities;
+  if (await isPicaSettingsAvailable(options.picaSettings, session)) {
+    capabilities.push(PICA_MOBILE_CAPABILITY.PICA_SETTINGS_V1);
   }
 
-  capabilities.push(
-    PICA_MOBILE_CAPABILITY.NOTIFICATIONS_V1,
-    PICA_MOBILE_CAPABILITY.NOTIFICATIONS_TEAM_V1,
-  );
-
-  try {
-    if (await notifications.isPushAvailable()) {
-      capabilities.push(PICA_MOBILE_CAPABILITY.NOTIFICATIONS_PUSH_FCM);
-    }
-  } catch (error: unknown) {
-    logCaughtError("PicaMobileConnection", error);
-  }
-
+  capabilities.push(...(await notificationCapabilities(notifications)));
   return capabilities;
 }

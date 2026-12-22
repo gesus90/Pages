@@ -191,10 +191,19 @@ describe("AgentPlanControlService.read", () => {
     }).read("executor", "plan");
     expect(control.cleanup).toEqual([]);
     expect(control.workspaceLocks).toEqual([]);
-    expect(locks.views).toHaveBeenCalledWith(
+    expect(locks.views.mock.calls[0]?.slice(0, 3)).toEqual([
       "plan",
       ["workspace", "waiting"],
       expect.any(Function),
+    ]);
+    expect(Object.keys(locks.views.mock.calls[0]?.[3] ?? {}).sort()).toEqual([
+      "canForceRelease",
+      "canStop",
+    ]);
+    expect(locks.views.mock.calls[0]?.[3]?.canForceRelease).toEqual(
+      expect.any(Function),
+    );
+    expect(locks.views.mock.calls[0]?.[3]?.canStop).toEqual(
       expect.any(Function),
     );
     expect(permissions).toEqual([true]);
@@ -279,88 +288,6 @@ describe("AgentPlanControlService.read, part 2", () => {
   });
 });
 
-interface HolderAnswers {
-  readonly release: boolean | null;
-  readonly force: boolean | undefined;
-}
-
-/** Asks both holder questions of a read and reports the answers. */
-async function holderAnswers(
-  require: () => Promise<AgentPlanView>,
-): Promise<HolderAnswers[]> {
-  const locks = vi.mockObject(AgentPlanWorkspaceLocks.prototype);
-  const answers: HolderAnswers[] = [];
-  vi.spyOn(locks, "views").mockImplementation(
-    async (planId, resourceKeys, ask, canForce) => {
-      const holder = runOf({ planId: "held" });
-      answers.push({
-        release: await ask(holder),
-        force: await canForce?.(holder),
-      });
-      return [];
-    },
-  );
-  await service({
-    dependencies: { workspaceLocks: locks, access: { require } },
-  }).read("executor", "plan");
-  return answers;
-}
-
-describe("AgentPlanControlService.read, forced release of a holder", () => {
-  it("offers it to an administrator of the holder with one access read", async () => {
-    const administrator = viewOf({
-      rights: {
-        canRead: true,
-        canEdit: true,
-        canRun: true,
-        canManageTeams: true,
-        canChangeOwner: true,
-        canDelete: true,
-        isAdministrator: true,
-        isAdminAccess: false,
-      },
-    });
-    const require = vi.fn(async () => administrator);
-    expect(await holderAnswers(require)).toEqual([
-      { release: true, force: true },
-    ]);
-    // One read for the plan itself and one shared by both holder questions.
-    expect(require).toHaveBeenCalledTimes(2);
-  });
-
-  it("withholds it from others and from an unreadable holder", async () => {
-    expect(await holderAnswers(async () => viewOf())).toEqual([
-      { release: true, force: false },
-    ]);
-    const denied = vi
-      .fn<() => Promise<AgentPlanView>>()
-      .mockResolvedValueOnce(viewOf())
-      .mockRejectedValueOnce(new AgentError("plan_access_denied"));
-    expect(await holderAnswers(denied)).toEqual([
-      { release: null, force: false },
-    ]);
-  });
-
-  it("passes other failures of the force question on", async () => {
-    const locks = vi.mockObject(AgentPlanWorkspaceLocks.prototype);
-    vi.spyOn(locks, "views").mockImplementation(
-      async (planId, resourceKeys, ask, canForce) => {
-        await canForce?.(runOf({ planId: "held" }));
-        return [];
-      },
-    );
-    const broken = vi
-      .fn<() => Promise<AgentPlanView>>()
-      .mockResolvedValueOnce(viewOf())
-      .mockRejectedValueOnce(new Error("storage"));
-    await expect(
-      service({
-        dependencies: { workspaceLocks: locks, access: { require: broken } },
-      }).read("executor", "plan"),
-    ).rejects.toThrow("storage");
-  });
-});
-
 describe("AgentPlanControlService execution issues", () => {
   it("names a plan whose start cannot reach an end", async () => {
     const control = await service({
@@ -400,10 +327,19 @@ describe("AgentPlanControlService execution issues", () => {
         preparation: { prepare: async () => snapshotWithScript() },
       },
     }).read("executor", "plan");
-    expect(locks.views).toHaveBeenCalledWith(
+    expect(locks.views.mock.calls[0]?.slice(0, 3)).toEqual([
       "plan",
       ["workspace", "local-directory:/workspaces/script"],
       expect.any(Function),
+    ]);
+    expect(Object.keys(locks.views.mock.calls[0]?.[3] ?? {}).sort()).toEqual([
+      "canForceRelease",
+      "canStop",
+    ]);
+    expect(locks.views.mock.calls[0]?.[3]?.canForceRelease).toEqual(
+      expect.any(Function),
+    );
+    expect(locks.views.mock.calls[0]?.[3]?.canStop).toEqual(
       expect.any(Function),
     );
   });

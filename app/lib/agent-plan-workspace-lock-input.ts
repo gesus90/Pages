@@ -22,6 +22,7 @@ const workspaceLocksSchema = z.array(
     isOverdue: z.boolean(),
     canRelease: z.boolean(),
     canForceRelease: z.boolean(),
+    canStop: z.boolean(),
   }),
 );
 

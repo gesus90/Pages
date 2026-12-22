@@ -415,12 +415,41 @@ describe("views with forced release", () => {
         acquiredAt: "2026-01-09T00:00:00Z",
       },
     ]);
-    const [view] = await locks.views(
-      "plan",
-      [],
-      async () => true,
-      async () => true,
-    );
+    const [view] = await locks.views("plan", [], async () => true, {
+      canForceRelease: async () => true,
+    });
     expect(view?.canForceRelease).toBe(expected);
+  });
+});
+
+describe("views with the holder's stop", () => {
+  it.each([
+    ["failed", true],
+    ["running", true],
+    ["succeeded", false],
+  ])("passes the answer for a %s holder on: %s", async (status, expected) => {
+    const { locks } = setup([
+      {
+        run: run("r", status),
+        resource: "x",
+        acquiredAt: "2026-01-09T00:00:00Z",
+      },
+    ]);
+    const [view] = await locks.views("plan", [], async () => true, {
+      canStop: async (held) => held.status !== "succeeded",
+    });
+    expect(view?.canStop).toBe(expected);
+  });
+
+  it("offers no stop without the question", async () => {
+    const { locks } = setup([
+      {
+        run: run("r", "failed"),
+        resource: "x",
+        acquiredAt: "2026-01-09T00:00:00Z",
+      },
+    ]);
+    const [view] = await locks.views("plan", [], async () => true);
+    expect(view).toMatchObject({ canForceRelease: false, canStop: false });
   });
 });

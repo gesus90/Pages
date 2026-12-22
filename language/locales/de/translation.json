@@ -5556,6 +5556,10 @@
       "showRun": "Haltenden Lauf anzeigen",
       "confirm": "Bist du sicher? Die Sperren dieses Laufs werden freigegeben, sobald keine Prozesse, Einheiten oder offenen Ressourcen mehr bestehen.",
       "released": "Die Sperren wurden freigegeben.",
+      "stop": "Lauf stoppen",
+      "stopHint": "Ein Prozess des haltenden Laufs läuft womöglich noch. Der Stop oben steuert nur den neuesten Lauf des Plans; hier stoppst du den haltenden Lauf selbst.",
+      "stopConfirm": "Bist du sicher? Lauf {{run}} wird gestoppt und seine Prozesse werden beendet. Ein neuerer Lauf, der auf den Arbeitsbereich wartet, bleibt unverändert.",
+      "stopRequested": "Der Stop von Lauf {{run}} wurde angefordert. Sobald sein Job beendet ist, den Stand erneut lesen und den Arbeitsbereich freigeben.",
       "forced": {
         "adminOnly": "Nur Administratoren können die Reservierung erzwungen freigeben.",
         "title": "Erzwungene Freigabe",

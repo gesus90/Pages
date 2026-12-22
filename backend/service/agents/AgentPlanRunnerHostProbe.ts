@@ -60,15 +60,27 @@ async function readProcess(
   }
 }
 
+/**
+ * The scope a job's processes run in: a container job of the runner gets the
+ * first name, a native job or a local script the second.
+ */
+function scopeUnits(jobId: string): readonly string[] {
+  return [`pages-runner-job-${jobId}.scope`, `pages-runner-${jobId}.scope`];
+}
+
 async function readScope(jobId: string): Promise<ForcedReleaseHostState> {
-  try {
-    return (await hasInactiveRecordedUnit(`pages-runner-job-${jobId}.scope`))
-      ? "ended"
-      : "alive";
-  } catch (error: unknown) {
-    logCaughtError("AgentPlanRunnerHostProbe", error);
-    return "not_checked";
-  }
+  const results = await Promise.allSettled(
+    scopeUnits(jobId).map((unit) => hasInactiveRecordedUnit(unit)),
+  );
+  // One live scope proves a live job, even when the other could not be read.
+  if (results.some((result) => result.status === "fulfilled" && !result.value))
+    return "alive";
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (!failure) return "ended";
+  logCaughtError("AgentPlanRunnerHostProbe", failure.reason);
+  return "not_checked";
 }
 
 /**

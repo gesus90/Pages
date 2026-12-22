@@ -10,6 +10,7 @@ import type { PicaMobileConversationPresence } from "./conversations/PicaMobileC
 import type { PicaMobileConversationsProvider } from "./conversations/PicaMobileConversationsProvider";
 import type { ConversationAnswerStream } from "@/backend/service/conversation/ConversationAnswerStream";
 import type { PicaMobileNotificationProvider } from "./notifications/PicaMobileNotificationProvider";
+import type { PicaMobilePicaSettingsProvider } from "./pica/PicaMobilePicaSettingsProvider";
 import type { PicaMobilePlansProvider } from "./plans/PicaMobilePlansProvider";
 import type { PicaMobileTicketsProvider } from "./tickets/PicaMobileTicketsProvider";
 import type { PicaMobileUsageProvider } from "./usage/PicaMobileUsageProvider";
@@ -69,6 +70,11 @@ export interface PicaMobileConnectionOptions {
   readonly usage?: PicaMobileUsageProvider;
   /** Answers `ticket_get` of `tickets.v1`; without it `tickets.v1` is unknown. */
   readonly tickets?: PicaMobileTicketsProvider;
+  /**
+   * Answers the requests of `pica.settings.v1`; without it the connection
+   * does not announce `pica.settings.v1` and treats the requests as unknown.
+   */
+  readonly picaSettings?: PicaMobilePicaSettingsProvider;
   /** Where the connection notes the conversation it shows; the process's own by default. */
   readonly presence?: Pick<PicaMobileConversationPresence, "set">;
   /**

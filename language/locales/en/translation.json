@@ -5556,6 +5556,10 @@
       "showRun": "Show holding run",
       "confirm": "Are you sure? This run’s locks will be released once no processes, units or open resources remain.",
       "released": "The locks have been released.",
+      "stop": "Stop run",
+      "stopHint": "A process of the holding run may still be running. The Stop above only controls the plan's newest run; here you stop the holding run itself.",
+      "stopConfirm": "Are you sure? Run {{run}} will be stopped and its processes ended. A newer run waiting for the workspace stays unchanged.",
+      "stopRequested": "The stop of run {{run}} has been requested. Once its job has ended, read the state again and release the workspace.",
       "forced": {
         "adminOnly": "Only administrators can force-release the reservation.",
         "title": "Forced release",

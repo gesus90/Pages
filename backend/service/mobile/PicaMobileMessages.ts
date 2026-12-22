@@ -19,6 +19,7 @@ import { picaMobilePlanRunControlPayloadSchema } from "@/definition/PicaMobilePl
 
 import { parsePicaMobileCalendarPayload } from "./calendar/PicaMobileCalendarMessages";
 import { parsePicaMobileNotificationPayload } from "./notifications/PicaMobileNotificationMessages";
+import { parsePicaMobilePicaSettingsPayload } from "./pica/PicaMobilePicaSettingsMessages";
 import { parsePicaMobilePlanEditPayload } from "./plans/PicaMobilePlanEditMessages";
 import { parsePicaMobileSpeechPayload } from "./speech/PicaMobileSpeechMessages";
 import { parsePicaMobileTicketPayload } from "./tickets/PicaMobileTicketMessages";
@@ -49,6 +50,7 @@ import type {
 import type { PicaMobileAuthOutcome } from "./PicaMobileAuthenticator";
 import type { PicaMobileCalendarClientMessage } from "./calendar/PicaMobileCalendarMessages";
 import type { PicaMobileNotificationClientMessage } from "./notifications/PicaMobileNotificationMessages";
+import type { PicaMobilePicaSettingsClientMessage } from "./pica/PicaMobilePicaSettingsMessages";
 import type { PicaMobilePlanEditClientMessage } from "./plans/PicaMobilePlanEditMessages";
 import type { PicaMobileSpeechClientMessage } from "./speech/PicaMobileSpeechMessages";
 import type { PicaMobileTicketClientMessage } from "./tickets/PicaMobileTicketMessages";
@@ -76,6 +78,7 @@ export type PicaMobileClientMessage =
   | PicaMobileSpeechClientMessage
   | PicaMobileUsageClientMessage
   | PicaMobileTicketClientMessage
+  | PicaMobilePicaSettingsClientMessage
   | PicaMobileCalendarClientMessage;
 
 /** A request of `conversations.v1` that passed every check of its payload. */
@@ -417,6 +420,7 @@ function parseExtensionPayload(
     parsePicaMobileCalendarPayload(type, requestId, payload) ??
     parsePicaMobileUsagePayload(type, requestId, payload) ??
     parsePicaMobileTicketPayload(type, requestId, payload) ??
+    parsePicaMobilePicaSettingsPayload(type, requestId, payload) ??
     reject(
       PICA_MOBILE_ERROR_CODE.UNKNOWN_TYPE,
       "The message type is not known.",

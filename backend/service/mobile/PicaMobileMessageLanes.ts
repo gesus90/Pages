@@ -12,6 +12,7 @@ const PARALLEL_READ_TYPES: ReadonlySet<string> = new Set([
   "avatar_get",
   "usage_get",
   "ticket_get",
+  "pica_settings_get",
   "calendar_range",
   "chat_sessions",
   "conversation_participants",

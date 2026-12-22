@@ -21,6 +21,7 @@ import { findPlanStep } from "@/definition/AgentPlanGroupEdit";
 import { effectivePlanTarget } from "@/definition/AgentPlanTarget";
 
 import type { AgentPlanService } from "@/backend/service/agents/AgentPlanService";
+import type { AgentProviderId } from "@/definition/AgentConnection";
 import type { ReasoningBadgeLevel } from "@/definition/AgentModelIdentity";
 import type {
   AgentPlanInput,
@@ -70,14 +71,31 @@ function connectionId(
     : selection.connectionId;
 }
 
+// Without a known provider the field stays absent; a model name never decides it.
 function connection(
   id: string,
   model: PageAgentModel,
+  provider: AgentProviderId | null,
 ): PicaMobilePlanConnection {
   return {
     connectionId: id,
     connectionName: model.connectionName ?? id,
     location: model.runnerRoute ? "remote" : (model.location ?? "local"),
+    ...(provider ? { provider } : {}),
+  };
+}
+
+// The account no longer sees this connection, so a runner keeps its name hidden.
+function withdrawnConnection(
+  id: string,
+  configuration: AgentPlanConfiguration,
+  provider: AgentProviderId | null,
+): PicaMobilePlanConnection {
+  return {
+    connectionId: id,
+    connectionName: configuration.runnerRoute ? "" : id,
+    location: configuration.runnerRoute ? "remote" : "local",
+    ...(provider ? { provider } : {}),
   };
 }
 
@@ -101,15 +119,13 @@ function savedModel(
 ): PicaMobilePlanModel | null {
   const id = connectionId(listed ?? configuration);
   if (!id || !configuration.model) return null;
+  // A withdrawn model keeps the provider saved with its step, not another model's.
+  const provider = listed?.provider ?? configuration.provider;
   // A withdrawn model may still have a visible connection in this account.
   const visible = listed ?? choices.find((entry) => connectionId(entry) === id);
-  const source: PicaMobilePlanConnection = visible
-    ? connection(id, visible)
-    : {
-        connectionId: id,
-        connectionName: configuration.runnerRoute ? "" : id,
-        location: configuration.runnerRoute ? "remote" : "local",
-      };
+  const source = visible
+    ? connection(id, visible, provider)
+    : withdrawnConnection(id, configuration, provider);
   return {
     ...source,
     model: listed?.model ?? configuration.model,
@@ -181,7 +197,7 @@ export class PicaMobilePlanModels {
         .map((node) => node.step.id);
       if (nodeIds.length === 0) continue;
       connections.push({
-        ...connection(id, first),
+        ...connection(id, first, first.provider),
         ...(nodeIds.length === steps.length ? {} : { nodeIds }),
         models: models.map((model) => ({
           model: model.model,

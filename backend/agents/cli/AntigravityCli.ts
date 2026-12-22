@@ -26,6 +26,7 @@ import {
   readAntigravityUsage,
 } from "./AntigravityUsageResult";
 import { readAntigravityChallenge } from "./CliLoginParser";
+import { prepareCliUsageHome } from "./CliUsageHome";
 
 import type {
   CliHome,
@@ -56,6 +57,18 @@ const USAGE_COMMAND = "usage";
 /** Stage timeout of the quota command, inside the deadline of a quota query. */
 const USAGE_TIMEOUT_MILLISECONDS = 25_000;
 
+/** The token of the connection, below its configuration folder. */
+const USAGE_LOGIN_FILE = path.join(
+  ANTIGRAVITY_APP_DATA_DIRECTORY,
+  ANTIGRAVITY_TOKEN_FILE,
+);
+
+/** The personal settings a sign-in writes beside the token, when it wrote them. */
+const USAGE_SETTINGS_FILE = path.join(
+  ANTIGRAVITY_APP_DATA_DIRECTORY,
+  "settings.json",
+);
+
 /** What the CLI prints when its sign-in no longer works. */
 const SIGN_IN_REQUEST =
   /\b(?:authentication required|authentication failed|not logged into antigravity)\b/iu;
@@ -78,6 +91,43 @@ function logUsageFailure(stage: UsageStage, code: AgentErrorCode): void {
     component: "AntigravityCli",
     message: `The Antigravity quota query failed at the ${stage} step`,
     metadata: { provider: "antigravity", stage, code },
+  });
+}
+
+/**
+ * Logs the failed step of a quota query and names its code.
+ * @remarks
+ * A connection without a sign-in is the card's own status, not a fault, and
+ * is not logged.
+ */
+function usageFailure(
+  error: unknown,
+  stage: UsageStage,
+  signal: AbortSignal,
+): AgentError {
+  const code = antigravityFailure(error, signal);
+  if (stage !== "sign_in") logUsageFailure(stage, code);
+  return new AgentError(code);
+}
+
+/** Whether an envelope is the successful, model-free answer of the quota command. */
+function isUsageAnswer(envelope: AntigravityEnvelopeOutcome): boolean {
+  return (
+    envelope.status === "SUCCESS" &&
+    envelope.command === USAGE_COMMAND &&
+    envelope.turns === 0
+  );
+}
+
+/** Logs a complete usage answer of a command that was ended at its deadline. */
+function logAnswerAtDeadline(exitCode: number | null): void {
+  logEvent({
+    level: "warn",
+    event: "antigravity.usage.answer_at_deadline",
+    component: "AntigravityCli",
+    message:
+      "The Antigravity quota command was ended at its deadline after it had printed a complete usage answer; the answer is used",
+    metadata: { provider: "antigravity", exitCode },
   });
 }
 
@@ -351,10 +401,45 @@ export class AntigravityCli implements CliLoginAdapter {
       stage = "answer";
       return readAntigravityUsage(output);
     } catch (error: unknown) {
-      const code = antigravityFailure(error, signal);
-      // A connection without a sign-in is the card's own status, not a fault.
-      if (stage !== "sign_in") logUsageFailure(stage, code);
-      throw new AgentError(code);
+      throw usageFailure(error, stage, signal);
+    }
+  }
+
+  /**
+   * Reads the quota groups beside a running native session of the connection.
+   * @param connection - The connection's own context, which the session uses.
+   * @param signal - Deadline of the query.
+   * @returns Every group and window the CLI reported, as {@link readUsage}.
+   * @throws {AgentError} The failures of {@link readUsage}, or
+   * `cli_not_executable` when the private home cannot be created.
+   * @remarks
+   * The token and the configuration of the connection are checked in place
+   * and only read, so a connection refused without a session is refused
+   * beside one as well. The command then runs in a private usage home below
+   * `~/.pages/tmp/usage-homes` that holds a copy of the token and, when the
+   * sign-in wrote them, of the personal settings. It writes none of the files
+   * the session works with; a token it refreshed is handed back only while
+   * the connection's token file is unchanged, see `prepareCliUsageHome`.
+   */
+  public async readUsageBeside(
+    connection: CliHome,
+    signal: AbortSignal,
+  ): Promise<readonly AntigravityQuotaGroup[]> {
+    let stage: UsageStage = "sign_in";
+    try {
+      await this.requireLogin(connection);
+      stage = "configuration";
+      await requireManagedAntigravityConfiguration(connection);
+    } catch (error: unknown) {
+      throw usageFailure(error, stage, signal);
+    }
+    const usage = await prepareCliUsageHome(connection, USAGE_LOGIN_FILE, [
+      USAGE_SETTINGS_FILE,
+    ]);
+    try {
+      return await this.readUsage(usage.home, signal);
+    } finally {
+      await usage.release();
     }
   }
 
@@ -432,7 +517,10 @@ export class AntigravityCli implements CliLoginAdapter {
    * that is no successful, model-free `usage` answer.
    * @remarks
    * Print mode waits for an authorization code when the sign-in no longer
-   * works, so its sign-in prompt ends the command at once.
+   * works, so its sign-in prompt ends the command at once. A command that
+   * printed its complete answer and was ended at the deadline only while it
+   * shut down still answered; that answer is used and logged, so a valid
+   * reading is stored instead of being dropped as a timeout.
    */
   private async printUsage(
     home: CliHome,
@@ -452,15 +540,16 @@ export class AntigravityCli implements CliLoginAdapter {
       signal,
     );
     const result = await running.completed;
-    if (result.errorCode) throw new AgentError(result.errorCode);
     const envelope = readAntigravityEnvelopeOutcome(result.stdout);
-    if (
-      result.exitCode === 0 &&
-      envelope.status === "SUCCESS" &&
-      envelope.command === USAGE_COMMAND &&
-      envelope.turns === 0
-    )
-      return result.stdout;
+    if (isUsageAnswer(envelope)) {
+      if (result.errorCode === null && result.exitCode === 0)
+        return result.stdout;
+      if (result.errorCode === "check_timeout") {
+        logAnswerAtDeadline(result.exitCode);
+        return result.stdout;
+      }
+    }
+    if (result.errorCode) throw new AgentError(result.errorCode);
     logUsageEnvelope(result.exitCode, envelope);
     if (isSignInRequest(`${result.stdout}\n${result.stderr}`))
       throw new AgentError("cli_not_logged_in");

@@ -16,6 +16,8 @@ import { PicaMobileChatHandler } from "./chat/PicaMobileChatHandler";
 import { sharedPicaMobileConversationPresence } from "./conversations/PicaMobileConversationPresence";
 import { PicaMobileConversationsHandler } from "./conversations/PicaMobileConversationsHandler";
 import { PicaMobileNotificationHandler } from "./notifications/PicaMobileNotificationHandler";
+import { PicaMobilePicaSettingsHandler } from "./pica/PicaMobilePicaSettingsHandler";
+import { isPicaMobilePicaSettingsMessage } from "./pica/PicaMobilePicaSettingsMessages";
 import { isPicaMobilePlanEditMessage } from "./plans/PicaMobilePlanEditMessages";
 import { PicaMobilePlansHandler } from "./plans/PicaMobilePlansHandler";
 import { PicaMobileSpeechHandler } from "./speech/PicaMobileSpeechHandler";
@@ -99,6 +101,7 @@ export class PicaMobileConnection {
   private readonly calendar: PicaMobileCalendarHandler;
   private readonly usage: PicaMobileUsageHandler;
   private readonly tickets: PicaMobileTicketsHandler;
+  private readonly pica: PicaMobilePicaSettingsHandler;
   private readonly now: () => number;
   private session: PicaMobileSessionIdentity | null = null;
   private isStopped = false;
@@ -140,6 +143,7 @@ export class PicaMobileConnection {
     this.calendar = new PicaMobileCalendarHandler(options.calendar, host);
     this.usage = new PicaMobileUsageHandler(options.usage, host);
     this.tickets = new PicaMobileTicketsHandler(options.tickets, host);
+    this.pica = new PicaMobilePicaSettingsHandler(options.picaSettings, host);
     this.chat = new PicaMobileChatHandler(
       options.chat,
       host,
@@ -411,11 +415,7 @@ export class PicaMobileConnection {
       return;
     }
 
-    if (isPicaMobileSpeechMessage(message)) {
-      await this.speech.handle(message);
-
-      return;
-    }
+    if (isPicaMobileSpeechMessage(message)) return this.speech.handle(message);
 
     if (isPicaMobileCalendarMessage(message)) {
       await this.calendar.handle(message);
@@ -430,6 +430,8 @@ export class PicaMobileConnection {
     }
     if (isPicaMobileUsageMessage(message)) return this.usage.handle(message);
     if (isPicaMobileTicketMessage(message)) return this.tickets.handle(message);
+    if (isPicaMobilePicaSettingsMessage(message))
+      return this.pica.handle(message);
     await this.dispatchCore(message);
   }
 

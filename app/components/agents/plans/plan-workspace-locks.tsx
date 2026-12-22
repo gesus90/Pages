@@ -9,6 +9,10 @@ import { readPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 
 import { recoveryErrorText } from "./plan-recovery-panel";
 import { PlanForcedReleaseEntry } from "./plan-workspace-locks/plan-forced-release";
+import {
+  PlanHolderStop,
+  isHolderStopRefusal,
+} from "./plan-workspace-locks/plan-holder-stop";
 
 import type { AgentPlanCleanupFailure } from "@/definition/AgentPlanCleanupResource";
 import type { AgentPlanWorkspaceLock } from "@/definition/AgentPlanWorkspaceLock";
@@ -153,6 +157,9 @@ function WorkspaceLock({
           <p role="alert" className="mt-1 text-destructive">
             {recoveryErrorText(t, error.code, error.cleanupFailure)}
           </p>
+          {isHolderStopRefusal(error.code) ? (
+            <PlanHolderStop entry={entry} />
+          ) : null}
           <PlanForcedReleaseEntry
             entry={entry}
             failureCode={error.code}

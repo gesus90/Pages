@@ -3,7 +3,10 @@ import { z } from "zod";
 import { PLAN_STACK_ENTRY_COUNT } from "./AgentPlanStack";
 import { PICA_MOBILE_MAXIMUM_PLAN_TEXT_LENGTH } from "./PicaMobileProtocol";
 
-import type { AgentConnectionLocation } from "./AgentConnection";
+import type {
+  AgentConnectionLocation,
+  AgentProviderId,
+} from "./AgentConnection";
 import type { ReasoningBadgeLevel } from "./AgentModelIdentity";
 import type { AgentPlanLastChange } from "./AgentPlan";
 import type {
@@ -124,6 +127,12 @@ export interface PicaMobilePlanConnection {
   readonly connectionId: string;
   readonly connectionName: string;
   readonly location: AgentConnectionLocation;
+  /**
+   * The provider of the connection, such as `claude_code`, also for a remote runner.
+   * @remarks
+   * Absent when Pages knows no provider; it is never derived from the model name.
+   */
+  readonly provider?: AgentProviderId;
 }
 
 /** A model on an agent node of a saved plan. */

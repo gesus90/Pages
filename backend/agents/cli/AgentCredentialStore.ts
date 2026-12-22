@@ -235,6 +235,37 @@ export class AgentCredentialStore {
     }
   }
 
+  /**
+   * Resolves the context of a connection whose native session is running,
+   * without changing it.
+   * @param id - The connection.
+   * @param provider - Its CLI.
+   * @returns The connection's context.
+   * @throws {AgentError} `cli_not_executable` when the context is missing or
+   * refused.
+   * @remarks
+   * Unlike {@link prepare} and {@link secure} it creates nothing, sets no mode
+   * and walks no tree, so the files the session works with stay untouched and
+   * a large session folder delays nothing. The bound context is verified as
+   * by {@link prepare}; any other context must be a real folder of the store.
+   */
+  public async inspect(id: string, provider: CliProviderId): Promise<CliHome> {
+    const home = this.paths(id, provider);
+    try {
+      if (this.isBound(id, provider)) {
+        await requireBoundAntigravityHome(home);
+        return home;
+      }
+      await this.requireDirectory(this.root);
+      await this.requireDirectory(home.root);
+      return home;
+    } catch (caughtError: unknown) {
+      logCaughtError("AgentCredentialStore", caughtError);
+
+      throw new AgentError("cli_not_executable");
+    }
+  }
+
   /** A failed removal keeps the database record available for a later cleanup attempt. */
   public async remove(id: string, provider: CliProviderId): Promise<void> {
     if (this.isBound(id, provider)) return;

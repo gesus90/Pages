@@ -51,8 +51,56 @@ describe("probeRunnerJobHost", () => {
     expect(hasInactiveRecordedUnit).toHaveBeenCalledWith(
       `pages-runner-job-${JOB}.scope`,
     );
+    expect(hasInactiveRecordedUnit).toHaveBeenCalledWith(
+      `pages-runner-${JOB}.scope`,
+    );
   });
 
+  it.each([`pages-runner-job-${JOB}.scope`, `pages-runner-${JOB}.scope`])(
+    "sees the job alive while only %s is active",
+    async (active) => {
+      vi.mocked(hasInactiveRecordedUnit).mockImplementation(
+        async (unit) => unit !== active,
+      );
+      const state = await probeRunnerJobHost(
+        LOCAL_RUNNER_CONNECTION_ID,
+        JOB,
+        LAUNCH,
+      );
+      expect(state.scope).toBe("alive");
+    },
+  );
+
+  it("takes one active scope over a failed read of the other", async () => {
+    vi.mocked(hasInactiveRecordedUnit).mockImplementation(async (unit) => {
+      if (unit === `pages-runner-job-${JOB}.scope`) throw new Error("denied");
+      return false;
+    });
+    const state = await probeRunnerJobHost(
+      LOCAL_RUNNER_CONNECTION_ID,
+      JOB,
+      LAUNCH,
+    );
+    expect(state.scope).toBe("alive");
+    expect(logCaughtError).not.toHaveBeenCalled();
+  });
+
+  it("claims no end when one scope cannot be read", async () => {
+    vi.mocked(hasInactiveRecordedUnit).mockImplementation(async (unit) => {
+      if (unit === `pages-runner-${JOB}.scope`) throw new Error("denied");
+      return true;
+    });
+    const state = await probeRunnerJobHost(
+      LOCAL_RUNNER_CONNECTION_ID,
+      JOB,
+      LAUNCH,
+    );
+    expect(state.scope).toBe("not_checked");
+    expect(logCaughtError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("probeRunnerJobHost process state", () => {
   it.each([
     ["a reused process number", statLine("S", "778")],
     ["a zombie", statLine("Z")],
